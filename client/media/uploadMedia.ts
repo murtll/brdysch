@@ -16,6 +16,8 @@ export interface MediaUploadMeta {
   kind: UploadKind;
   filename: string;
   durationMs?: number;
+  /** 0..1 while the bytes stream to the server. */
+  onProgress?: (fraction: number, loaded: number, total: number) => void;
 }
 
 export async function uploadMedia(boardId: Id, blob: Blob, meta: MediaUploadMeta): Promise<Upload> {
@@ -25,7 +27,8 @@ export async function uploadMedia(boardId: Id, blob: Blob, meta: MediaUploadMeta
   if (blob.size === 0) {
     throw new MediaUploadError("validation_error", "File is empty");
   }
-  return uploadFile(boardId, blob, meta);
+  const { onProgress, ...rest } = meta;
+  return uploadFile(boardId, blob, rest, onProgress);
 }
 
 // Duration comes from the browser; the server never transcodes or probes media.

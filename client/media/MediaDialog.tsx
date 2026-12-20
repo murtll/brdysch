@@ -83,6 +83,7 @@ function MediaDialogPanel({
   const role = useBoardStore((state) => state.role);
   const recorder = useMediaRecorder();
   const [busy, setBusy] = useState(false);
+  const [progress, setProgress] = useState<number | null>(null);
   const [dragging, setDragging] = useState(false);
   const inputRef = useRef<HTMLInputElement | null>(null);
   const previewRef = useRef<HTMLVideoElement | null>(null);
@@ -154,6 +155,8 @@ function MediaDialogPanel({
       return;
     }
     setBusy(true);
+    setProgress(0);
+    const onProgress = (fraction: number) => setProgress(fraction);
     try {
       const size = kind === "image" ? await measureImageSize(file) : null;
       const durationMs = kind === "image" ? 0 : await measureMediaDuration(file, kind);
@@ -161,6 +164,7 @@ function MediaDialogPanel({
         kind,
         filename: file.name,
         durationMs: kind === "image" ? undefined : durationMs,
+        onProgress,
       });
       applyUpload(upload, upload.originalName, durationMs, size, "upload");
       close();
@@ -168,6 +172,7 @@ function MediaDialogPanel({
       pushToast(uploadErrorMessage(error), "error");
     } finally {
       setBusy(false);
+      setProgress(null);
     }
   };
 
@@ -176,6 +181,8 @@ function MediaDialogPanel({
     const result = await recorder.stop();
     if (!result) return;
     setBusy(true);
+    setProgress(0);
+    const onProgress = (fraction: number) => setProgress(fraction);
     try {
       const mediaKind = kind === "audio" ? "audio" : "video";
       const title = `Recording ${formatDuration(result.durationMs)}`;
@@ -183,6 +190,7 @@ function MediaDialogPanel({
         kind: mediaKind,
         filename: recordingFilename(mediaKind, result.mimeType),
         durationMs: result.durationMs,
+        onProgress,
       });
       applyUpload(upload, title, result.durationMs, null, "recording");
       close();
@@ -190,6 +198,7 @@ function MediaDialogPanel({
       pushToast(uploadErrorMessage(error), "error");
     } finally {
       setBusy(false);
+      setProgress(null);
     }
   };
 
@@ -223,7 +232,24 @@ function MediaDialogPanel({
         }`}
       >
         {busy ? (
-          <span className="text-sm text-gray-600">Uploading…</span>
+          <div className="flex w-full max-w-xs flex-col items-center gap-2">
+            <span className="text-sm text-gray-600">
+              {progress === null ? "Preparing…" : `Uploading ${Math.round(progress * 100)}%`}
+            </span>
+            <div
+              role="progressbar"
+              aria-label="Upload progress"
+              aria-valuemin={0}
+              aria-valuemax={100}
+              aria-valuenow={progress === null ? undefined : Math.round(progress * 100)}
+              className="h-1.5 w-full overflow-hidden rounded-pill bg-gray-200"
+            >
+              <div
+                className="h-full rounded-pill bg-blue-500 transition-[width]"
+                style={{ width: `${Math.round((progress ?? 0) * 100)}%` }}
+              />
+            </div>
+          </div>
         ) : (
           <>
             <span className="text-sm font-medium text-gray-700">Drop a file here or browse</span>
