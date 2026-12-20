@@ -5,20 +5,22 @@ Conventions and traps for anyone (human or agent) changing brdysch. Read `archit
 ## Commands
 
 ```bash
-npm install
-npm run dev            # API :3000 + Vite :5173
-npm test               # vitest, 192 tests
-npm run typecheck      # tsc client + server projects
-npm run build          # dist/client
-npm start              # production, serves dist/client on :3000
-npm run seed           # demo users + board + widgets + fresh invite link
-npm run db:reset
+pnpm install
+pnpm run dev            # API :3000 + Vite :5173
+pnpm test               # vitest, 232 tests (needs RustFS on localhost:9000)
+pnpm run typecheck      # tsc client + server projects
+pnpm run build          # dist/client
+pnpm start              # production, serves dist/client on :3000
+pnpm run seed           # demo users + board + widgets + fresh invite link
+pnpm run db:reset
+pnpm run uploads:migrate  # copy legacy data/uploads blobs into S3-compatible storage
 ```
 
-- **npm only.** Do not recreate `pnpm-lock.yaml` / `pnpm-workspace.yaml`.
-- **`tsx` CLI does not work in the build sandbox** (its IPC needs a unix socket). Run TS through `node --import tsx <file>`, which the npm scripts already do.
+- **pnpm only.** `pnpm-lock.yaml` and `pnpm-workspace.yaml` are tracked; do not reintroduce `package-lock.json`.
+- **`tsx` CLI does not work in the build sandbox** (its IPC needs a unix socket). Run TS through `node --import tsx <file>`, which the package scripts already do.
 - **No TCP binds in the sandbox**: never start the server or `vite` there. Verify with `tsc`, `vitest`, `vite build`, and fastify `app.inject()`.
 - `.env` is optional and loaded with `node --env-file-if-exists=.env`; keep that flag when adding scripts.
+- Uploads live in S3-compatible object storage (RustFS, `S3_*` env). `pnpm test` needs a reachable store (default `http://localhost:9000`, `rustfsadmin`/`rustfsadmin`); tests isolate themselves with per-file buckets via `createTestBucket`/`dropTestBucket` in `server/db/testHelpers.ts`.
 - `DATABASE_URL` is read at import time — set it *before* importing `server/app.ts` or `server/db/index.ts` (tests use `createTestSchema` in `server/db/testHelpers.ts`, which sets a per-file schema and rewrites `DATABASE_URL` before a dynamic import inside `beforeAll`).
 
 ## Layout and ownership
@@ -45,7 +47,7 @@ npm run db:reset
 6. **Widget state changes only on the server** (`applyWidgetAction`), broadcast as a normal element update. Clients never spin a wheel or tick a timer locally: wheel uses `rotationDeg` + `spinAt`, timer uses absolute `endsAt` with `serverNow()`.
 7. **Widget response payloads are validated before scoring** and capped (64 KB); failures return `validation_error`, never a 500.
 7b. **Students never receive locked content or cloze answers**: `server/services/elementView.ts` (`redactElementForRole`) strips them in snapshots, REST lists and per-role socket broadcasts (`roomRecipients`); only `element:lock` / `widget:control` roles can mutate them.
-8. **Uploads are membership-gated** (`GET /uploads/:filename` resolves the cookie and the board role; non-members get 404). Deleting a board unlinks its blobs. Blobs are never served statically.
+8. **Uploads are membership-gated** (`GET`/`HEAD /uploads/:filename` resolves the cookie and the board role; non-members get 404) and streamed from object storage with Range forwarded (206/416). Objects live at `boards/<boardId>/<filename>`; deleting a board removes the whole prefix. The bucket is private — never expose it publicly, never serve uploads statically, never put bucket credentials in client code.
 9. **Do not trust proxy headers**: no `trustProxy`, CSRF compares `Origin` to `Host`, rate limiting keys on the socket address.
 10. **Element ids** must match `^[A-Za-z0-9_-]{1,64}$` and may not be `__proto__`/`constructor`/`prototype` (seed ids like `seed-el-1` are fine).
 11. **Fixed overlays go in a portal.** Anything with `position: fixed` rendered inside the canvas layer is trapped by the transformed ancestor. Use `createPortal(document.body)` like `components/Modal.tsx` / `widgets/AnswerSheet.tsx`.
@@ -93,8 +95,8 @@ npm run db:reset
 ## Verify before claiming done
 
 ```bash
-npm run typecheck && npm test && npm run build
-npm run seed
+pnpm run typecheck && pnpm test && pnpm run build
+pnpm run seed
 ```
 
-The UI cannot be clicked in the sandbox — say so explicitly instead of claiming visual verification. Until someone runs `npm run dev` on a normal machine, treat browser behaviour as unverified.
+The UI cannot be clicked in the sandbox — say so explicitly instead of claiming visual verification. Until someone runs `pnpm run dev` on a normal machine, treat browser behaviour as unverified.

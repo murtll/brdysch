@@ -7,7 +7,7 @@ Single package, TypeScript end-to-end. Server is the source of truth for element
 |---|---|
 | D1 | One package at repo root, no workspaces, `pnpm` only. |
 | D2 | DB: **`node:sqlite` `DatabaseSync`** (built into Node 26). No native modules. Sync API: `db.prepare(sql).all()/.get()/.run()`, `db.exec()`. Boot pragmas: `journal_mode=WAL`, `foreign_keys=ON`, `busy_timeout=5000`. |
-| D3 | Uploads: max **200 MB** per file, streamed to `data/uploads/<uuid>.<ext>`; mime + original name + byte size in `uploads`. No image processing (no `sharp`). |
+| D3 | Uploads: max **200 MB** per file, streamed to S3-compatible object storage (RustFS) at `boards/<boardId>/<uuid>.<ext>`; mime + original name + byte size in `uploads`. No image processing (no `sharp`). |
 | D4 | Imports: client files import shared code as `@shared/*` and client siblings as `@/*` (tsconfig `paths` + Vite `resolve.alias`, vitest aliases both). `server/` and `scripts/` import shared with **relative** paths (no aliases). |
 | D5 | Realtime: Socket.IO, default namespace, rooms `board:<boardId>`; server-authoritative LWW with `version` per element and monotonic `rev` per board. |
 | D6 | Resync = **rev-delta from SQLite** (`elements.rev > sinceRev`), not an in-memory log; correct across restarts. Full snapshot when no `sinceRev`. |
@@ -25,7 +25,7 @@ Single package, TypeScript end-to-end. Server is the source of truth for element
 | D18 | Media duration measured client-side (`HTMLMediaElement.duration`), sent in element data; server never transcodes. |
 ## 1. Dependencies (name only; why)
 
-Runtime: `fastify`, `@fastify/cookie` (session cookie), `@fastify/multipart` (200 MB streamed uploads), `@fastify/static` (built client + `/uploads`), `socket.io`, `socket.io-client`, `react`, `react-dom`, `react-router-dom` (routes), `zustand` (stores), `lucide-react` (icons).
+Runtime: `fastify`, `@fastify/cookie` (session cookie), `@fastify/multipart` (200 MB streamed uploads), `@fastify/static` (built client), `@aws-sdk/client-s3` + `@aws-sdk/lib-storage` (RustFS object storage), `socket.io`, `socket.io-client`, `react`, `react-dom`, `react-router-dom` (routes), `zustand` (stores), `lucide-react` (icons).
 
 Dev: `vite`, `@vitejs/plugin-react`, `typescript`, `tsx` (run server/seed without a build), `vitest` (pure-logic tests), `tailwindcss`, `@tailwindcss/vite` (Tailwind v4), `concurrently` (single `pnpm dev`), `@types/node`, `@types/react`, `@types/react-dom`.
 
@@ -43,10 +43,10 @@ Dropped on purpose: `better-sqlite3` (superseded by `node:sqlite`), `sharp`, any
  "test":"vitest run","test:watch":"vitest","typecheck":"tsc -p tsconfig.json --noEmit"}
 ```
 
-Env (`server/lib/config.ts`, defaults): `PORT=3000`, `DATA_DIR=./data`, `COOKIE_SECURE=false`, `SESSION_TTL_DAYS=30`, `NODE_ENV=development`.
+Env (`server/lib/config.ts`, defaults): `PORT=3000`, `DATABASE_URL=postgres://postgres:postgres@localhost:5432/brdysch`, `S3_ENDPOINT=http://localhost:9000`, `S3_REGION=us-east-1`, `S3_BUCKET=brdysch-uploads`, `S3_ACCESS_KEY=rustfsadmin`, `S3_SECRET_KEY=rustfsadmin`, `S3_FORCE_PATH_STYLE=true`, `COOKIE_SECURE=false`, `SESSION_TTL_DAYS=30`, `NODE_ENV=development`.
 ## 3. File tree with slice ownership
 
-Slices: **[A] server-auth-db**, **[B] client-shell**, **[C] canvas-core**, **[D] widgets**, **[E] realtime-permissions-tests**. Every file below appears exactly once; no slice edits another slice's files. Owned by nobody (generated/ignored): `pnpm-lock.yaml`, `data/`, `dist/`, `node_modules/`, `architecture.md`.
+Slices: **[A] server-auth-db**, **[B] client-shell**, **[C] canvas-core**, **[D] widgets**, **[E] realtime-permissions-tests**. Every file below appears exactly once; no slice edits another slice's files. Owned by nobody (generated/ignored): `data/`, `dist/`, `node_modules/`, `architecture.md`. `pnpm-lock.yaml` and `pnpm-workspace.yaml` are tracked. The package manager is pnpm (`pnpm install`, `pnpm dev`, `pnpm test`, …).
 
 ```
 root:      package.json  tsconfig.json  vite.config.ts  vitest.config.ts  index.html  .gitignore
@@ -56,7 +56,7 @@ shared/:   types.ts socket.ts constants.ts permissions.ts(+test) invite.ts(+test
            canvas.ts(+test) elements.ts(+test)                                         [C]
            widgets.ts(+test)                                                           [D]
 scripts/:  seed.ts   .env.example (root)                                          [A]
-server/:   index.ts app.ts  lib/{config,errors,ids,rateLimit,uploadStore(+test)}.ts     [A]
+server/:   index.ts app.ts  lib/{config,errors,ids,rateLimit,objectStore(+test),uploadStore(+test)}.ts     [A]
            db/{index,migrations(+test),users,sessions,boards,members,invites,elements,uploads,widgetResponses}.ts [A]
            auth/{password(+test),session}.ts                                            [A]
            services/{boards,elements,members,invites,uploads,widgets}.ts                [A]
@@ -299,9 +299,9 @@ Base `/api`; JSON bodies unless noted; errors are HTTP status + `{ error: { code
 | GET | `/boards/:boardId/widgets/:elementId/responses` | — | `200 {responses, aggregate}` (teacher all, student own row + aggregate) | 401, 403, 404 |
 | POST | `/boards/:boardId/widgets/:elementId/responses` | `WidgetResponsePayload` | `200 {aggregate}` | 400, 401, 403, 404, 409 `conflict` (widget not running) |
 
-`GET /uploads/:filename` — `@fastify/static` over `data/uploads`, `Range` support (video seeking), immutable cache headers, `Content-Type` from the stored extension. Unguessable UUID names are the read model; writes require membership.
+`GET` / `HEAD /uploads/:filename` — the server resolves the cookie, checks board membership (non-members get 404), then streams the object from the bucket (`boards/<boardId>/<filename>`) with `Range` support (video seeking → 206, unsatisfiable → 416), immutable cache headers and `Content-Type` from the stored upload row. The bucket is private: reads go through this route only. Writes require membership; a board delete removes every object under its prefix.
 
-Upload rules (`server/services/uploads.ts`): image `image/png|jpeg|gif|webp`, audio `audio/mpeg|mp4|wav|webm|ogg`, video `video/mp4|webm|quicktime`; 200 MB cap for all kinds (`MAX_UPLOAD_BYTES`). Stored name `<uuid><ext>`, `ext` from the mime allowlist — never from the client filename.
+Upload rules (`server/services/uploads.ts`): image `image/png|jpeg|gif|webp`, audio `audio/mpeg|mp4|wav|webm|ogg`, video `video/mp4|webm|quicktime`; 200 MB cap for all kinds (`MAX_UPLOAD_BYTES`). Stored name `<uuid><ext>`, `ext` from the mime allowlist — never from the client filename. The file part is streamed straight to object storage while multipart fields are collected; kind/duration are validated against the stored mime on record, and any failure or failed row insert deletes the uploaded object.
 
 Rate limit: `/auth/login` and `/auth/register` — 10 failures / 15 min per `email|ip` (in-memory sliding window) → 429 `too_many_attempts`.
 
@@ -616,6 +616,7 @@ Offline (`connection !== 'online'`): top banner "Reconnecting…", toolbar/inspe
 | `shared/widgets.test.ts` | quiz scoring counts only correct answers with `maxScore=questions.length`; `normalizeAnswer` lowercases, collapses spaces, strips trailing punctuation; matching scores exact id pairs and ignores duplicates; scramble per-item 1/0; `pickWheelIndex(n,rng)` ∈ [0,n-1] for rng∈{0,0.999}; `wheelTargetRotation` puts segment `i` centre at 0 mod 360 for n∈{2,6,16} and is monotonic; flashcards wrap order/index; `quiz.reset` yields `sideEffect:'delete-responses'`; `quiz.next` while `idle` throws |
 | `server/auth/password.test.ts` | hash/verify round-trip; wrong password false; same password hashes differently (salt); malformed stored hash returns false instead of throwing |
 | `server/lib/uploadStore.test.ts` | extension comes from the mime allowlist not the client name (`../../x.mp4` → `<uuid>.mp4`); disallowed mime → `unsupported_media_type`; empty filename still yields `<uuid>.<ext>` |
+| `server/lib/objectStore.test.ts` | keys are board-namespaced; S3 error classification (404/416); streaming put/range get/prefix delete against RustFS; oversized stream aborts with `UploadTooLargeError` and leaves no object |
 | `server/db/migrations.test.ts` | running `MIGRATIONS` twice on `:memory:` is a no-op; all 8 tables exist; `bumpRev` yields 1,2,3 per board independently; an element written at rev 3 appears in `listElementsSince(2)` |
 | `server/realtime/presence.test.ts` | `PresenceRegistry` add/remove by connectionId; two connections of one user both listed; cursor updates overwrite; removed connections absent from `list()` |
 | `client/store/boardStore.test.ts` | delta application: a tombstone payload removes the id; a lower-rev payload does not overwrite a higher-rev element; `rev` advances to the ack value; `deleteSelected` clears selection; `pasteAt` offsets by the cursor with relative layout preserved |
@@ -705,4 +706,4 @@ Idempotent: delete board `seed-board` (cascade) and the three fixed emails, then
 8. `shared/permissions.test.ts`, `shared/invite.test.ts`, `server/realtime/presence.test.ts` green.
 ## 22. Non-goals (explicit)
 
-Comments/threads, WebRTC calls, template marketplace, PDF export, mobile apps, offline mode, CRDT/OT, SSO/OAuth (extension point only), undo/redo, rotation, minimap, ruler, grouping, tables/charts, email delivery, S3, multi-instance clustering (single process owns SQLite + Socket.IO).
+Comments/threads, WebRTC calls, template marketplace, PDF export, mobile apps, offline mode, CRDT/OT, SSO/OAuth (extension point only), undo/redo, rotation, minimap, ruler, grouping, tables/charts, email delivery, multi-instance clustering (single process owns SQLite + Socket.IO).

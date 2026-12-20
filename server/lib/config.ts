@@ -15,15 +15,21 @@ function readBool(name: string, fallback: boolean): boolean {
   return raw === "1" || raw === "true" || raw === "yes";
 }
 
-const dataDir = resolve(process.cwd(), process.env.DATA_DIR?.trim() || "./data");
 const nodeEnv = process.env.NODE_ENV?.trim() || "development";
 
 export const config = {
   port: readInt("PORT", 3000),
-  dataDir,
   /** PostgreSQL connection string (e.g. postgres://user:pass@host:5432/brdysch). */
   databaseUrl: process.env.DATABASE_URL?.trim() || "postgres://postgres:postgres@localhost:5432/brdysch",
-  uploadsDir: resolve(dataDir, "uploads"),
+  /** S3-compatible object storage (RustFS by default) for uploaded media. */
+  s3: {
+    endpoint: process.env.S3_ENDPOINT?.trim() || "http://localhost:9000",
+    region: process.env.S3_REGION?.trim() || "us-east-1",
+    bucket: process.env.S3_BUCKET?.trim() || "brdysch-uploads",
+    accessKeyId: process.env.S3_ACCESS_KEY?.trim() || "rustfsadmin",
+    secretAccessKey: process.env.S3_SECRET_KEY?.trim() || "rustfsadmin",
+    forcePathStyle: readBool("S3_FORCE_PATH_STYLE", true),
+  },
   cookieSecure: readBool("COOKIE_SECURE", nodeEnv === "production"),
   sessionTtlDays: readInt("SESSION_TTL_DAYS", 30),
   nodeEnv,

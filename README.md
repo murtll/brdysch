@@ -14,12 +14,12 @@ Miro-style infinite board, TypeScript end-to-end, self-hosted single process. Bu
 ## Quick start
 
 ```bash
-npm install
-npm run seed      # demo users, board, all 6 widgets, invite link
-npm run dev       # API on :3000, web on :5173 (proxies /api, /socket.io, /uploads)
+pnpm install
+pnpm run seed      # demo users, board, all 6 widgets, invite link
+pnpm run dev       # API on :3000, web on :5173 (proxies /api, /socket.io, /uploads)
 ```
 
-Open http://localhost:5173 and log in with a seeded account.
+Uploads require an S3-compatible store (RustFS) on `localhost:9000` — easiest via `docker compose up -d rustfs db` (or point `S3_*` at any S3-compatible endpoint); tests use it too. Open http://localhost:5173 and log in with a seeded account.
 
 | Account | Password | Role on the demo board |
 |---|---|---|
@@ -27,22 +27,23 @@ Open http://localhost:5173 and log in with a seeded account.
 | `student@example.com` | `learn1234` | student |
 | `student2@example.com` | `learn1234` | student |
 
-`npm run seed` prints a fresh invite URL (`/invite/<token>`, student, 50 uses) on every run.
+`pnpm run seed` prints a fresh invite URL (`/invite/<token>`, student, 50 uses) on every run.
 
-Production: `npm run build && npm start` → single process on `:3000` serving the API, socket, uploads and the built client (SPA fallback for deep links).
+Production: `pnpm run build && pnpm start` → single process on `:3000` serving the API, socket, membership-gated uploads (streamed from RustFS) and the built client (SPA fallback for deep links). Uploads need a running S3-compatible store: `docker compose up rustfs db` locally, or set `S3_*` to any S3-compatible endpoint.
 
 ## Scripts
 
 | Script | Purpose |
 |---|---|
-| `npm run dev` | `concurrently` API watcher + Vite |
-| `npm run dev:server` / `dev:web` | individual halves |
-| `npm run build` | Vite build → `dist/client` |
-| `npm start` | production server (serves `dist/client`) |
-| `npm run seed` | idempotent demo data |
-| `npm test` | vitest (192 tests) |
-| `npm run typecheck` | `tsc` for client and server projects |
-| `npm run db:reset` | drop and recreate the schema in the current database |
+| `pnpm run dev` | `concurrently` API watcher + Vite |
+| `pnpm run dev:server` / `dev:web` | individual halves |
+| `pnpm run build` | Vite build → `dist/client` |
+| `pnpm start` | production server (serves `dist/client`) |
+| `pnpm run seed` | idempotent demo data |
+| `pnpm test` | vitest (232 tests) |
+| `pnpm run typecheck` | `tsc` for client and server projects |
+| `pnpm run db:reset` | drop and recreate the schema in the current database |
+| `pnpm run uploads:migrate` | copy legacy `data/uploads` blobs into object storage, then remove the local copies |
 
 `tsx` CLI is not usable in the restricted sandbox this project was built in (it needs a unix socket for its IPC); the scripts therefore use `node --import tsx`, which works everywhere. `.env` is loaded with `node --env-file-if-exists`.
 
@@ -54,7 +55,11 @@ Copy `.env.example` → `.env`.
 |---|---|---|
 | `PORT` | `3000` | API/socket/static port |
 | `DATABASE_URL` | `postgres://postgres:postgres@localhost:5432/brdysch` | PostgreSQL connection string |
-| `DATA_DIR` | `./data` | `uploads/` live here |
+| `S3_ENDPOINT` | `http://localhost:9000` | S3-compatible object storage (RustFS) endpoint for uploads |
+| `S3_REGION` | `us-east-1` | S3 signing region |
+| `S3_BUCKET` | `brdysch-uploads` | uploads bucket, created on first boot if missing |
+| `S3_ACCESS_KEY` / `S3_SECRET_KEY` | `rustfsadmin` / `rustfsadmin` | RustFS credentials (change in production) |
+| `S3_FORCE_PATH_STYLE` | `true` | path-style addressing (required by RustFS/MinIO) |
 | `COOKIE_SECURE` | `true` in production, else `false` | session cookie `Secure` flag |
 | `SESSION_TTL_DAYS` | `30` | sliding renewal when <15 days remain |
 | `NODE_ENV` | `development` | `production` also enables the SPA fallback |
@@ -66,7 +71,8 @@ Copy `.env.example` → `.env`.
 | Client | React 19, Vite 6, Zustand, React Router 7, Tailwind CSS v4, lucide-react |
 | Canvas | hand-rolled DOM transform layer (`translate(tx,ty) scale(k)`), pointer events, no canvas library |
 | Realtime | Socket.IO (server + client), rooms `board:<id>` |
-| Server | Fastify 5 (`@fastify/cookie`, `@fastify/multipart`, `@fastify/static`) |
+| Server | Fastify 5 (`@fastify/cookie`, `@fastify/multipart`, `@fastify/static`) + `@aws-sdk/client-s3` |
+| Storage | S3-compatible object storage — RustFS (`rustfs/rustfs:1.1.0`), uploads streamed there; served only through the membership-gated `/uploads/:filename` route |
 | DB | PostgreSQL via `pg` (connection pool), schema applied at boot |
 | Auth | `node:crypto` scrypt + opaque session tokens (sha256 at rest), cookie `sid` |
 
@@ -174,7 +180,7 @@ Widget state lives in `element.data` and is mutated only on the server (`applyWi
 - Sessions: 32-byte opaque token, sha256 at rest, `httpOnly` + `SameSite=Lax` + `Secure` in production, immediate revocation on logout, expired rows swept on boot and every 6 h.
 - CSRF: `SameSite=Lax` + JSON-only bodies + `Origin` must equal the request `Host` (no proxy headers trusted).
 - Rate limiting: 10 failures / 15 min per email + socket address (proxy headers are not trusted, so `X-Forwarded-For` rotation does not bypass it).
-- Uploads: mime allowlist drives the stored extension (never the client filename), 200 MB cap enforced while streaming, blobs served only to board members by unguessable filename, unlinked when the board is deleted.
+- Uploads: mime allowlist drives the stored extension (never the client filename), 200 MB cap enforced while streaming to S3-compatible storage (RustFS) under `boards/<boardId>/<filename>`. The server authorizes every read against the board membership (cookie session, non-members get 404), forwards Range for video seeking, and removes every object under the board prefix when the board is deleted. Blobs are private to the bucket: nothing is publicly accessible. The frontend uses the cookie-authenticated `/uploads/:filename` route (a proxied rewrite of the bucket path would break auth and Range).
 - Authz: every route and socket handler resolves the role from the DB; cross-board ids return `404`; element ids are charset-validated.
 - Error responses never leak internals (`internal_error` → "Something went wrong").
 
@@ -182,10 +188,10 @@ Not hardened for hostile internet exposure as-is: no TLS termination (put it beh
 
 ## Verification status
 
-- `npm run typecheck` clean (client + server projects).
-- `npm test` — 192 tests across 15 files: canvas math, element helpers, permissions matrix, invite rules, widget state machine/scoring/validation, board store (optimistic + rollback + rev), socket handlers (join/delta/LWW/forbidden/revocation), REST integration via `app.inject()` (auth, boards, members, invites, uploads gating, rate limiting, widget responses).
-- `npm run build` produces `dist/client` (~468 kB JS, ~31 kB CSS).
-- **Not exercised in a browser**: the build sandbox forbids TCP binds, so the UI was never clicked through. Run `npm run dev` and walk the feature list before trusting it in a lesson.
+- `pnpm run typecheck` clean (client + server projects).
+- `pnpm test` — 232 tests across 18 files: canvas math, element helpers, permissions matrix, invite rules, widget state machine/scoring/validation, board store (optimistic + rollback + rev), socket handlers (join/delta/LWW/forbidden/revocation), REST integration via `app.inject()` (auth, boards, members, invites, uploads gating, rate limiting, widget responses).
+- `pnpm run build` produces `dist/client` (~468 kB JS, ~31 kB CSS).
+- **Not exercised in a browser**: the build sandbox forbids TCP binds, so the UI was never clicked through. Run `pnpm run dev` and walk the feature list before trusting it in a lesson.
 
 ## Known limitations / next steps
 
@@ -200,7 +206,7 @@ Not hardened for hostile internet exposure as-is: no TLS termination (put it beh
 
 Two images, both pinned to exact base versions (`node:24.18.0-alpine`, `nginx:1.27.5-alpine`, `postgres:17.10-alpine`):
 
-- `Dockerfile.server` — Node build stage + Node runtime (`server/`, `shared/`, `scripts/`, runs `server/index.ts` on `:3000`). Needs `DATABASE_URL`.
-- `Dockerfile.client` — Node build stage (`npm run build`) + thin `nginx` runtime serving `dist/client` on `:80`; proxies `/api/`, `/uploads/`, `/socket.io/` to `http://server:3000` (`deploy/nginx.conf`).
+- `Dockerfile.server` — Node build stage + Node runtime (`server/`, `shared/`, `scripts/`, runs `server/index.ts` on `:3000`). Needs `DATABASE_URL` and the `S3_*` variables.
+- `Dockerfile.client` — Node build stage (`pnpm run build`) + thin `nginx` runtime serving `dist/client` on `:80`; proxies `/api/`, `/uploads/`, `/socket.io/` to `http://server:3000` (`deploy/nginx.conf`).
 
-`docker compose up --build` starts `db` + `server` + `client`; the UI is on http://localhost:8080. Both images are published to GHCR by `.github/workflows/docker.yml` as `ghcr.io/<owner>/<repo>-server` and `ghcr.io/<owner>/<repo>-client`.
+`docker compose up --build` starts `db` + `rustfs` + `server` + `client`; the UI is on http://localhost:8080. Both images are published to GHCR by `.github/workflows/docker.yml` as `ghcr.io/<owner>/<repo>-server` and `ghcr.io/<owner>/<repo>-client`. The compose stack uses the `rustfs/rustfs:1.1.0` image with a persistent `rustfs` volume (HTTP API on `:9000` inside the network).

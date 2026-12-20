@@ -2,7 +2,7 @@ import type { FastifyInstance } from "fastify";
 import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 import type { Element } from "../shared/types";
 import type * as DbModule from "./db/index";
-import { createTestSchema, type TestSchema } from "./db/testHelpers";
+import { createTestBucket, createTestSchema, dropTestBucket, type TestSchema } from "./db/testHelpers";
 
 // The real bridge only forwards to socket.io, which app.inject never touches; spying on it is how the
 // REST routes' broadcasts are asserted.
@@ -25,6 +25,7 @@ const PNG_1PX = Buffer.from(
 let app: FastifyInstance;
 let schema: TestSchema;
 let store: typeof DbModule;
+let bucket: string;
 
 const state: { ownerCookie: string; ownerId: string; viewerCookie: string; viewerId: string; boardId: string } = {
   ownerCookie: "",
@@ -75,6 +76,7 @@ function multipartBody(
 describe("server app", () => {
   beforeAll(async () => {
     schema = await createTestSchema("app");
+    bucket = createTestBucket("app");
     process.env["COOKIE_SECURE"] = "false";
     process.env["SESSION_TTL_DAYS"] = "30";
     // Dynamic import on purpose: the pool reads DATABASE_URL when server/lib/config.ts is first evaluated.
@@ -87,6 +89,7 @@ describe("server app", () => {
   afterAll(async () => {
     await app.close();
     await store.closeDb();
+    await dropTestBucket(bucket);
     await schema.cleanup();
   });
 
@@ -354,6 +357,54 @@ describe("server app", () => {
     expect(response.json()).toMatchObject({ error: { code: "unsupported_media_type" } });
   });
 
+  it("rejects an upload whose declared kind disagrees with the mime and leaves no blob behind", async () => {
+    const created = await app.inject({
+      method: "POST",
+      url: "/api/boards",
+      headers: { cookie: state.ownerCookie },
+      payload: { title: "Kind mismatch" },
+    });
+    const boardId = (created.json() as { board: { id: string } }).board.id;
+    const boundary = "----brdyschKindMismatch";
+    const response = await app.inject({
+      method: "POST",
+      url: `/api/boards/${boardId}/uploads`,
+      headers: { cookie: state.ownerCookie, "content-type": `multipart/form-data; boundary=${boundary}` },
+      payload: multipartBody(
+        boundary,
+        { kind: "audio" },
+        { filename: "pixel.png", mime: "image/png", bytes: PNG_1PX },
+      ),
+    });
+    expect(response.statusCode).toBe(400);
+    expect(response.json()).toMatchObject({ error: { code: "validation_error" } });
+
+    const { ListObjectsV2Command } = await import("@aws-sdk/client-s3");
+    const { s3Client, boardObjectPrefix } = await import("./lib/objectStore");
+    const { config } = await import("./lib/config");
+    const listed = await s3Client().send(
+      new ListObjectsV2Command({ Bucket: config.s3.bucket, Prefix: boardObjectPrefix(boardId) }),
+    );
+    expect(listed.Contents ?? []).toHaveLength(0);
+  });
+
+  it("forbids uploads from non-members before reading the file", async () => {
+    const outsider = await register("upload-outsider@example.com", "Sam Lee", "learn1234");
+    const boundary = "----brdyschOutsider";
+    const response = await app.inject({
+      method: "POST",
+      url: `/api/boards/${state.boardId}/uploads`,
+      headers: { cookie: outsider.cookie, "content-type": `multipart/form-data; boundary=${boundary}` },
+      payload: multipartBody(
+        boundary,
+        { kind: "image" },
+        { filename: "pixel.png", mime: "image/png", bytes: PNG_1PX },
+      ),
+    });
+    expect(response.statusCode).toBe(403);
+    expect(response.json()).toMatchObject({ error: { code: "forbidden" } });
+  });
+
   it("stores a png upload and serves it with range support", async () => {
     const boundary = "----brdyschPng";
     const uploaded = await app.inject({
@@ -382,6 +433,8 @@ describe("server app", () => {
     const served = await app.inject({ method: "GET", url: upload.url, headers: { cookie: state.ownerCookie } });
     expect(served.statusCode).toBe(200);
     expect(served.headers["accept-ranges"]).toBe("bytes");
+    expect(served.headers["content-type"]).toBe("image/png");
+    expect(served.headers["cache-control"]).toContain("immutable");
     expect(served.rawPayload.length).toBe(PNG_1PX.length);
 
     const ranged = await app.inject({
@@ -390,10 +443,30 @@ describe("server app", () => {
       headers: { cookie: state.ownerCookie, range: "bytes=0-1" },
     });
     expect(ranged.statusCode).toBe(206);
+    expect(ranged.headers["content-range"]).toBe(`bytes 0-1/${PNG_1PX.length}`);
+    expect(ranged.rawPayload.length).toBe(2);
+
+    const unsatisfiable = await app.inject({
+      method: "GET",
+      url: upload.url,
+      headers: { cookie: state.ownerCookie, range: `bytes=${PNG_1PX.length + 10}-` },
+    });
+    expect(unsatisfiable.statusCode).toBe(416);
+    expect(unsatisfiable.headers["content-range"]).toBe(`bytes */${PNG_1PX.length}`);
+
+    const head = await app.inject({ method: "HEAD", url: upload.url, headers: { cookie: state.ownerCookie } });
+    expect(head.statusCode).toBe(200);
+    expect(head.headers["accept-ranges"]).toBe("bytes");
+    expect(head.headers["content-length"]).toBe(String(PNG_1PX.length));
+    expect(head.rawPayload.length).toBe(0);
 
     const stranger = await register("stranger@example.com", "Sam Reed", "learn1234");
     const denied = await app.inject({ method: "GET", url: upload.url, headers: { cookie: stranger.cookie } });
     expect(denied.statusCode).toBe(404);
+    const deniedHead = await app.inject({ method: "HEAD", url: upload.url, headers: { cookie: stranger.cookie } });
+    expect(deniedHead.statusCode).toBe(404);
+    const anonymousHead = await app.inject({ method: "HEAD", url: upload.url });
+    expect(anonymousHead.statusCode).toBe(401);
   });
 
   it("rate limits failed logins by socket address even when X-Forwarded-For rotates", async () => {
@@ -625,6 +698,43 @@ describe("server app", () => {
     expect(notified?.map((element) => element.id)).toEqual(["batch-a", "batch-b"]);
   });
 
+  it("denies upload access once a member is removed from the board", async () => {
+    const removable = await register("removable@example.com", "Mia Park", "learn1234");
+    await app.inject({
+      method: "POST",
+      url: `/api/boards/${state.boardId}/members`,
+      headers: { cookie: state.ownerCookie },
+      payload: { email: "removable@example.com", role: "student" },
+    });
+
+    const boundary = "----brdyschRemoved";
+    const uploaded = await app.inject({
+      method: "POST",
+      url: `/api/boards/${state.boardId}/uploads`,
+      headers: { cookie: removable.cookie, "content-type": `multipart/form-data; boundary=${boundary}` },
+      payload: multipartBody(
+        boundary,
+        { kind: "image" },
+        { filename: "pixel.png", mime: "image/png", bytes: PNG_1PX },
+      ),
+    });
+    expect(uploaded.statusCode).toBe(201);
+    const url = (uploaded.json() as { upload: { url: string } }).upload.url;
+
+    const before = await app.inject({ method: "GET", url, headers: { cookie: removable.cookie } });
+    expect(before.statusCode).toBe(200);
+
+    const removed = await app.inject({
+      method: "DELETE",
+      url: `/api/boards/${state.boardId}/members/${removable.id}`,
+      headers: { cookie: state.ownerCookie },
+    });
+    expect(removed.statusCode).toBe(204);
+
+    const after = await app.inject({ method: "GET", url, headers: { cookie: removable.cookie } });
+    expect(after.statusCode).toBe(404);
+  });
+
   it("unlinks uploaded blobs when a board is deleted", async () => {
     const boundary = "----brdyschDelete";
     const created = await app.inject({
@@ -659,5 +769,12 @@ describe("server app", () => {
 
     const gone = await app.inject({ method: "GET", url, headers: { cookie: state.ownerCookie } });
     expect(gone.statusCode).toBe(404);
+
+    // The object itself is removed from S3-compatible storage, not only the database row.
+    const { headObject, uploadObjectKey } = await import("./lib/objectStore");
+    const { findUploadByFilename } = await import("./db/uploads");
+    const filename = url.split("/").pop() ?? "";
+    expect(await findUploadByFilename(filename)).toBeNull();
+    expect(await headObject(uploadObjectKey(boardId, filename))).toBeNull();
   });
 });

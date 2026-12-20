@@ -5,13 +5,10 @@ import { listLiveElements } from "../db/elements";
 import { listElementsSince, withTransaction } from "../db/index";
 import { getMemberRole, insertMember, listMembers } from "../db/members";
 import { redactElementsForRole } from "./elementView";
-import { rmSync } from "node:fs";
-import { join } from "node:path";
-import { config } from "../lib/config";
-import { listUploadFilenames } from "../db/uploads";
 import { newId } from "../lib/ids";
 import { ApiError, fail } from "../lib/errors";
 import type { Fail } from "../lib/errors";
+import { boardObjectPrefix, deleteObjectsByPrefix } from "../lib/objectStore";
 
 export type BoardSnapshotResult =
   | { ok: true; board: Board; role: Role; rev: number; elements: Element[]; members: MemberSummary[] }
@@ -82,15 +79,12 @@ export async function deleteBoard(userId: string, boardId: string): Promise<{ ok
   const board = await findBoard(boardId);
   if (!board) return fail("not_found");
   if (!can(await getMemberRole(boardId, userId), "board:delete")) return fail("forbidden");
-  const files = await listUploadFilenames(boardId);
   await deleteBoardRecord(boardId);
-  // Rows are gone with the board; the blobs are not, so unlink them best-effort.
-  for (const filename of files) {
-    try {
-      rmSync(join(config.uploadsDir, filename), { force: true });
-    } catch {
-      // A missing/locked file must not fail the delete.
-    }
+  // Rows are gone with the board; remove every blob under the board prefix best-effort.
+  try {
+    await deleteObjectsByPrefix(boardObjectPrefix(boardId));
+  } catch {
+    // Storage cleanup failures must not fail the delete.
   }
   return { ok: true };
 }

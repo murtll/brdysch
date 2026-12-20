@@ -8,5 +8,3 @@ data
 *.log
 .env
 .mcp.json
-pnpm-lock.yaml
-pnpm-workspace.yaml

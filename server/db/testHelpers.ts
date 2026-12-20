@@ -37,3 +37,41 @@ export async function createTestSchema(prefix: string): Promise<TestSchema> {
     },
   };
 }
+
+// S3-compatible object storage for tests: each file gets its own bucket so parallel runs and stale
+// objects cannot leak between files. Call BEFORE importing server modules (config reads env on import).
+export function createTestBucket(prefix: string): string {
+  const suffix = Math.random().toString(36).slice(2, 10);
+  const bucket = `brdysch-test-${prefix}-${suffix}`.toLowerCase().replace(/[^a-z0-9-]/g, "-");
+  process.env["S3_BUCKET"] = bucket;
+  return bucket;
+}
+
+export async function dropTestBucket(bucket: string): Promise<void> {
+  const { DeleteBucketCommand, DeleteObjectsCommand, ListObjectsV2Command, S3Client } = await import(
+    "@aws-sdk/client-s3"
+  );
+  const client = new S3Client({
+    endpoint: process.env["S3_ENDPOINT"]?.trim() || "http://localhost:9000",
+    region: process.env["S3_REGION"]?.trim() || "us-east-1",
+    forcePathStyle: true,
+    credentials: {
+      accessKeyId: process.env["S3_ACCESS_KEY"]?.trim() || "rustfsadmin",
+      secretAccessKey: process.env["S3_SECRET_KEY"]?.trim() || "rustfsadmin",
+    },
+    requestChecksumCalculation: "WHEN_REQUIRED",
+    responseChecksumValidation: "WHEN_REQUIRED",
+  });
+  try {
+    const listed = await client.send(new ListObjectsV2Command({ Bucket: bucket }));
+    const keys = (listed.Contents ?? []).map((item) => ({ Key: item.Key ?? "" })).filter((item) => item.Key !== "");
+    if (keys.length > 0) {
+      await client.send(new DeleteObjectsCommand({ Bucket: bucket, Delete: { Objects: keys, Quiet: true } }));
+    }
+    await client.send(new DeleteBucketCommand({ Bucket: bucket }));
+  } catch {
+    // The bucket may never have been created (tests that do not boot the app).
+  } finally {
+    client.destroy();
+  }
+}

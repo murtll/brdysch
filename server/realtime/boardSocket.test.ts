@@ -6,7 +6,7 @@ import { createElement } from "../../shared/elements";
 import type { JoinAck, MutAck, ServerToClientEvents, SocketData } from "../../shared/socket";
 import type { Element, Id, UserPublic } from "../../shared/types";
 import type { AttachHandlers, Deps, InboundEvent, SocketLike } from "./boardSocket";
-import { createTestSchema, type TestSchema } from "../db/testHelpers";
+import { createTestBucket, createTestSchema, dropTestBucket, type TestSchema } from "../db/testHelpers";
 import type * as DbModule from "../db/index";
 import { PresenceRegistry } from "./presence";
 
@@ -87,6 +87,7 @@ class FakeSocket implements SocketLike {
 
 let schema: TestSchema;
 let store: typeof DbModule;
+let bucket: string;
 let presence: PresenceRegistry;
 let deps: Deps;
 let attach: AttachHandlers;
@@ -142,6 +143,7 @@ async function createSticky(sock: FakeSocket, id: Id, x = 0, y = 0): Promise<Mut
 
 beforeAll(async () => {
   schema = await createTestSchema("realtime");
+  bucket = createTestBucket("realtime");
   process.env.NODE_ENV = "test";
 
   // Imports stay dynamic: the pool reads DATABASE_URL when server/lib/config.ts is first evaluated.
@@ -180,6 +182,7 @@ beforeAll(async () => {
 afterAll(async () => {
   await closeApp?.();
   await store.closeDb();
+  await dropTestBucket(bucket);
   await schema.cleanup();
 });
 

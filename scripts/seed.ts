@@ -9,6 +9,7 @@ import { insertInvite } from "../server/db/invites";
 import { insertMember } from "../server/db/members";
 import { insertUser } from "../server/db/users";
 import { config } from "../server/lib/config";
+import { boardObjectPrefix, deleteObjectsByPrefix } from "../server/lib/objectStore";
 
 const TEACHER = { id: "seed-user-teacher", email: "teacher@example.com", password: "teach1234", name: "Ms. Rivera" };
 const STUDENT = { id: "seed-user-student", email: "student@example.com", password: "learn1234", name: "Alex Chen" };
@@ -232,6 +233,8 @@ await withTransaction(async (client) => {
   await client.query("DELETE FROM boards WHERE id = $1", [BOARD_ID]);
   await client.query("DELETE FROM users WHERE email = ANY($1::text[])", [[TEACHER.email, STUDENT.email, STUDENT2.email]]);
 });
+// Best-effort: drop the seed board's media from object storage; seeding still works without RustFS running.
+await deleteObjectsByPrefix(boardObjectPrefix(BOARD_ID)).catch(() => undefined);
 
 await withTransaction(async (client) => {
   for (const account of [TEACHER, STUDENT, STUDENT2]) {

@@ -1,19 +1,28 @@
-import { createReadStream, createWriteStream } from "node:fs";
-import { rm } from "node:fs/promises";
-import { join } from "node:path";
-import { pipeline } from "node:stream/promises";
-import type { FastifyInstance } from "fastify";
+import type { FastifyInstance, FastifyRequest } from "fastify";
 import { can } from "../../shared/permissions";
-import type { UploadKind } from "../../shared/types";
+import type { Upload, UploadKind } from "../../shared/types";
 import { requireUser, userFromRequestCookie } from "../auth/session";
 import { findBoard } from "../db/boards";
 import { getMemberRole } from "../db/members";
 import { findUploadByFilename } from "../db/uploads";
-import { config } from "../lib/config";
 import { ApiError } from "../lib/errors";
-import { newId } from "../lib/ids";
+import { headObject, openObjectStream, uploadObjectKey } from "../lib/objectStore";
 import { isUploadKind } from "../lib/uploadStore";
-import { saveUpload } from "../services/uploads";
+import {
+  discardUploadBlob,
+  prepareBoardUpload,
+  recordUpload,
+  storeUploadBlob,
+} from "../services/uploads";
+import type { PreparedBoardUpload } from "../services/uploads";
+
+const IMMUTABLE_CACHE_CONTROL = "private, max-age=31536000, immutable";
+
+function isFileTooLarge(error: unknown): boolean {
+  if (typeof error !== "object" || error === null) return false;
+  const candidate = error as { code?: unknown; statusCode?: unknown };
+  return candidate.code === "FST_REQ_FILE_TOO_LARGE" || candidate.statusCode === 413;
+}
 
 export async function uploadRoutes(app: FastifyInstance): Promise<void> {
   app.post("/boards/:boardId/uploads", async (request, reply) => {
@@ -25,21 +34,31 @@ export async function uploadRoutes(app: FastifyInstance): Promise<void> {
 
     let kind: UploadKind | null = null;
     let durationMs: number | null = null;
-    let file: { filename: string; mime: string } | null = null;
-    let spoolPath: string | null = null;
+    let uploaded: { target: PreparedBoardUpload; size: number } | null = null;
 
     try {
       for await (const part of request.parts()) {
         if (part.type === "file") {
-          if (file !== null) {
+          if (uploaded !== null) {
             part.file.resume();
             continue;
           }
-          // Fields and the file can arrive in any order, and a file part must be drained before the next part
-          // is delivered, so the bytes go to a spool file that the service then reads.
-          spoolPath = join(config.uploadsDir, `${newId()}.spool`);
-          await pipeline(part.file, createWriteStream(spoolPath));
-          file = { filename: part.filename, mime: part.mimetype };
+          // Fields can follow the file part, so the first file streams straight to object storage and the
+          // declared kind/duration are validated once every part has been read.
+          const prepared = await prepareBoardUpload({
+            userId: user.id,
+            boardId,
+            filename: part.filename,
+            mime: part.mimetype,
+            ...(kind === null ? {} : { kind }),
+          });
+          if (!prepared.ok) {
+            part.file.resume();
+            throw new ApiError(prepared.error);
+          }
+          const stored = await storeUploadBlob(prepared.target, part.file);
+          if (!stored.ok) throw new ApiError(stored.error);
+          uploaded = { target: prepared.target, size: stored.size };
           continue;
         }
         if (part.fieldname === "kind") kind = isUploadKind(part.value) ? part.value : null;
@@ -49,38 +68,86 @@ export async function uploadRoutes(app: FastifyInstance): Promise<void> {
         }
       }
 
-      if (file === null || spoolPath === null) throw new ApiError("validation_error", "file is required");
+      if (uploaded === null) throw new ApiError("validation_error", "file is required");
       if (kind === null) throw new ApiError("validation_error", "kind must be image, audio or video");
 
-      const result = await saveUpload({
+      const result = await recordUpload({
         userId: user.id,
         boardId,
-        stream: createReadStream(spoolPath),
-        filename: file.filename,
-        mime: file.mime,
+        target: uploaded.target,
+        size: uploaded.size,
         kind,
         durationMs,
       });
       if (!result.ok) throw new ApiError(result.error);
       return reply.code(201).send({ upload: result.upload });
-    } finally {
-      if (spoolPath !== null) await rm(spoolPath, { force: true });
+    } catch (error) {
+      if (uploaded !== null) await discardUploadBlob(uploaded.target.key);
+      if (isFileTooLarge(error)) throw new ApiError("upload_too_large");
+      throw error;
     }
   });
 }
 
+async function authorizeAsset(request: FastifyRequest): Promise<Upload> {
+  const user = await userFromRequestCookie(request.headers.cookie);
+  if (!user) throw new ApiError("unauthenticated");
+  const { filename } = request.params as { filename: string };
+  const upload = await findUploadByFilename(filename);
+  if (!upload) throw new ApiError("not_found");
+  // Non-members get 404 so filenames cannot be probed for existence.
+  if ((await getMemberRole(upload.boardId, user.id)) === null) throw new ApiError("not_found");
+  return upload;
+}
+
 /**
- * Media is membership-gated: the cookie is resolved here, and a non-member gets 404 so filenames
- * cannot be probed for existence. `reply.sendFile` keeps Range/206 and the immutable cache headers.
+ * Media is membership-gated in the server and streamed from object storage; the cookie is resolved first,
+ * and Range headers are forwarded so video seeking and 206 responses keep working.
  */
 export async function uploadAssetRoutes(app: FastifyInstance): Promise<void> {
-  app.get("/uploads/:filename", async (request, reply) => {
-    const user = await userFromRequestCookie(request.headers.cookie);
-    if (!user) throw new ApiError("unauthenticated");
-    const { filename } = request.params as { filename: string };
-    const upload = await findUploadByFilename(filename);
-    if (!upload) throw new ApiError("not_found");
-    if ((await getMemberRole(upload.boardId, user.id)) === null) throw new ApiError("not_found");
-    return reply.sendFile(filename);
+  app.get("/uploads/:filename", { exposeHeadRoute: false }, async (request, reply) => {
+    const upload = await authorizeAsset(request);
+    const key = uploadObjectKey(upload.boardId, upload.filename);
+    const range = typeof request.headers.range === "string" ? request.headers.range : undefined;
+    const ifRange = typeof request.headers["if-range"] === "string" ? request.headers["if-range"] : undefined;
+    const opened = await openObjectStream(key, {
+      ...(range === undefined ? {} : { range }),
+      ...(ifRange === undefined ? {} : { ifRange }),
+    });
+    if (!opened.ok) {
+      if (opened.reason === "invalid_range") {
+        const meta = await headObject(key);
+        reply.header("accept-ranges", "bytes");
+        if (meta?.contentLength != null) reply.header("content-range", `bytes */${meta.contentLength}`);
+        return reply.code(416).send();
+      }
+      throw new ApiError("not_found");
+    }
+    const { body, meta } = opened.object;
+    reply
+      .code(meta.contentRange === null ? 200 : 206)
+      .header("content-type", upload.mime)
+      .header("accept-ranges", "bytes")
+      .header("cache-control", IMMUTABLE_CACHE_CONTROL);
+    if (meta.contentLength !== null) reply.header("content-length", String(meta.contentLength));
+    if (meta.contentRange !== null) reply.header("content-range", meta.contentRange);
+    if (meta.etag !== null) reply.header("etag", meta.etag);
+    if (meta.lastModified !== null) reply.header("last-modified", meta.lastModified.toUTCString());
+    return reply.send(body);
+  });
+
+  app.head("/uploads/:filename", async (request, reply) => {
+    const upload = await authorizeAsset(request);
+    const meta = await headObject(uploadObjectKey(upload.boardId, upload.filename));
+    if (!meta) throw new ApiError("not_found");
+    reply
+      .code(200)
+      .header("content-type", upload.mime)
+      .header("accept-ranges", "bytes")
+      .header("cache-control", IMMUTABLE_CACHE_CONTROL);
+    if (meta.contentLength !== null) reply.header("content-length", String(meta.contentLength));
+    if (meta.etag !== null) reply.header("etag", meta.etag);
+    if (meta.lastModified !== null) reply.header("last-modified", meta.lastModified.toUTCString());
+    return reply.send();
   });
 }

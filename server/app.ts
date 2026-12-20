@@ -1,4 +1,4 @@
-import { existsSync, mkdirSync, readFileSync } from "node:fs";
+import { existsSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 import cookie from "@fastify/cookie";
 import multipart from "@fastify/multipart";
@@ -10,6 +10,7 @@ import type { ApiErrorCode } from "../shared/types";
 import { applyMigrations } from "./db/index";
 import { CLIENT_DIST_DIR, config, isProduction } from "./lib/config";
 import { ApiError } from "./lib/errors";
+import { ensureBucket } from "./lib/objectStore";
 import { authRoutes } from "./routes/auth";
 import { boardRoutes } from "./routes/boards";
 import { inviteRoutes } from "./routes/invites";
@@ -41,8 +42,8 @@ function csrfGuard(request: FastifyRequest): void {
 }
 
 export async function buildApp(): Promise<FastifyInstance> {
-  mkdirSync(config.uploadsDir, { recursive: true });
   await applyMigrations();
+  await ensureBucket();
 
   const app = Fastify({
     logger: config.nodeEnv === "test" ? false : { level: "info" },
@@ -53,16 +54,6 @@ export async function buildApp(): Promise<FastifyInstance> {
   await app.register(multipart, {
     limits: { fileSize: MAX_UPLOAD_BYTES, files: 1, fields: 20, parts: 24 },
   });
-  await app.register(fastifyStatic, {
-    root: config.uploadsDir,
-    serve: false,
-    index: false,
-    acceptRanges: true,
-    cacheControl: true,
-    immutable: true,
-    maxAge: "365d",
-  });
-
   const clientDist =
     isProduction && existsSync(join(CLIENT_DIST_DIR, "index.html")) ? CLIENT_DIST_DIR : null;
   if (clientDist !== null) {
