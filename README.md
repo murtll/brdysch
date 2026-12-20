@@ -204,3 +204,12 @@ Two images, both pinned to exact base versions (`node:24.18.0-alpine`, `nginx:1.
 - `Dockerfile.client` — Node build stage (`npm run build`) + thin `nginx` runtime serving `dist/client` on `:80`; proxies `/api/`, `/uploads/`, `/socket.io/` to `http://server:3000` (`deploy/nginx.conf`).
 
 `docker compose up --build` starts `db` + `server` + `client`; the UI is on http://localhost:8080. Both images are published to GHCR by `.github/workflows/docker.yml` as `ghcr.io/<owner>/<repo>-server` and `ghcr.io/<owner>/<repo>-client`.
+
+## Kubernetes
+
+`deploy/helm/brdysch` is a Helm chart for the application only (server + client, uploads PVC,
+Traefik Ingress with cert-manager). PostgreSQL and S3-compatible storage are installed separately
+and wired in through `database.*` and `server.extraEnv`; see `deploy/helm/brdysch/README.md`.
+
+The client image renders its nginx config from `deploy/nginx.conf` at start, substituting
+`BRDYSCH_SERVER_URL` (default `http://server:3000`, the chart sets it to the in-cluster server Service).

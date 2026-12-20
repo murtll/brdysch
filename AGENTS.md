@@ -98,3 +98,7 @@ npm run seed
 ```
 
 The UI cannot be clicked in the sandbox — say so explicitly instead of claiming visual verification. Until someone runs `npm run dev` on a normal machine, treat browser behaviour as unverified.
+
+## Kubernetes
+
+`deploy/helm/brdysch` deploys the app only: server (1 replica, in-process Socket.IO state, RWO uploads PVC) and client nginx behind a Traefik Ingress with cert-manager. Postgres and RustFS are separate; the chart reaches them via `database.*` and `server.extraEnv`. `deploy/nginx.conf` is an nginx template: `BRDYSCH_SERVER_URL` is substituted at container start, so compose still works.

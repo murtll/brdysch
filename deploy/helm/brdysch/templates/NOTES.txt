@@ -1,0 +1,11 @@
+brdysch is deployed at {{ if .Values.ingress.enabled }}https://{{ .Values.ingress.host }}{{ else }}<cluster-internal service>{{ end }}
+
+Server: {{ include "brdysch.serverName" . }}:3000 (1 replica, uploads PVC: {{ include "brdysch.uploadsClaimName" . }})
+Client: {{ include "brdysch.clientName" . }}:80
+
+{{ if and (not .Values.database.existingSecret) (not .Values.database.url) (not .Values.database.password) (not .Values.database.passwordSecret) }}
+WARNING: no database password configured; DATABASE_URL is being built without credentials.
+{{ end }}
+{{ if not .Values.persistence.enabled }}
+WARNING: persistence is disabled; uploads are lost on pod restart.
+{{ end }}
