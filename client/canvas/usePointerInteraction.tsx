@@ -27,6 +27,7 @@ import { useGestureStore } from "@/store/gestureStore";
 import { useUiStore } from "@/store/uiStore";
 import { surfaceOrigin, useViewportStore } from "@/store/viewportStore";
 import { nextPreview, useDrawingStore, type DrawPreview } from "@/store/drawingStore";
+import { arrowGeometry } from "./arrowGeometry";
 import { dragOffsets } from "./dragOffsets";
 import { sampleStroke, strokeEventSamples } from "./strokeSampling";
 
@@ -398,14 +399,12 @@ export function usePointerInteraction(
         () => {
           useDrawingStore.getState().setPreview(null);
           if (Math.hypot(current.x - startWorld.x, current.y - startWorld.y) < MIN_ARROW_PX) return;
-          const left = Math.min(startWorld.x, current.x);
-          const top = Math.min(startWorld.y, current.y);
-          const relative = [startWorld.x - left, startWorld.y - top, current.x - left, current.y - top];
+          const geometry = arrowGeometry(startWorld, current);
           const store = useBoardStore.getState();
           const id = store.createElementAt(
             "arrow",
-            { x: left, y: top },
-            { points: roundPoints(relative), stroke: useUiStore.getState().drawColor },
+            { x: geometry.x, y: geometry.y },
+            { points: roundPoints(geometry.points), stroke: useUiStore.getState().drawColor },
           );
           if (id !== "") store.setSelection([id]);
         },
