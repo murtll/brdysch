@@ -19,6 +19,7 @@ import {
   type Vec2,
 } from "@shared/canvas";
 import { DRAG_PATCH_MS, GRID_SIZE } from "@shared/constants";
+import type { DrawPreviewPayload } from "@shared/socket";
 import { MIN_SIZE, isElementLocked } from "@shared/elements";
 import { can } from "@shared/permissions";
 import type { Element, ElementKind, ElementPatch, Id } from "@shared/types";
@@ -27,6 +28,8 @@ import { useGestureStore } from "@/store/gestureStore";
 import { useUiStore } from "@/store/uiStore";
 import { surfaceOrigin, useViewportStore } from "@/store/viewportStore";
 import { nextPreview, useDrawingStore, type DrawPreview } from "@/store/drawingStore";
+import { emitDrawPreview } from "@/realtime/socket";
+import { arrowGeometry } from "./arrowGeometry";
 import { dragOffsets } from "./dragOffsets";
 import { sampleStroke, strokeEventSamples } from "./strokeSampling";
 
@@ -36,6 +39,49 @@ const CLICK_SLOP_PX = 3;
 const MIN_ARROW_PX = 8;
 
 export type { DrawPreview };
+
+/** Live strokes are relayed to peers at most this often; the final clear is always sent. */
+const PREVIEW_THROTTLE_MS = 50;
+
+interface PreviewBroadcaster {
+  push(payload: DrawPreviewPayload): void;
+  clear(): void;
+}
+
+function makePreviewBroadcaster(): PreviewBroadcaster {
+  let lastSentAt = 0;
+  let timer: ReturnType<typeof setTimeout> | null = null;
+  let pending: DrawPreviewPayload | null = null;
+  let active = false;
+  const flush = () => {
+    timer = null;
+    if (!active || pending === null) return;
+    lastSentAt = performance.now();
+    emitDrawPreview(pending);
+    pending = null;
+  };
+  return {
+    push: (payload) => {
+      active = true;
+      pending = payload;
+      const wait = PREVIEW_THROTTLE_MS - (performance.now() - lastSentAt);
+      if (wait <= 0) {
+        if (timer !== null) clearTimeout(timer);
+        flush();
+        return;
+      }
+      if (timer === null) timer = setTimeout(flush, wait);
+    },
+    clear: () => {
+      if (!active) return;
+      active = false;
+      pending = null;
+      if (timer !== null) clearTimeout(timer);
+      timer = null;
+      emitDrawPreview(null);
+    },
+  };
+}
 
 export interface PointerInteraction {
   marquee: Rect | null;
@@ -359,14 +405,27 @@ export function usePointerInteraction(
       const surface = surfaceOrigin();
       const toWorld = (sample: { clientX: number; clientY: number }): Vec2 =>
         screenToWorld(viewport, sample.clientX - surface.x, sample.clientY - surface.y);
+      const peers = makePreviewBroadcaster();
+      const broadcast = () =>
+        peers.push({
+          kind: "freehand",
+          points: [...points],
+          stroke: useUiStore.getState().drawColor,
+          strokeWidth: 2,
+        });
+      broadcast();
       attach(
         (event) => {
           // Coalesced samples keep fast strokes smooth; the preview only re-renders the polyline.
           const added = sampleStroke(points, strokeEventSamples(event), toWorld, viewport.k);
-          if (added > 0) useDrawingStore.getState().setPreview(nextPreview("freehand", points));
+          if (added > 0) {
+            useDrawingStore.getState().setPreview(nextPreview("freehand", points));
+            broadcast();
+          }
         },
         () => {
           useDrawingStore.getState().setPreview(null);
+          peers.clear();
           if (points.length < 4) return;
           const normalized = normalizePoints(points);
           const store = useBoardStore.getState();
@@ -377,7 +436,10 @@ export function usePointerInteraction(
           );
           if (id !== "") store.setSelection([id]);
         },
-        () => useDrawingStore.getState().setPreview(null),
+        () => {
+          useDrawingStore.getState().setPreview(null);
+          peers.clear();
+        },
       );
     },
     [attach],
@@ -388,29 +450,41 @@ export function usePointerInteraction(
       let current: Vec2 = { ...startWorld };
       const points: number[] = [startWorld.x, startWorld.y, current.x, current.y];
       useDrawingStore.getState().setPreview(nextPreview("arrow", points));
+      const peers = makePreviewBroadcaster();
+      const broadcast = () =>
+        peers.push({
+          kind: "arrow",
+          points: [...points],
+          stroke: useUiStore.getState().drawColor,
+          strokeWidth: 2,
+        });
+      broadcast();
       attach(
         (event) => {
           current = worldPoint(event);
           points[2] = current.x;
           points[3] = current.y;
           useDrawingStore.getState().setPreview(nextPreview("arrow", points));
+          broadcast();
         },
         () => {
           useDrawingStore.getState().setPreview(null);
+          peers.clear();
           if (Math.hypot(current.x - startWorld.x, current.y - startWorld.y) < MIN_ARROW_PX) return;
-          const left = Math.min(startWorld.x, current.x);
-          const top = Math.min(startWorld.y, current.y);
-          const relative = [startWorld.x - left, startWorld.y - top, current.x - left, current.y - top];
+          const geometry = arrowGeometry(startWorld, current);
           const store = useBoardStore.getState();
           const ui = useUiStore.getState();
           const id = store.createElementAt(
             "arrow",
-            { x: left, y: top },
-            { points: roundPoints(relative), stroke: ui.drawColor, arrowhead: ui.arrowKind },
+            { x: geometry.x, y: geometry.y },
+            { points: roundPoints(geometry.points), stroke: useUiStore.getState().drawColor },
           );
           if (id !== "") store.setSelection([id]);
         },
-        () => useDrawingStore.getState().setPreview(null),
+        () => {
+          useDrawingStore.getState().setPreview(null);
+          peers.clear();
+        },
       );
     },
     [attach, worldPoint],
