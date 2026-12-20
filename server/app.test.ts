@@ -15,6 +15,13 @@ const ioBridge = vi.hoisted(() => ({
 
 vi.mock("./realtime/io", () => ioBridge);
 
+// Email is external: capture what would be sent so tests can read the confirmation code.
+const mailer = vi.hoisted(() => ({
+  sendMail: vi.fn<(message: { to: string; subject: string; text: string }) => Promise<void>>(async () => undefined),
+}));
+
+vi.mock("./lib/mailer", () => mailer);
+
 type InjectResponse = Awaited<ReturnType<FastifyInstance["inject"]>>;
 
 const PNG_1PX = Buffer.from(
@@ -43,6 +50,22 @@ function sidCookie(response: InjectResponse): string {
   return cookie.split(";")[0] ?? "";
 }
 
+function lastCodeFor(email: string): string {
+  const message = [...mailer.sendMail.mock.calls].reverse().find(([sent]) => sent.to === email)?.[0];
+  if (!message) throw new Error(`no confirmation mail sent to ${email}`);
+  const match = /\b(\d{6})\b/.exec(message.text);
+  if (!match?.[1]) throw new Error("confirmation mail has no code");
+  return match[1];
+}
+
+async function verifyLastCode(email: string): Promise<InjectResponse> {
+  return app.inject({
+    method: "POST",
+    url: "/api/auth/verify-email",
+    payload: { email, code: lastCodeFor(email) },
+  });
+}
+
 async function register(email: string, name: string, password: string): Promise<{ cookie: string; id: string }> {
   const response = await app.inject({
     method: "POST",
@@ -50,8 +73,10 @@ async function register(email: string, name: string, password: string): Promise<
     payload: { email, name, password },
   });
   expect(response.statusCode).toBe(201);
-  const body = response.json() as { user: { id: string } };
-  return { cookie: sidCookie(response), id: body.user.id };
+  const verified = await verifyLastCode(email);
+  expect(verified.statusCode).toBe(200);
+  const body = verified.json() as { user: { id: string } };
+  return { cookie: sidCookie(verified), id: body.user.id };
 }
 
 function multipartBody(
@@ -99,24 +124,125 @@ describe("server app", () => {
     expect(response.json()).toEqual({ ok: true });
   });
 
-  it("registers a user with a session cookie", async () => {
+  it("registers a user, requires the emailed code, then issues a session cookie", async () => {
+    mailer.sendMail.mockClear();
     const response = await app.inject({
       method: "POST",
       url: "/api/auth/register",
       payload: { email: "Teacher@Example.com", name: "Ms. Rivera", password: "teach1234" },
     });
     expect(response.statusCode).toBe(201);
-    const body = response.json() as { user: { email: string; name: string } };
+    const body = response.json() as { user: { email: string; name: string }; verificationRequired: boolean };
     expect(body.user.email).toBe("teacher@example.com");
     expect(body.user.name).toBe("Ms. Rivera");
+    expect(body.verificationRequired).toBe(true);
+    // No session until the address is confirmed.
+    expect(response.headers["set-cookie"]).toBeUndefined();
+    expect(mailer.sendMail).toHaveBeenCalledTimes(1);
 
-    const rawCookie = String(response.headers["set-cookie"]);
+    const blocked = await app.inject({
+      method: "POST",
+      url: "/api/auth/login",
+      payload: { email: "teacher@example.com", password: "teach1234" },
+    });
+    expect(blocked.statusCode).toBe(403);
+    expect(blocked.json()).toMatchObject({ error: { code: "email_not_verified" } });
+    expect(blocked.headers["set-cookie"]).toBeUndefined();
+
+    const code = lastCodeFor("teacher@example.com");
+    // The plaintext code is never stored, only its hash.
+    const stored = await store.query<{ code_hash: string }>("SELECT code_hash FROM email_verification_codes");
+    expect(stored).toHaveLength(1);
+    expect(stored[0]?.code_hash).not.toContain(code);
+    expect(stored[0]?.code_hash).toMatch(/^[0-9a-f]{64}$/);
+
+    const wrong = await app.inject({
+      method: "POST",
+      url: "/api/auth/verify-email",
+      payload: { email: "teacher@example.com", code: code === "000000" ? "111111" : "000000" },
+    });
+    expect(wrong.statusCode).toBe(400);
+    expect(wrong.json()).toMatchObject({ error: { code: "verification_invalid" } });
+
+    const verified = await app.inject({
+      method: "POST",
+      url: "/api/auth/verify-email",
+      payload: { email: "teacher@example.com", code },
+    });
+    expect(verified.statusCode).toBe(200);
+    const rawCookie = String(verified.headers["set-cookie"]);
     expect(rawCookie).toContain("sid=");
     expect(rawCookie).toContain("HttpOnly");
     expect(rawCookie).toContain("SameSite=Lax");
 
-    state.ownerCookie = sidCookie(response);
-    state.ownerId = (response.json() as { user: { id: string } }).user.id;
+    state.ownerCookie = sidCookie(verified);
+    state.ownerId = (verified.json() as { user: { id: string } }).user.id;
+
+    const afterVerify = await app.inject({
+      method: "POST",
+      url: "/api/auth/login",
+      payload: { email: "teacher@example.com", password: "teach1234" },
+    });
+    expect(afterVerify.statusCode).toBe(200);
+    expect(sidCookie(afterVerify)).toContain("sid=");
+  });
+
+  it("rejects an expired code and a code after too many wrong attempts", async () => {
+    const email = "codes@example.com";
+    const registered = await app.inject({
+      method: "POST",
+      url: "/api/auth/register",
+      payload: { email, name: "Code Tester", password: "teach1234" },
+    });
+    expect(registered.statusCode).toBe(201);
+    const code = lastCodeFor(email);
+
+    await store.query("UPDATE email_verification_codes SET expires_at = $1", [Date.now() - 1]);
+    const expired = await app.inject({
+      method: "POST",
+      url: "/api/auth/verify-email",
+      payload: { email, code },
+    });
+    expect(expired.statusCode).toBe(410);
+    expect(expired.json()).toMatchObject({ error: { code: "verification_expired" } });
+
+    // Request a fresh code (bypassing the resend cooldown by backdating the last send).
+    await store.query("UPDATE email_verification_codes SET sent_at = $1", [Date.now() - 2 * 60 * 1000]);
+    mailer.sendMail.mockClear();
+    const resent = await app.inject({ method: "POST", url: "/api/auth/resend-verification", payload: { email } });
+    expect(resent.statusCode).toBe(204);
+    expect(mailer.sendMail).toHaveBeenCalledTimes(1);
+    const fresh = lastCodeFor(email);
+
+    const wrongCode = fresh === "000000" ? "111111" : "000000";
+    for (let attempt = 0; attempt < 6; attempt += 1) {
+      await app.inject({ method: "POST", url: "/api/auth/verify-email", payload: { email, code: wrongCode } });
+    }
+    const exhausted = await app.inject({
+      method: "POST",
+      url: "/api/auth/verify-email",
+      payload: { email, code: fresh },
+    });
+    expect(exhausted.statusCode).toBe(400);
+    expect(exhausted.json()).toMatchObject({ error: { code: "verification_invalid" } });
+  });
+
+  it("resend is a silent no-op for unknown and verified accounts", async () => {
+    mailer.sendMail.mockClear();
+    const unknown = await app.inject({
+      method: "POST",
+      url: "/api/auth/resend-verification",
+      payload: { email: "nobody-here@example.com" },
+    });
+    expect(unknown.statusCode).toBe(204);
+
+    const verified = await app.inject({
+      method: "POST",
+      url: "/api/auth/resend-verification",
+      payload: { email: "teacher@example.com" },
+    });
+    expect(verified.statusCode).toBe(204);
+    expect(mailer.sendMail).not.toHaveBeenCalled();
   });
 
   it("rejects a duplicate email with email_taken", async () => {

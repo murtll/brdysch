@@ -8,10 +8,12 @@ import {
   sessionToken,
   setSessionCookie,
 } from "../auth/session";
-import { findCredentialByEmail, findUserByEmail, insertUser } from "../db/users";
+import { isVerificationCode } from "../auth/verification";
+import { deleteUser, findCredentialByEmail, findUserByEmail, insertUser } from "../db/users";
 import { ApiError, requireString } from "../lib/errors";
 import { newId } from "../lib/ids";
-import { authRateLimiter } from "../lib/rateLimit";
+import { authRateLimiter, createRateLimiter } from "../lib/rateLimit";
+import { confirmEmail, requestVerificationResend, sendVerificationCode } from "../services/verification";
 
 const EMAIL_RE = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
 
@@ -26,6 +28,10 @@ function validateEmail(value: string): string {
   }
   return email;
 }
+
+// Verification codes are tried and resent against a separate budget: 10 attempts / 15 min per email+IP,
+// so a wrong code cannot be brute-forced and resending cannot be used to spam an inbox.
+const verificationRateLimiter = createRateLimiter({ limit: 10, windowMs: 15 * 60 * 1000 });
 
 export async function authRoutes(app: FastifyInstance): Promise<void> {
   app.post("/auth/register", async (request, reply) => {
@@ -53,9 +59,15 @@ export async function authRoutes(app: FastifyInstance): Promise<void> {
       passwordHash: hashPassword(password),
       createdAt: Date.now(),
     });
-    const session = await createSession(user.id, request.headers["user-agent"] ?? null);
-    setSessionCookie(reply, session.token);
-    return reply.code(201).send({ user });
+    // No session until the address is confirmed; the code is sent before the 201 so SMTP failures surface.
+    // A failed send rolls the account back so the same address can register again once mail works.
+    try {
+      await sendVerificationCode(user, { requireCooldown: false });
+    } catch (error) {
+      await deleteUser(user.id).catch(() => undefined);
+      throw error;
+    }
+    return reply.code(201).send({ user, verificationRequired: true });
   });
 
   app.post("/auth/login", async (request, reply) => {
@@ -70,11 +82,42 @@ export async function authRoutes(app: FastifyInstance): Promise<void> {
       authRateLimiter.recordFailure(key);
       throw new ApiError("invalid_credentials");
     }
+    // Unconfirmed accounts cannot sign in; the client shows the code form and can resend.
+    if (credential.emailVerifiedAt === null) throw new ApiError("email_not_verified");
     authRateLimiter.reset(key);
 
     const session = await createSession(credential.user.id, request.headers["user-agent"] ?? null);
     setSessionCookie(reply, session.token);
     return reply.send({ user: credential.user });
+  });
+
+  app.post("/auth/verify-email", async (request, reply) => {
+    const email = validateEmail(requireString(request.body, "email"));
+    const code = requireString(request.body, "code").trim();
+    if (!isVerificationCode(code)) throw new ApiError("verification_invalid");
+
+    const key = rateKey(email, request.ip);
+    if (verificationRateLimiter.isLimited(key)) throw new ApiError("too_many_attempts");
+    const result = await confirmEmail({ email, code });
+    if (!result.ok) {
+      verificationRateLimiter.recordFailure(key);
+      throw new ApiError(result.error);
+    }
+    verificationRateLimiter.reset(key);
+
+    const session = await createSession(result.user.id, request.headers["user-agent"] ?? null);
+    setSessionCookie(reply, session.token);
+    return reply.send({ user: result.user });
+  });
+
+  app.post("/auth/resend-verification", async (request, reply) => {
+    const email = validateEmail(requireString(request.body, "email"));
+    const key = rateKey(email, request.ip);
+    if (verificationRateLimiter.isLimited(key)) throw new ApiError("too_many_attempts");
+    verificationRateLimiter.recordFailure(key);
+    await requestVerificationResend(email);
+    // Always 204: the response must not reveal whether the account exists or is already verified.
+    return reply.code(204).send();
   });
 
   app.post("/auth/logout", async (request, reply) => {

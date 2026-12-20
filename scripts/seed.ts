@@ -245,6 +245,7 @@ await withTransaction(async (client) => {
         name: account.name,
         passwordHash: hashPassword(account.password),
         createdAt: NOW,
+        emailVerified: true,
       },
       client,
     );

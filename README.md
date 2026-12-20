@@ -60,6 +60,12 @@ Copy `.env.example` → `.env`.
 | `S3_BUCKET` | `brdysch-uploads` | uploads bucket, created on first boot if missing |
 | `S3_ACCESS_KEY` / `S3_SECRET_KEY` | `rustfsadmin` / `rustfsadmin` | RustFS credentials (change in production) |
 | `S3_FORCE_PATH_STYLE` | `true` | path-style addressing (required by RustFS/MinIO) |
+| `SMTP_HOST` | empty | SMTP server for confirmation codes; empty = codes are printed to the server log in dev |
+| `SMTP_PORT` | `587` | SMTP port (Brevo: 587, Gmail: 587 or 465) |
+| `SMTP_SECURE` | `true` only for port 465 | implicit TLS (`false` = STARTTLS) |
+| `SMTP_USER` / `SMTP_PASS` | empty | SMTP login and password/key (Brevo: SMTP login + SMTP key) |
+| `SMTP_FROM` | `brdysch <no-reply@brdysch.local>` | sender address; must be verified with the SMTP provider |
+| `SMTP_REQUIRE_TLS` | `true` | STARTTLS required on non-secure ports; `false` only for a local mail catcher |
 | `COOKIE_SECURE` | `true` in production, else `false` | session cookie `Secure` flag |
 | `SESSION_TTL_DAYS` | `30` | sliding renewal when <15 days remain |
 | `NODE_ENV` | `development` | `production` also enables the SPA fallback |
@@ -119,7 +125,8 @@ Base `/api`. Errors: `{ error: { code, message } }` with `ApiErrorCode` from `sh
 | Method & path | Purpose |
 |---|---|
 | `GET /health` | liveness |
-| `POST /auth/register`, `POST /auth/login`, `POST /auth/logout`, `GET /auth/me` | session lifecycle (rate limited 10 failures / 15 min) |
+| `POST /auth/register`, `POST /auth/login`, `POST /auth/logout`, `GET /auth/me` | session lifecycle (rate limited 10 failures / 15 min); registration emails a code and does not sign in until it is confirmed |
+| `POST /auth/verify-email`, `POST /auth/resend-verification` | confirm the 6-digit email code (15 min TTL, 5 attempts) and resend it |
 | `GET/POST /boards`, `GET/PATCH/DELETE /boards/:id` | board CRUD (rename/delete teacher-only) |
 | `GET /boards/:id/elements`, `POST /boards/:id/elements/batch` | snapshot + multi-create (≤100) |
 | `GET/POST /boards/:id/members`, `PATCH/DELETE /boards/:id/members/:userId` | membership (teacher-only) |
@@ -176,6 +183,7 @@ Widget state lives in `element.data` and is mutated only on the server (`applyWi
 
 ## Security posture
 
+- Email confirmation: registration requires a 6-digit code emailed via SMTP; only a per-user sha256 hash is stored, codes expire in 15 min, 5 guesses max, resend cooldown 60 s, resend always answers 204 so accounts cannot be enumerated.
 - Passwords: scrypt (N=16384, r=8, p=1), 16-byte salt, `timingSafeEqual`.
 - Sessions: 32-byte opaque token, sha256 at rest, `httpOnly` + `SameSite=Lax` + `Secure` in production, immediate revocation on logout, expired rows swept on boot and every 6 h.
 - CSRF: `SameSite=Lax` + JSON-only bodies + `Origin` must equal the request `Host` (no proxy headers trusted).

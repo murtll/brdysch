@@ -43,7 +43,7 @@ Dropped on purpose: `better-sqlite3` (superseded by `node:sqlite`), `sharp`, any
  "test":"vitest run","test:watch":"vitest","typecheck":"tsc -p tsconfig.json --noEmit"}
 ```
 
-Env (`server/lib/config.ts`, defaults): `PORT=3000`, `DATABASE_URL=postgres://postgres:postgres@localhost:5432/brdysch`, `S3_ENDPOINT=http://localhost:9000`, `S3_REGION=us-east-1`, `S3_BUCKET=brdysch-uploads`, `S3_ACCESS_KEY=rustfsadmin`, `S3_SECRET_KEY=rustfsadmin`, `S3_FORCE_PATH_STYLE=true`, `COOKIE_SECURE=false`, `SESSION_TTL_DAYS=30`, `NODE_ENV=development`.
+Env (`server/lib/config.ts`, defaults): `PORT=3000`, `DATABASE_URL=postgres://postgres:postgres@localhost:5432/brdysch`, `SMTP_HOST=` (empty = log codes in dev; required in production), `SMTP_PORT=587`, `SMTP_SECURE`, `SMTP_USER`, `SMTP_PASS`, `SMTP_FROM`, `S3_ENDPOINT=http://localhost:9000`, `S3_REGION=us-east-1`, `S3_BUCKET=brdysch-uploads`, `S3_ACCESS_KEY=rustfsadmin`, `S3_SECRET_KEY=rustfsadmin`, `S3_FORCE_PATH_STYLE=true`, `COOKIE_SECURE=false`, `SESSION_TTL_DAYS=30`, `NODE_ENV=development`.
 ## 3. File tree with slice ownership
 
 Slices: **[A] server-auth-db**, **[B] client-shell**, **[C] canvas-core**, **[D] widgets**, **[E] realtime-permissions-tests**. Every file below appears exactly once; no slice edits another slice's files. Owned by nobody (generated/ignored): `data/`, `dist/`, `node_modules/`, `architecture.md`. `pnpm-lock.yaml` and `pnpm-workspace.yaml` are tracked. The package manager is pnpm (`pnpm install`, `pnpm dev`, `pnpm test`, …).

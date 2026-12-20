@@ -15,7 +15,14 @@ function readBool(name: string, fallback: boolean): boolean {
   return raw === "1" || raw === "true" || raw === "yes";
 }
 
+function readSmtpSecure(port: number): boolean {
+  const raw = process.env.SMTP_SECURE?.trim().toLowerCase();
+  if (raw === undefined || raw === "") return port === 465;
+  return raw === "1" || raw === "true" || raw === "yes";
+}
+
 const nodeEnv = process.env.NODE_ENV?.trim() || "development";
+const smtpPort = readInt("SMTP_PORT", 587);
 
 export const config = {
   port: readInt("PORT", 3000),
@@ -29,6 +36,16 @@ export const config = {
     accessKeyId: process.env.S3_ACCESS_KEY?.trim() || "rustfsadmin",
     secretAccessKey: process.env.S3_SECRET_KEY?.trim() || "rustfsadmin",
     forcePathStyle: readBool("S3_FORCE_PATH_STYLE", true),
+  },
+  /** SMTP for transactional mail (email confirmation codes); empty host = dev log mode. */
+  smtp: {
+    host: process.env.SMTP_HOST?.trim() || "",
+    port: smtpPort,
+    secure: readSmtpSecure(smtpPort),
+    user: process.env.SMTP_USER?.trim() || "",
+    pass: process.env.SMTP_PASS ?? "",
+    from: process.env.SMTP_FROM?.trim() || "brdysch <no-reply@brdysch.local>",
+    requireTls: readBool("SMTP_REQUIRE_TLS", true),
   },
   cookieSecure: readBool("COOKIE_SECURE", nodeEnv === "production"),
   sessionTtlDays: readInt("SESSION_TTL_DAYS", 30),
