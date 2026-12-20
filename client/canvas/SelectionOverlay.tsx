@@ -1,9 +1,13 @@
 import type { PointerEvent as ReactPointerEvent } from "react";
-import { HANDLES, worldToScreen, type Handle, type Viewport } from "@shared/canvas";
+import { HANDLES, type Handle } from "@shared/canvas";
 import type { Element } from "@shared/types";
 import { useGestureStore } from "@/store/gestureStore";
 
-const HANDLE_SIZE = 9;
+// Rendered inside the transformed canvas layer, in world coordinates, so the outline paints in the
+// element z-order: a card stacked above a selected element covers its frame instead of the frame
+// bleeding over it. Widths are divided by the zoom to keep the screen-space thickness constant.
+const OUTLINE_SCREEN_PX = 1.5;
+const HANDLE_SCREEN_PX = 9;
 
 const HANDLE_CURSOR: Record<Handle, string> = {
   n: "ns-resize",
@@ -16,92 +20,55 @@ const HANDLE_CURSOR: Record<Handle, string> = {
   se: "nwse-resize",
 };
 
-export interface SelectionOverlayProps {
-  elements: Element[];
-  viewport: Viewport;
-  onStartResize: (event: ReactPointerEvent<HTMLDivElement>, element: Element, handle: Handle) => void;
-}
-
-// Outlines live in screen space so the 1.5 px line and 9 px handles never scale with zoom.
-export function SelectionOverlay({ elements, viewport, onStartResize }: SelectionOverlayProps) {
-  // Subscribed to the gesture store so outlines and handles follow drag/resize every frame.
-  const gestureRects = useGestureStore((s) => s.rects);
-  if (elements.length === 0) return null;
-  const rectOf = (element: Element) => {
-    const live = gestureRects?.[element.id];
-    return live ?? { id: element.id, x: element.x, y: element.y, w: element.w, h: element.h };
-  };
-  const single = elements.length === 1 ? elements[0] : undefined;
-
-  return (
-    <div className="pointer-events-none absolute inset-0 overflow-hidden">
-      {elements.map((element) => {
-        const rect = rectOf(element);
-        const origin = worldToScreen(viewport, rect.x, rect.y);
-        return (
-          <div
-            key={element.id}
-            className="absolute border-[1.5px] border-blue-500"
-            style={{
-              left: origin.x,
-              top: origin.y,
-              width: rect.w * viewport.k,
-              height: rect.h * viewport.k,
-            }}
-          />
-        );
-      })}
-      {single ? (
-        <HandleSet element={single} rect={rectOf(single)} viewport={viewport} onStartResize={onStartResize} />
-      ) : null}
-    </div>
-  );
-}
-
-function HandleSet({
-  element,
-  rect,
-  viewport,
-  onStartResize,
-}: {
+export interface SelectionFrameProps {
   element: Element;
-  rect: { x: number; y: number; w: number; h: number };
-  viewport: Viewport;
+  zoom: number;
+  /** False for the parity pass when a single selection adds the handle set on a second frame. */
+  withHandles?: boolean;
   onStartResize: (event: ReactPointerEvent<HTMLDivElement>, element: Element, handle: Handle) => void;
-}) {
-  const origin = worldToScreen(viewport, rect.x, rect.y);
-  const width = rect.w * viewport.k;
-  const height = rect.h * viewport.k;
+}
+
+/** One element's selection outline (plus the 8 resize handles for a single selection), in world space. */
+export function SelectionFrame({ element, zoom, withHandles = false, onStartResize }: SelectionFrameProps) {
+  // Subscribed to the gesture store so the outline and handles follow drag/resize every frame.
+  const gestureRect = useGestureStore((s) => s.rects?.[element.id]);
+  const rect = gestureRect ?? { id: element.id, x: element.x, y: element.y, w: element.w, h: element.h };
+  const k = Math.max(0.01, zoom);
+  const outline = OUTLINE_SCREEN_PX / k;
+  const handle = HANDLE_SCREEN_PX / k;
 
   return (
-    <>
-      {HANDLES.map((handle) => {
-        const x = handle.includes("w")
-          ? origin.x
-          : handle.includes("e")
-            ? origin.x + width
-            : origin.x + width / 2;
-        const y = handle.includes("n")
-          ? origin.y
-          : handle.includes("s")
-            ? origin.y + height
-            : origin.y + height / 2;
-        return (
-          <div
-            key={handle}
-            data-handle={handle}
-            className="pointer-events-auto absolute rounded-[1px] border border-blue-500 bg-white"
-            style={{
-              left: x - HANDLE_SIZE / 2,
-              top: y - HANDLE_SIZE / 2,
-              width: HANDLE_SIZE,
-              height: HANDLE_SIZE,
-              cursor: HANDLE_CURSOR[handle],
-            }}
-            onPointerDown={(event) => onStartResize(event, element, handle)}
-          />
-        );
-      })}
-    </>
+    <div
+      data-selection-frame={element.id}
+      className="pointer-events-none absolute"
+      style={{ left: rect.x, top: rect.y, width: rect.w, height: rect.h }}
+    >
+      <div
+        className="pointer-events-none absolute border-blue-500"
+        style={{ inset: 0, borderWidth: outline }}
+      />
+      {withHandles
+        ? HANDLES.map((h) => {
+            const x = h.includes("w") ? 0 : h.includes("e") ? rect.w : rect.w / 2;
+            const y = h.includes("n") ? 0 : h.includes("s") ? rect.h : rect.h / 2;
+            return (
+              <div
+                key={h}
+                data-handle={h}
+                className="pointer-events-auto absolute rounded-[1px] border border-blue-500 bg-white"
+                style={{
+                  left: x - handle / 2,
+                  top: y - handle / 2,
+                  width: handle,
+                  height: handle,
+                  borderWidth: outline,
+                  cursor: HANDLE_CURSOR[h],
+                }}
+                onPointerDown={(event) => onStartResize(event, element, h)}
+              />
+            );
+          })
+        : null}
+    </div>
   );
 }
