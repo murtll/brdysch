@@ -184,13 +184,7 @@ export function ShareDialog() {
           <ul className="flex flex-col divide-y divide-line">
             {members.map((member) => (
               <li key={member.userId} className="flex items-center gap-2 py-2">
-                <Avatar
-                  name={member.name}
-                  src={member.avatarUrl}
-                  colorKey={member.userId}
-                  size="sm"
-                  shape="rounded"
-                />
+                <Avatar name={member.name} src={member.avatarUrl} colorKey={member.userId} size="sm" />
                 <div className="min-w-0 flex-1">
                   <p className="truncate text-[13px] font-medium text-ink">{member.name}</p>
                   <p className="truncate text-[12px] text-ink-muted">{member.email}</p>
@@ -201,17 +195,19 @@ export function ShareDialog() {
                   </span>
                 ) : (
                   <>
-                    <Select
-                      aria-label={`Role for ${member.name}`}
-                      value={member.role}
-                      onChange={(event) => void changeRole(member.userId, event.target.value as InviteRole)}
-                    >
-                      {roles.map((role) => (
-                        <option key={role} value={role}>
-                          {ROLE_LABEL[role]}
-                        </option>
-                      ))}
-                    </Select>
+                    <div className="w-28 shrink-0">
+                      <Select
+                        aria-label={`Role for ${member.name}`}
+                        value={member.role}
+                        onChange={(event) => void changeRole(member.userId, event.target.value as InviteRole)}
+                      >
+                        {roles.map((role) => (
+                          <option key={role} value={role}>
+                            {ROLE_LABEL[role]}
+                          </option>
+                        ))}
+                      </Select>
+                    </div>
                     <Button
                       size="icon"
                       variant="ghost"

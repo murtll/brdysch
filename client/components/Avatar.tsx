@@ -10,8 +10,6 @@ export interface AvatarProps {
   /** Uploaded profile image; falls back to initials when missing or when it fails to load. */
   src?: string | null;
   size?: "xs" | "sm" | "md";
-  /** "pill" (round) by default; "rounded" is a soft square for list rows. */
-  shape?: "pill" | "rounded";
   className?: string;
 }
 
@@ -21,9 +19,8 @@ const SIZE_CLASS = {
   md: "h-9 w-9 text-[13px]",
 } as const;
 
-export function Avatar({ name, colorKey, src, size = "sm", shape = "pill", className }: AvatarProps) {
+export function Avatar({ name, colorKey, src, size = "sm", className }: AvatarProps) {
   const [failed, setFailed] = useState(false);
-  const radius = shape === "rounded" ? "rounded-md" : "rounded-pill";
   useEffect(() => setFailed(false), [src]);
 
   if (src && !failed) {
@@ -31,8 +28,7 @@ export function Avatar({ name, colorKey, src, size = "sm", shape = "pill", class
       <span
         title={name}
         className={clsx(
-          "inline-flex select-none items-center justify-center overflow-hidden bg-surface-muted",
-          radius,
+          "inline-flex select-none items-center justify-center overflow-hidden rounded-pill bg-surface-muted",
           SIZE_CLASS[size],
           className,
         )}
@@ -51,8 +47,7 @@ export function Avatar({ name, colorKey, src, size = "sm", shape = "pill", class
     <span
       title={name}
       className={clsx(
-        "inline-flex select-none items-center justify-center font-semibold text-white",
-        radius,
+        "inline-flex select-none items-center justify-center rounded-pill font-semibold text-white",
         SIZE_CLASS[size],
         className,
       )}
