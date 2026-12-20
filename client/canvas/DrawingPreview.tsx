@@ -93,22 +93,18 @@ function LocalPreview() {
 
   if (preview.kind === "arrow") {
     const [x1 = 0, y1 = 0, x2 = 0, y2 = 0] = preview.points;
-<<<<<<< HEAD
-    const endMarker = arrowKind === "end" || arrowKind === "both" ? `url(#${MARKER_ID})` : undefined;
-    const startMarker = arrowKind === "both" ? `url(#${MARKER_ID})` : undefined;
-=======
     const geometry = arrowGeometry({ x: x1, y: y1 }, { x: x2, y: y2 });
     const [lx1 = 0, ly1 = 0, lx2 = 0, ly2 = 0] = geometry.points;
     // Position a zero-size svg at the bounding-box origin so the line and its marker land on the
     // exact world coordinates the committed arrow element will use.
     const active = geometry.w > 0 || geometry.h > 0;
->>>>>>> feat/draw-preview-lines-and-arrows
+    const endMarker = arrowKind === "end" || arrowKind === "both" ? `url(#${MARKER_ID})` : undefined;
+    const startMarker = arrowKind === "both" ? `url(#${MARKER_ID})` : undefined;
     return (
       <svg
         className="pointer-events-none absolute overflow-visible"
         style={{ left: geometry.x, top: geometry.y, width: 1, height: 1 }}
       >
-<<<<<<< HEAD
         {arrowKind === "none" ? null : (
           <defs>
             <marker
@@ -125,32 +121,6 @@ function LocalPreview() {
             </marker>
           </defs>
         )}
-        <line
-          x1={x1}
-          y1={y1}
-          x2={x2}
-          y2={y2}
-          stroke={stroke}
-          strokeWidth={STROKE_WIDTH}
-          strokeLinecap="round"
-          markerEnd={endMarker}
-          markerStart={startMarker}
-        />
-=======
-        <defs>
-          <marker
-            id={MARKER_ID}
-            viewBox="0 0 10 10"
-            refX="9"
-            refY="5"
-            markerWidth="7"
-            markerHeight="7"
-            orient="auto-start-reverse"
-            markerUnits="strokeWidth"
-          >
-            <path d="M 0 0 L 10 5 L 0 10 z" fill={stroke} />
-          </marker>
-        </defs>
         {active ? (
           <line
             x1={lx1}
@@ -160,10 +130,10 @@ function LocalPreview() {
             stroke={stroke}
             strokeWidth={STROKE_WIDTH}
             strokeLinecap="round"
-            markerEnd={`url(#${MARKER_ID})`}
+            markerEnd={endMarker}
+            markerStart={startMarker}
           />
         ) : null}
->>>>>>> feat/draw-preview-lines-and-arrows
       </svg>
     );
   }

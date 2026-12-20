@@ -451,13 +451,16 @@ export function usePointerInteraction(
       const points: number[] = [startWorld.x, startWorld.y, current.x, current.y];
       useDrawingStore.getState().setPreview(nextPreview("arrow", points));
       const peers = makePreviewBroadcaster();
-      const broadcast = () =>
+      const broadcast = () => {
+        const ui = useUiStore.getState();
         peers.push({
           kind: "arrow",
           points: [...points],
-          stroke: useUiStore.getState().drawColor,
+          stroke: ui.drawColor,
           strokeWidth: 2,
+          arrowhead: ui.arrowKind,
         });
+      };
       broadcast();
       attach(
         (event) => {
@@ -477,7 +480,7 @@ export function usePointerInteraction(
           const id = store.createElementAt(
             "arrow",
             { x: geometry.x, y: geometry.y },
-            { points: roundPoints(geometry.points), stroke: useUiStore.getState().drawColor },
+            { points: roundPoints(geometry.points), stroke: ui.drawColor, arrowhead: ui.arrowKind },
           );
           if (id !== "") store.setSelection([id]);
         },
