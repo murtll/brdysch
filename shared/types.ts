@@ -167,6 +167,9 @@ export interface ShapeElement extends ElementBase {
     fill: string;
     stroke: string;
     strokeWidth: number;
+    /** Absent means enabled (older elements). */
+    fillEnabled?: boolean;
+    strokeEnabled?: boolean;
     /** Absent means solid (older elements). */
     strokeDash?: "solid" | "dashed" | "dotted";
   };

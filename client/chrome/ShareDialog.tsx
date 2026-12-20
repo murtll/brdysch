@@ -178,7 +178,7 @@ export function ShareDialog() {
           <div className="flex h-12 items-center gap-2 text-[13px] text-ink-muted">
             <Spinner size={14} /> Loading members…
           </div>
-        ) : members.length <= 1 ? (
+        ) : members.length === 0 ? (
           <p className="rounded-sm bg-surface-sunken px-3 py-2 text-[13px] text-ink-muted">Only you have access</p>
         ) : (
           <ul className="flex flex-col divide-y divide-line">
@@ -195,17 +195,19 @@ export function ShareDialog() {
                   </span>
                 ) : (
                   <>
-                    <Select
-                      aria-label={`Role for ${member.name}`}
-                      value={member.role}
-                      onChange={(event) => void changeRole(member.userId, event.target.value as InviteRole)}
-                    >
-                      {roles.map((role) => (
-                        <option key={role} value={role}>
-                          {ROLE_LABEL[role]}
-                        </option>
-                      ))}
-                    </Select>
+                    <div className="w-28 shrink-0">
+                      <Select
+                        aria-label={`Role for ${member.name}`}
+                        value={member.role}
+                        onChange={(event) => void changeRole(member.userId, event.target.value as InviteRole)}
+                      >
+                        {roles.map((role) => (
+                          <option key={role} value={role}>
+                            {ROLE_LABEL[role]}
+                          </option>
+                        ))}
+                      </Select>
+                    </div>
                     <Button
                       size="icon"
                       variant="ghost"

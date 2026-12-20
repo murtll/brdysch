@@ -90,18 +90,54 @@ function Section({ children }: { children: ReactNode }) {
   );
 }
 
+function NoColorSwatch({
+  label,
+  selected,
+  disabled,
+  onClick,
+}: {
+  label: string;
+  selected: boolean;
+  disabled: boolean;
+  onClick: () => void;
+}) {
+  return (
+    <button
+      type="button"
+      aria-label={`${label} none`}
+      aria-pressed={selected}
+      title="No colour"
+      disabled={disabled}
+      onClick={onClick}
+      className={clsx(
+        "relative h-6 w-6 cursor-pointer overflow-hidden rounded-xs border bg-white",
+        selected ? "border-ink ring-2 ring-accent" : "border-line",
+        disabled && "cursor-not-allowed opacity-50",
+      )}
+    >
+      <span className="pointer-events-none absolute left-1/2 top-1/2 h-[1.5px] w-8 -translate-x-1/2 -translate-y-1/2 rotate-45 bg-red-500" />
+    </button>
+  );
+}
+
 function Swatches({
   label,
   colors,
   value,
   disabled,
   onChange,
+  allowNone = false,
+  noneSelected = false,
+  onSelectNone,
 }: {
   label: string;
   colors: readonly string[];
   value: string;
   disabled: boolean;
   onChange: (color: string) => void;
+  allowNone?: boolean;
+  noneSelected?: boolean;
+  onSelectNone?: () => void;
 }) {
   const recent = useColorHistory((s) => s.recent);
   const remember = useColorHistory((s) => s.remember);
@@ -115,17 +151,25 @@ function Swatches({
   return (
     <div className="flex flex-col gap-1.5">
       <div role="group" aria-label={label} className="flex flex-wrap items-center gap-1.5">
+        {allowNone && onSelectNone ? (
+          <NoColorSwatch
+            label={label}
+            selected={noneSelected}
+            disabled={disabled}
+            onClick={onSelectNone}
+          />
+        ) : null}
         {colors.map((color) => (
           <button
             key={color}
             type="button"
             aria-label={`${label} ${color}`}
-            aria-pressed={value === color}
+            aria-pressed={!noneSelected && value === color}
             disabled={disabled}
             onClick={() => pick(color)}
             className={clsx(
               "h-6 w-6 cursor-pointer rounded-xs border",
-              value === color ? "border-ink ring-2 ring-accent" : "border-line",
+              !noneSelected && value === color ? "border-ink ring-2 ring-accent" : "border-line",
               disabled && "cursor-not-allowed opacity-50",
             )}
             style={{ backgroundColor: color }}
@@ -169,12 +213,12 @@ function Swatches({
               key={color}
               type="button"
               aria-label={`Recent ${label} ${color}`}
-              aria-pressed={value === color}
+              aria-pressed={!noneSelected && value === color}
               disabled={disabled}
               onClick={() => pick(color)}
               className={clsx(
                 "h-5 w-5 cursor-pointer rounded-xs border",
-                value === color ? "border-ink ring-2 ring-accent" : "border-line",
+                !noneSelected && value === color ? "border-ink ring-2 ring-accent" : "border-line",
                 disabled && "cursor-not-allowed opacity-50",
               )}
               style={{ backgroundColor: color }}
@@ -246,16 +290,22 @@ interface NumberFieldProps {
   min: number;
   max: number;
   disabled: boolean;
+  /** Commit every valid keystroke so the board updates while typing, not only on blur. */
+  live?: boolean;
   onCommit: (value: number) => void;
 }
 
-function NumberField({ label, value, min, max, disabled, onCommit }: NumberFieldProps) {
+function NumberField({ label, value, min, max, disabled, live = false, onCommit }: NumberFieldProps) {
   const [draft, setDraft] = useState(String(Math.round(value)));
-  useEffect(() => setDraft(String(Math.round(value))), [value]);
+  const focused = useRef(false);
+  // Live commits echo back through `value`; skip that echo while the user is typing mid-number.
+  useEffect(() => {
+    if (!focused.current) setDraft(String(Math.round(value)));
+  }, [value]);
 
   const commit = () => {
     const parsed = Number(draft);
-    if (!Number.isFinite(parsed)) {
+    if (draft.trim() === "" || !Number.isFinite(parsed)) {
       setDraft(String(Math.round(value)));
       return;
     }
@@ -272,8 +322,22 @@ function NumberField({ label, value, min, max, disabled, onCommit }: NumberField
         min={min}
         max={max}
         disabled={disabled}
-        onChange={(event) => setDraft(event.target.value)}
-        onBlur={commit}
+        onFocus={() => {
+          focused.current = true;
+        }}
+        onChange={(event) => {
+          const next = event.target.value;
+          setDraft(next);
+          if (!live) return;
+          const parsed = Number(next);
+          if (next.trim() === "" || !Number.isFinite(parsed)) return;
+          const clamped = Math.min(max, Math.max(min, parsed));
+          if (clamped !== value) onCommit(clamped);
+        }}
+        onBlur={() => {
+          focused.current = false;
+          commit();
+        }}
         onKeyDown={(event) => {
           if (event.key === "Enter") {
             event.preventDefault();
@@ -347,7 +411,8 @@ function IconButton({
 interface EditorProps<T extends Element> {
   element: T;
   disabled: boolean;
-  patch: (patch: ElementPatch) => void;
+  /** `live` patches are intermediate keystroke updates; failures roll back silently. */
+  patch: (patch: ElementPatch, live?: boolean) => void;
 }
 
 // ---------- per-kind editors ----------
@@ -462,7 +527,10 @@ function ShapeEditor({ element, disabled, patch }: EditorProps<ShapeElement>) {
             colors={SHAPE_FILLS}
             value={element.data.fill}
             disabled={disabled}
-            onChange={(fill) => patch({ data: { fill } })}
+            allowNone
+            noneSelected={element.data.fillEnabled === false}
+            onSelectNone={() => patch({ data: { fillEnabled: false } })}
+            onChange={(fill) => patch({ data: { fill, fillEnabled: true } })}
           />
         </div>
         <div>
@@ -472,7 +540,10 @@ function ShapeEditor({ element, disabled, patch }: EditorProps<ShapeElement>) {
             colors={STROKE_COLORS}
             value={element.data.stroke}
             disabled={disabled}
-            onChange={(stroke) => patch({ data: { stroke } })}
+            allowNone
+            noneSelected={element.data.strokeEnabled === false}
+            onSelectNone={() => patch({ data: { strokeEnabled: false } })}
+            onChange={(stroke) => patch({ data: { stroke, strokeEnabled: true } })}
           />
         </div>
         <NumberField
@@ -481,7 +552,8 @@ function ShapeEditor({ element, disabled, patch }: EditorProps<ShapeElement>) {
           min={0}
           max={8}
           disabled={disabled}
-          onCommit={(strokeWidth) => patch({ data: { strokeWidth } })}
+          live
+          onCommit={(strokeWidth) => patch({ data: { strokeWidth } }, true)}
         />
         <Segmented
           label="Stroke style"
@@ -513,7 +585,8 @@ function ArrowEditor({ element, disabled, patch }: EditorProps<ArrowElement>) {
           min={1}
           max={8}
           disabled={disabled}
-          onCommit={(strokeWidth) => patch({ data: { strokeWidth } })}
+          live
+          onCommit={(strokeWidth) => patch({ data: { strokeWidth } }, true)}
         />
         <Segmented
           label="Arrowhead"
@@ -552,7 +625,8 @@ function FreehandEditor({ element, disabled, patch }: EditorProps<FreehandElemen
           min={1}
           max={12}
           disabled={disabled}
-          onCommit={(strokeWidth) => patch({ data: { strokeWidth } })}
+          live
+          onCommit={(strokeWidth) => patch({ data: { strokeWidth } }, true)}
         />
         <Segmented
           label="Stroke style"
@@ -1201,7 +1275,7 @@ function WidgetEditor({
   disabled,
   controlDisabled,
   patch,
-}: { element: Element; disabled: boolean; controlDisabled: boolean; patch: (p: ElementPatch) => void }) {
+}: { element: Element; disabled: boolean; controlDisabled: boolean; patch: (p: ElementPatch, live?: boolean) => void }) {
   switch (element.kind) {
     case "quiz":
       return <QuizEditor element={element} disabled={disabled} controlDisabled={controlDisabled} patch={patch} />;
@@ -1249,7 +1323,7 @@ function ElementEditor({
   disabled: boolean;
   controlDisabled: boolean;
   widgetsLocked: boolean;
-  patch: (p: ElementPatch) => void;
+  patch: (p: ElementPatch, live?: boolean) => void;
 }) {
   if (widgetsLocked && WIDGET_ONLY_RESPONDER[element.kind]) {
     return (
@@ -1351,7 +1425,7 @@ export function Inspector() {
                   disabled={!editable}
                   controlDisabled={controlDisabled}
                   widgetsLocked={!canControl}
-                  patch={(next) => patchElement(element.id, next)}
+                  patch={(next, live) => patchElement(element.id, next, live ? { live: true } : undefined)}
                 />
               </div>
             </>

@@ -12,7 +12,8 @@ import { useUiStore } from "@/store/uiStore";
 import { setSurface, surfaceOrigin, useViewportStore } from "@/store/viewportStore";
 import { DrawingPreview } from "./DrawingPreview";
 import { MarqueeRect } from "./MarqueeRect";
-import { SelectionOverlay } from "./SelectionOverlay";
+import { stackWithOverlays } from "./overlayOrder";
+import { SelectionFrame } from "./SelectionOverlay";
 import { usePointerInteraction } from "./usePointerInteraction";
 import { useViewportControls } from "./useViewportControls";
 
@@ -36,10 +37,9 @@ export function BoardCanvas() {
   const interaction = usePointerInteraction(surfaceRef);
   useViewportControls(surfaceRef);
 
-  const selected = useMemo(
-    () => elements.filter((element) => selectedIds.includes(element.id)),
-    [elements, selectedIds],
-  );
+  // Elements and their selection frames interleaved in paint order so frames never cover elements
+  // stacked above them.
+  const stack = useMemo(() => stackWithOverlays(elements, selectedIds), [elements, selectedIds]);
   const editing = useMemo(
     () => (editingId ? elements.find((element) => element.id === editingId) : undefined),
     [editingId, elements],
@@ -151,18 +151,23 @@ export function BoardCanvas() {
         className="absolute left-0 top-0"
         style={{ transform: `translate(${tx}px, ${ty}px) scale(${k})`, transformOrigin: "0 0" }}
       >
-        {elements.map((element) => (
-          <ElementView key={element.id} element={element} editing={element.id === editingId} />
-        ))}
+        {stack.map((entry) =>
+          entry.kind === "element" ? (
+            <ElementView key={`el-${entry.element.id}`} element={entry.element} editing={entry.element.id === editingId} />
+          ) : (
+            <SelectionFrame
+              key={`frame-${entry.element.id}`}
+              element={entry.element}
+              zoom={k}
+              withHandles={selectedIds.length === 1}
+              onStartResize={interaction.startResize}
+            />
+          ),
+        )}
         {textEditing ? <TextEditor key={textEditing.id} element={textEditing} /> : null}
         <DrawingPreview />
       </div>
 
-      <SelectionOverlay
-        elements={selected}
-        viewport={viewport}
-        onStartResize={interaction.startResize}
-      />
       {interaction.marquee ? <MarqueeRect rect={screenRect(interaction.marquee, viewport)} /> : null}
 
       {status === "ready" && elements.length === 0 ? (

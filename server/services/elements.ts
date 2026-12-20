@@ -103,6 +103,16 @@ function validateTextData(kind: ElementKind, data: Record<string, unknown>): voi
   }
 }
 
+/** Shape fill/stroke can each be switched off; the flags are optional booleans. */
+function validateShapeData(kind: ElementKind, data: Record<string, unknown>): void {
+  if (kind !== "shape") return;
+  for (const field of ["fillEnabled", "strokeEnabled"] as const) {
+    if (data[field] !== undefined && typeof data[field] !== "boolean") {
+      throw new ApiError("validation_error", `${field} must be a boolean`);
+    }
+  }
+}
+
 /** Optional dash style for painted strokes; absent means solid. */
 function validateStrokeData(kind: ElementKind, data: Record<string, unknown>): void {
   if (kind !== "shape" && kind !== "arrow" && kind !== "freehand") return;
@@ -137,6 +147,7 @@ async function toNewElement(
   const data = validateData(raw.data, "data");
   validateElementData(raw.kind, data);
   validateTextData(raw.kind, data);
+  validateShapeData(raw.kind, data);
   validateStrokeData(raw.kind, data);
   if (!can(scope.role, "element:lock")) delete data["locked"];
   return {
@@ -281,6 +292,7 @@ export async function updateElementAsUser(input: {
       // The shallow merge can break a widget's arrays, so the merged payload is validated as a whole.
       validateElementData(current.kind, validateData(merged, "data"));
       validateTextData(current.kind, merged);
+      validateShapeData(current.kind, merged);
       validateStrokeData(current.kind, merged);
     } catch (error) {
       if (error instanceof ApiError) return fail(error.code);

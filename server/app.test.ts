@@ -640,6 +640,74 @@ describe("server app", () => {
     expect(last).toMatchObject({ error: { code: "too_many_attempts" } });
   });
 
+  it("accepts a shape with fill or stroke switched off and stores the flags", async () => {
+    const response = await app.inject({
+      method: "POST",
+      url: `/api/boards/${state.boardId}/elements/batch`,
+      headers: { cookie: state.ownerCookie },
+      payload: {
+        elements: [
+          {
+            id: "shape-no-fill",
+            boardId: state.boardId,
+            kind: "shape",
+            x: 0,
+            y: 0,
+            w: 120,
+            h: 120,
+            z: 60,
+            createdBy: state.ownerId,
+            version: 1,
+            rev: 0,
+            deleted: false,
+            createdAt: 1,
+            updatedAt: 1,
+            data: {
+              shape: "rect",
+              fill: "#ffffff",
+              stroke: "#111827",
+              strokeWidth: 2,
+              fillEnabled: false,
+              strokeEnabled: true,
+            },
+          },
+        ],
+      },
+    });
+    expect(response.statusCode).toBe(201);
+    const element = (response.json() as { elements: { data: Record<string, unknown> }[] }).elements[0];
+    expect(element?.data).toMatchObject({ fillEnabled: false, strokeEnabled: true });
+
+    const bad = await app.inject({
+      method: "POST",
+      url: `/api/boards/${state.boardId}/elements/batch`,
+      headers: { cookie: state.ownerCookie },
+      payload: {
+        elements: [
+          {
+            id: "shape-bad-flag",
+            boardId: state.boardId,
+            kind: "shape",
+            x: 0,
+            y: 0,
+            w: 120,
+            h: 120,
+            z: 61,
+            createdBy: state.ownerId,
+            version: 1,
+            rev: 0,
+            deleted: false,
+            createdAt: 1,
+            updatedAt: 1,
+            data: { shape: "rect", fill: "#ffffff", stroke: "#111827", strokeWidth: 2, strokeEnabled: "yes" },
+          },
+        ],
+      },
+    });
+    expect(bad.statusCode).toBe(400);
+    expect(bad.json()).toMatchObject({ error: { code: "validation_error" } });
+  });
+
   it("rejects malformed widget data and hostile element ids on create", async () => {
     const geometry = { boardId: state.boardId, x: 0, y: 0, w: 420, h: 360, z: 40 };
     const cases = [
