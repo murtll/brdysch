@@ -40,7 +40,7 @@ Production: `pnpm run build && pnpm start` → single process on `:3000` serving
 | `pnpm run build` | Vite build → `dist/client` |
 | `pnpm start` | production server (serves `dist/client`) |
 | `pnpm run seed` | idempotent demo data |
-| `pnpm test` | vitest (232 tests) |
+| `pnpm test` | vitest (238 tests) |
 | `pnpm run typecheck` | `tsc` for client and server projects |
 | `pnpm run db:reset` | drop and recreate the schema in the current database |
 | `pnpm run uploads:migrate` | copy legacy `data/uploads` blobs into object storage, then remove the local copies |
@@ -192,12 +192,12 @@ Widget state lives in `element.data` and is mutated only on the server (`applyWi
 - Authz: every route and socket handler resolves the role from the DB; cross-board ids return `404`; element ids are charset-validated.
 - Error responses never leak internals (`internal_error` → "Something went wrong").
 
-Not hardened for hostile internet exposure as-is: no TLS termination (put it behind a reverse proxy), no email verification, no password reset, no account lockout beyond the IP/email rate limit.
+Not hardened for hostile internet exposure as-is: no TLS termination (put it behind a reverse proxy), no password reset, no account lockout beyond the IP/email rate limit.
 
 ## Verification status
 
 - `pnpm run typecheck` clean (client + server projects).
-- `pnpm test` — 232 tests across 18 files: canvas math, element helpers, permissions matrix, invite rules, widget state machine/scoring/validation, board store (optimistic + rollback + rev), socket handlers (join/delta/LWW/forbidden/revocation), REST integration via `app.inject()` (auth, boards, members, invites, uploads gating, rate limiting, widget responses).
+- `pnpm test` — 238 tests across 19 files: canvas math, element helpers, permissions matrix, invite rules, widget state machine/scoring/validation, board store (optimistic + rollback + rev), socket handlers (join/delta/LWW/forbidden/revocation), REST integration via `app.inject()` (auth, boards, members, invites, uploads gating, rate limiting, widget responses).
 - `pnpm run build` produces `dist/client` (~468 kB JS, ~31 kB CSS).
 - **Not exercised in a browser**: the build sandbox forbids TCP binds, so the UI was never clicked through. Run `pnpm run dev` and walk the feature list before trusting it in a lesson.
 
@@ -205,8 +205,8 @@ Not hardened for hostile internet exposure as-is: no TLS termination (put it beh
 
 - No undo/redo, no comments, no rotation, no grouping, no board export.
 - Last-write-wins, not CRDT: simultaneous edits of the same element resolve to the later write.
-- Single process only: SQLite + in-memory presence; horizontal scaling needs a shared store and a socket adapter.
-- Email flows are stubs: invites are links, nothing is sent by mail.
+- Single process only: in-memory presence and rate limiter; horizontal scaling needs a shared store and a socket adapter.
+- Email is used only for confirmation codes; invites are still links, nothing else is sent by mail.
 - Google login: add `user_identities(user_id, provider, subject)` and one callback route; sessions are already provider-agnostic.
 
 
@@ -218,13 +218,18 @@ Two images, both pinned to exact base versions (`node:24.18.0-alpine`, `nginx:1.
 - `Dockerfile.client` — Node build stage (`pnpm run build`) + thin `nginx` runtime serving `dist/client` on `:80`; proxies `/api/`, `/uploads/`, `/socket.io/` to `http://server:3000` (`deploy/nginx.conf`).
 
 `docker compose up --build` starts `db` + `rustfs` + `server` + `client`; the UI is on http://localhost:8080. Both images are published to GHCR by `.github/workflows/docker.yml` as `ghcr.io/<owner>/<repo>-server` and `ghcr.io/<owner>/<repo>-client`. The compose stack uses the `rustfs/rustfs:1.1.0` image with a persistent `rustfs` volume (HTTP API on `:9000` inside the network).
-=======
 
 ## Kubernetes
 
-`deploy/helm/brdysch` is a Helm chart for the application only (server + client, uploads PVC,
-Traefik Ingress with cert-manager). PostgreSQL and S3-compatible storage are installed separately
-and wired in through `database.*` and `server.extraEnv`; see `deploy/helm/brdysch/README.md`.
+`deploy/helm/brdysch` is a Helm chart for the application only (server + client, Traefik Ingress
+with cert-manager). PostgreSQL and S3-compatible storage (RustFS) are installed separately and wired
+in through `database.*` and `server.extraEnv`; see `deploy/helm/brdysch/README.md`.
+
+The live GitOps setup lives in **[murtll/brdysch-infra](https://github.com/murtll/brdysch-infra)**:
+Flux CD v2, Traefik, cert-manager, local-path-provisioner, PostgreSQL, RustFS and the brdysch
+HelmRelease (chart pulled from this repository at `deploy/helm/brdysch`). Secrets there are sops/age
+encrypted dotenv files; SMTP, S3 and database credentials are injected through the chart's
+`server.extraEnv` / `server.extraEnvFrom`.
 
 The client image renders its nginx config from `deploy/nginx.conf` at start, substituting
 `BRDYSCH_SERVER_URL` (default `http://server:3000`, the chart sets it to the in-cluster server Service).

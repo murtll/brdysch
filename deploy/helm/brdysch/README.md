@@ -4,6 +4,10 @@ Deploys the brdysch application only: the Fastify/Socket.IO server and the nginx
 PostgreSQL and S3-compatible storage (RustFS) are installed separately; the chart is wired to
 external services through `database.*` and `server.extraEnv`.
 
+The production GitOps setup using this chart lives in
+[`murtll/brdysch-infra`](https://github.com/murtll/brdysch-infra) (Flux CD v2: Traefik,
+cert-manager, PostgreSQL, RustFS and the brdysch HelmRelease; secrets are sops/age encrypted).
+
 ## Install
 
 ```bash
@@ -64,3 +68,34 @@ server:
     - secretRef:
         name: brdysch-s3
 ```
+
+## SMTP (email confirmation codes)
+
+The server sends sign-up confirmation codes over SMTP. Provide the settings through
+`server.extraEnv`, keeping the credentials in a Secret (for example one generated from the
+infra repository's sops-encrypted dotenv files):
+
+```yaml
+server:
+  extraEnv:
+    - name: SMTP_HOST
+      value: smtp-relay.brevo.com
+    - name: SMTP_PORT
+      value: "587"
+    - name: SMTP_USER
+      valueFrom:
+        secretKeyRef:
+          name: brdysch-smtp
+          key: SMTP_USER
+    - name: SMTP_PASS
+      valueFrom:
+        secretKeyRef:
+          name: brdysch-smtp
+          key: SMTP_PASS
+    - name: SMTP_FROM
+      value: "brdysch <no-reply@example.com>"
+```
+
+`SMTP_FROM` must be a sender verified with the SMTP provider. In production (`NODE_ENV=production`
+is set by the chart) an empty `SMTP_HOST` makes registration fail loudly instead of pretending to
+send mail; `SMTP_REQUIRE_TLS` defaults to `true` so STARTTLS is mandatory on port 587.
