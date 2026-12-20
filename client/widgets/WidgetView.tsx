@@ -1,0 +1,28 @@
+import type { WidgetElement } from "@shared/types";
+
+import { ClozeWidget } from "@/widgets/ClozeWidget";
+import { FlashcardsWidget } from "@/widgets/FlashcardsWidget";
+import { MatchingWidget } from "@/widgets/MatchingWidget";
+import { QuizWidget } from "@/widgets/QuizWidget";
+import { ScrambleWidget } from "@/widgets/ScrambleWidget";
+import { TimerWidget } from "@/widgets/TimerWidget";
+import { WheelWidget } from "@/widgets/WheelWidget";
+
+export function WidgetView({ element }: { element: WidgetElement }) {
+  switch (element.kind) {
+    case "quiz":
+      return <QuizWidget element={element} />;
+    case "flashcards":
+      return <FlashcardsWidget element={element} />;
+    case "wheel":
+      return <WheelWidget element={element} />;
+    case "matching":
+      return <MatchingWidget element={element} />;
+    case "scramble":
+      return <ScrambleWidget element={element} />;
+    case "cloze":
+      return <ClozeWidget element={element} />;
+    case "timer":
+      return <TimerWidget element={element} />;
+  }
+}

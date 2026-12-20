@@ -1,0 +1,40 @@
+import type { UserPublic } from "@shared/types";
+import { create } from "zustand";
+import { fetchMe, login as loginRequest, logout as logoutRequest, register as registerRequest } from "@/api/auth";
+
+export interface AuthStore {
+  user: UserPublic | null;
+  status: "unknown" | "authenticated" | "anonymous";
+  me(): Promise<void>;
+  login(email: string, password: string): Promise<void>;
+  register(email: string, name: string, password: string): Promise<void>;
+  logout(): Promise<void>;
+}
+
+export const useAuthStore = create<AuthStore>((set) => ({
+  user: null,
+  status: "unknown",
+  me: async () => {
+    try {
+      const user = await fetchMe();
+      set({ user, status: "authenticated" });
+    } catch {
+      set({ user: null, status: "anonymous" });
+    }
+  },
+  login: async (email, password) => {
+    const user = await loginRequest(email, password);
+    set({ user, status: "authenticated" });
+  },
+  register: async (email, name, password) => {
+    const user = await registerRequest(email, name, password);
+    set({ user, status: "authenticated" });
+  },
+  logout: async () => {
+    try {
+      await logoutRequest();
+    } finally {
+      set({ user: null, status: "anonymous" });
+    }
+  },
+}));

@@ -1,0 +1,206 @@
+# brdysch — collaborative whiteboard for English lessons
+
+Miro-style infinite board, TypeScript end-to-end, self-hosted single process. Built for tutoring: teacher drives, students join by invite link, board doubles as lesson material (audio/video + interactive widgets).
+
+## What it does
+
+- **Infinite canvas** — pan/zoom 10 %–400 % (wheel, ctrl+wheel, `+`/`-`/`0`, Fit), 8 px snap with `Alt` override, marquee/shift select, multi-move, 8-handle resize, z-order, copy/paste/duplicate.
+- **Elements** — sticky, text, rect/ellipse/triangle/diamond, arrow, freehand, image, audio, video.
+- **Audio/video** — upload (≤200 MB) or record in-browser (mic / webcam). Native controls; starting one media element pauses the rest.
+- **Teaching widgets** — multiple-choice quiz, flashcards, spinning wheel, matching pairs, word scramble / gap-fill, countdown timer. Teacher controls run server-side, so every participant sees the same state; students answer in a private answer sheet and the board shows aggregates.
+- **Sharing** — the teacher invites by email (account must exist) or by link with role + expiry; roles `teacher` / `student` (everyone edits the board; quiz/activity markup and controls stay teacher-only); live role change and instant revocation; email+password login (OAuth hook is one `user_identities` table away).
+- **Live collaboration** — element changes, cursors, selections, presence, reconnect resync from the board `rev`. Server-authoritative last-write-wins.
+
+## Quick start
+
+```bash
+npm install
+npm run seed      # demo users, board, all 6 widgets, invite link
+npm run dev       # API on :3000, web on :5173 (proxies /api, /socket.io, /uploads)
+```
+
+Open http://localhost:5173 and log in with a seeded account.
+
+| Account | Password | Role on the demo board |
+|---|---|---|
+| `teacher@example.com` | `teach1234` | teacher |
+| `student@example.com` | `learn1234` | student |
+| `student2@example.com` | `learn1234` | student |
+
+`npm run seed` prints a fresh invite URL (`/invite/<token>`, student, 50 uses) on every run.
+
+Production: `npm run build && npm start` → single process on `:3000` serving the API, socket, uploads and the built client (SPA fallback for deep links).
+
+## Scripts
+
+| Script | Purpose |
+|---|---|
+| `npm run dev` | `concurrently` API watcher + Vite |
+| `npm run dev:server` / `dev:web` | individual halves |
+| `npm run build` | Vite build → `dist/client` |
+| `npm start` | production server (serves `dist/client`) |
+| `npm run seed` | idempotent demo data |
+| `npm test` | vitest (192 tests) |
+| `npm run typecheck` | `tsc` for client and server projects |
+| `npm run db:reset` | drop and recreate the schema in the current database |
+
+`tsx` CLI is not usable in the restricted sandbox this project was built in (it needs a unix socket for its IPC); the scripts therefore use `node --import tsx`, which works everywhere. `.env` is loaded with `node --env-file-if-exists`.
+
+## Configuration
+
+Copy `.env.example` → `.env`.
+
+| Var | Default | Notes |
+|---|---|---|
+| `PORT` | `3000` | API/socket/static port |
+| `DATABASE_URL` | `postgres://postgres:postgres@localhost:5432/brdysch` | PostgreSQL connection string |
+| `DATA_DIR` | `./data` | `uploads/` live here |
+| `COOKIE_SECURE` | `true` in production, else `false` | session cookie `Secure` flag |
+| `SESSION_TTL_DAYS` | `30` | sliding renewal when <15 days remain |
+| `NODE_ENV` | `development` | `production` also enables the SPA fallback |
+
+## Stack
+
+| Layer | Choice |
+|---|---|
+| Client | React 19, Vite 6, Zustand, React Router 7, Tailwind CSS v4, lucide-react |
+| Canvas | hand-rolled DOM transform layer (`translate(tx,ty) scale(k)`), pointer events, no canvas library |
+| Realtime | Socket.IO (server + client), rooms `board:<id>` |
+| Server | Fastify 5 (`@fastify/cookie`, `@fastify/multipart`, `@fastify/static`) |
+| DB | PostgreSQL via `pg` (connection pool), schema applied at boot |
+| Auth | `node:crypto` scrypt + opaque session tokens (sha256 at rest), cookie `sid` |
+
+## Layout
+
+```
+client/            React app
+  canvas/          viewport container, pointer gestures, selection/marquee overlays
+  elements/        one view per element kind + text editor
+  widgets/         six widget views, frame, answer sheet, picker
+  chrome/          top bar, toolbar, inspector, share dialog, presence, zoom
+  media/           upload dialog + recorder
+  store/           board, viewport, presence, auth, ui (Zustand)
+  api/             typed REST client
+  realtime/        socket instance, emit helpers, useBoardSocket
+  pages/           /login /register /boards /b/:id /invite/:token
+server/
+  routes/          REST endpoints
+  services/        business logic shared by REST + socket
+  realtime/        socket.io wiring, transport-agnostic handlers, presence registry
+  db/              schema + one module per table
+  auth/            password hashing, sessions
+shared/            types, socket contracts, canvas math, element helpers, widget logic, permissions
+scripts/seed.ts    demo data
+architecture.md    full design spec (decisions, schemas, protocols, acceptance checklists)
+```
+
+`shared/` is the contract between client and server: element union, REST/socket payload types, permission matrix, canvas math, widget state machine and scoring. Pure modules — no React, no Node APIs — so both sides and vitest import them directly.
+
+## Data model
+
+`users`, `sessions`, `boards`, `board_members`, `invites`, `elements`, `uploads`, `widget_responses`.
+
+- `boards.rev` is a monotonic per-board counter; every accepted mutation bumps it and stamps the row.
+- Deletes are **tombstones** (`elements.deleted = 1`) so reconnect deltas include them; live reads filter them out.
+- `elements.data` is JSON, shallow-merged on patch, capped at 128 KB.
+- Board cap 2 000 elements (`413 board_full`).
+- `widget_responses` keyed `(element_id, user_id, round)`; `round` only advances for matching.
+
+## HTTP API
+
+Base `/api`. Errors: `{ error: { code, message } }` with `ApiErrorCode` from `shared/types.ts`. Auth is the `sid` cookie; non-GET requests are Origin-checked (same `Host`), JSON bodies only.
+
+| Method & path | Purpose |
+|---|---|
+| `GET /health` | liveness |
+| `POST /auth/register`, `POST /auth/login`, `POST /auth/logout`, `GET /auth/me` | session lifecycle (rate limited 10 failures / 15 min) |
+| `GET/POST /boards`, `GET/PATCH/DELETE /boards/:id` | board CRUD (rename/delete teacher-only) |
+| `GET /boards/:id/elements`, `POST /boards/:id/elements/batch` | snapshot + multi-create (≤100) |
+| `GET/POST /boards/:id/members`, `PATCH/DELETE /boards/:id/members/:userId` | membership (teacher-only) |
+| `POST/GET /boards/:id/invites`, `DELETE /boards/:id/invites/:inviteId` | invite links |
+| `GET /invites/:token`, `POST /invites/:token/accept` | public preview + accept |
+| `POST /boards/:id/uploads` | multipart `file` + `kind` + optional `durationMs` |
+| `GET /uploads/:filename` | membership-gated blob (Range supported, immutable cache) |
+| `GET/POST /boards/:id/widgets/:elementId/responses` | private answers + aggregate |
+
+Status codes follow the spec: `401/403/404/409/410/413/415/429`. Invite failures distinguish `invite_invalid` (404) from `invite_expired|revoked|exhausted` (410).
+
+## Socket protocol
+
+Path `/socket.io`, cookie-authenticated handshake, room per board.
+
+Client → server: `board.join {boardId, sinceRev?}`, `board.leave`, `element.create`, `element.update`, `element.delete`, `cursor.move`, `selection.set`, `widget.control`, `widget.respond` — mutating events ack with `MutAck`.
+
+Server → client: `element.created/updated/deleted`, `widget.aggregate`, `presence.join/leave/cursor/selection`, `board.role_changed`, `board.access_revoked`, `board.renamed`.
+
+- `board.join` without `sinceRev` → `mode: 'snapshot'`; with a rev ≤ board rev → `'delta'` (tombstones included). Rejoining the same board without a rev returns a cheap delta instead of re-serialising every element.
+- Writes are last-write-wins: the server applies every patch, bumps `version`, reports `rebased: true` when `baseVersion` was stale, and broadcasts the authoritative element.
+- Role is re-read from `board_members` on every mutating event; demotion/removal takes effect on the next event, and revocation disconnects the socket.
+
+## Permissions
+
+| Action | teacher | student |
+|---|---|---|---|
+| read board | ✅ | ✅ | ✅ |
+| rename / delete / share / manage members & invites | ✅ | – | – |
+| create / update / delete elements, upload, control widgets | ✅ | ✅ | – |
+| answer widgets | – | ✅ | ✅ |
+
+`can(role, action)` in `shared/permissions.ts` is the single source; the server enforces it, the UI uses it to hide/disable.
+
+## Widgets
+
+| Widget | Teacher | Student |
+|---|---|---|
+| Quiz | start / next / reveal / finish / reset, question editor | answer sheet, per-question choice, own score at finish |
+| Flashcards | next / prev / shuffle, card editor | click the card to flip it (shared live) |
+| Wheel | spin (server picks the segment, deterministic rotation), segment editor | sees the same result |
+| Matching | start / shuffle / finish, pair editor | answer sheet, click-to-pair, submit |
+| Word scramble | start / next / reveal / reset, prompt+answer editor | tap tiles or type the answer, Enter checks it and advances automatically |
+| Text with blanks (cloze) | start / reveal / finish / reset, `She ___(goes) to school` template editor | inline blanks + answer sheet, submit; answers stay hidden on the canvas until reveal |
+
+**Text editing** is WYSIWYG: double-click a text or sticky to edit in place — bold/italic/underline/strike and text colour apply immediately (no `**` markers in the text). Styles and per-run colours are stored as character-range `marks` on the element (`{text, marks}`), so every client renders the same runs; older markdown content is converted on read. Colour pickers across the Inspector (fills, strokes, text) show a custom colour input plus the **last 6 colours used**, remembered in `localStorage` (`client/store/colorHistory.ts`).
+| Timer | start / pause / reset, duration 5–3600 s | shared countdown from `endsAt` + clock offset |
+
+Any element can be **locked** by a teacher (Inspector → Visibility). Locked fragments render blurred with a "Locked" cover and are read-only for students; the server redacts their data before it reaches a student socket or REST response, so a locked answer is not merely hidden by CSS. Cloze answers are stripped the same way until the teacher reveals them.
+
+Answer checks are immediate: `widget.respond` returns a per-answer `verdict` (`score/maxScore/details`), so the student sees right/wrong highlights, moves to the next question and gets results without waiting for the teacher. Audio/video elements share playback state (`data.playback: {playing, positionMs, startedAt}`) — when the teacher plays, pauses or seeks, every client follows using the server clock.
+
+Widget state lives in `element.data` and is mutated only on the server (`applyWidgetAction`), so late joiners land in the same state; timers/wheel use absolute server timestamps, not client counters. Per-kind `data` is validated on write (`validateWidgetData`), and response payloads are validated before scoring — malformed data can no longer be persisted or crash clients.
+
+## Security posture
+
+- Passwords: scrypt (N=16384, r=8, p=1), 16-byte salt, `timingSafeEqual`.
+- Sessions: 32-byte opaque token, sha256 at rest, `httpOnly` + `SameSite=Lax` + `Secure` in production, immediate revocation on logout, expired rows swept on boot and every 6 h.
+- CSRF: `SameSite=Lax` + JSON-only bodies + `Origin` must equal the request `Host` (no proxy headers trusted).
+- Rate limiting: 10 failures / 15 min per email + socket address (proxy headers are not trusted, so `X-Forwarded-For` rotation does not bypass it).
+- Uploads: mime allowlist drives the stored extension (never the client filename), 200 MB cap enforced while streaming, blobs served only to board members by unguessable filename, unlinked when the board is deleted.
+- Authz: every route and socket handler resolves the role from the DB; cross-board ids return `404`; element ids are charset-validated.
+- Error responses never leak internals (`internal_error` → "Something went wrong").
+
+Not hardened for hostile internet exposure as-is: no TLS termination (put it behind a reverse proxy), no email verification, no password reset, no account lockout beyond the IP/email rate limit.
+
+## Verification status
+
+- `npm run typecheck` clean (client + server projects).
+- `npm test` — 192 tests across 15 files: canvas math, element helpers, permissions matrix, invite rules, widget state machine/scoring/validation, board store (optimistic + rollback + rev), socket handlers (join/delta/LWW/forbidden/revocation), REST integration via `app.inject()` (auth, boards, members, invites, uploads gating, rate limiting, widget responses).
+- `npm run build` produces `dist/client` (~468 kB JS, ~31 kB CSS).
+- **Not exercised in a browser**: the build sandbox forbids TCP binds, so the UI was never clicked through. Run `npm run dev` and walk the feature list before trusting it in a lesson.
+
+## Known limitations / next steps
+
+- No undo/redo, no comments, no rotation, no grouping, no board export.
+- Last-write-wins, not CRDT: simultaneous edits of the same element resolve to the later write.
+- Single process only: SQLite + in-memory presence; horizontal scaling needs a shared store and a socket adapter.
+- Email flows are stubs: invites are links, nothing is sent by mail.
+- Google login: add `user_identities(user_id, provider, subject)` and one callback route; sessions are already provider-agnostic.
+
+
+## Docker
+
+Two images, both pinned to exact base versions (`node:24.18.0-alpine`, `nginx:1.27.5-alpine`, `postgres:17.10-alpine`):
+
+- `Dockerfile.server` — Node build stage + Node runtime (`server/`, `shared/`, `scripts/`, runs `server/index.ts` on `:3000`). Needs `DATABASE_URL`.
+- `Dockerfile.client` — Node build stage (`npm run build`) + thin `nginx` runtime serving `dist/client` on `:80`; proxies `/api/`, `/uploads/`, `/socket.io/` to `http://server:3000` (`deploy/nginx.conf`).
+
+`docker compose up --build` starts `db` + `server` + `client`; the UI is on http://localhost:8080. Both images are published to GHCR by `.github/workflows/docker.yml` as `ghcr.io/<owner>/<repo>-server` and `ghcr.io/<owner>/<repo>-client`.

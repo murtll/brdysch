@@ -1,0 +1,102 @@
+// PostgreSQL schema. Every statement is idempotent (`IF NOT EXISTS`), so the whole file is replayed
+// on boot and on every test run; there is no version table.
+
+export const SCHEMA_SQL = `
+CREATE TABLE IF NOT EXISTS users (
+  id TEXT PRIMARY KEY,
+  email TEXT NOT NULL UNIQUE,
+  name TEXT NOT NULL,
+  password_hash TEXT NOT NULL,
+  created_at BIGINT NOT NULL
+);
+CREATE UNIQUE INDEX IF NOT EXISTS idx_users_email_lower ON users (lower(email));
+
+CREATE TABLE IF NOT EXISTS sessions (
+  token_hash TEXT PRIMARY KEY,
+  user_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+  created_at BIGINT NOT NULL,
+  expires_at BIGINT NOT NULL,
+  user_agent TEXT
+);
+CREATE INDEX IF NOT EXISTS idx_sessions_user ON sessions (user_id);
+
+CREATE TABLE IF NOT EXISTS boards (
+  id TEXT PRIMARY KEY,
+  title TEXT NOT NULL,
+  owner_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+  rev INTEGER NOT NULL DEFAULT 0,
+  created_at BIGINT NOT NULL,
+  updated_at BIGINT NOT NULL
+);
+
+CREATE TABLE IF NOT EXISTS board_members (
+  board_id TEXT NOT NULL REFERENCES boards(id) ON DELETE CASCADE,
+  user_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+  role TEXT NOT NULL CHECK (role IN ('teacher','student')),
+  created_at BIGINT NOT NULL,
+  PRIMARY KEY (board_id, user_id)
+);
+CREATE INDEX IF NOT EXISTS idx_board_members_user ON board_members (user_id);
+
+CREATE TABLE IF NOT EXISTS invites (
+  id TEXT PRIMARY KEY,
+  board_id TEXT NOT NULL REFERENCES boards(id) ON DELETE CASCADE,
+  token_hash TEXT NOT NULL UNIQUE,
+  email TEXT,
+  role TEXT NOT NULL CHECK (role IN ('teacher','student')),
+  created_by TEXT NOT NULL REFERENCES users(id),
+  created_at BIGINT NOT NULL,
+  expires_at BIGINT,
+  max_uses INTEGER NOT NULL,
+  uses INTEGER NOT NULL DEFAULT 0,
+  revoked BOOLEAN NOT NULL DEFAULT FALSE
+);
+CREATE INDEX IF NOT EXISTS idx_invites_board ON invites (board_id);
+
+CREATE TABLE IF NOT EXISTS elements (
+  id TEXT PRIMARY KEY,
+  board_id TEXT NOT NULL REFERENCES boards(id) ON DELETE CASCADE,
+  kind TEXT NOT NULL,
+  x DOUBLE PRECISION NOT NULL,
+  y DOUBLE PRECISION NOT NULL,
+  w DOUBLE PRECISION NOT NULL,
+  h DOUBLE PRECISION NOT NULL,
+  z INTEGER NOT NULL,
+  data JSONB NOT NULL,
+  created_by TEXT NOT NULL,
+  version INTEGER NOT NULL,
+  rev INTEGER NOT NULL,
+  deleted BOOLEAN NOT NULL DEFAULT FALSE,
+  created_at BIGINT NOT NULL,
+  updated_at BIGINT NOT NULL
+);
+CREATE INDEX IF NOT EXISTS idx_elements_board_rev ON elements (board_id, rev);
+CREATE INDEX IF NOT EXISTS idx_elements_board_deleted ON elements (board_id, deleted);
+
+CREATE TABLE IF NOT EXISTS uploads (
+  id TEXT PRIMARY KEY,
+  board_id TEXT NOT NULL REFERENCES boards(id) ON DELETE CASCADE,
+  user_id TEXT NOT NULL REFERENCES users(id),
+  filename TEXT NOT NULL UNIQUE,
+  original_name TEXT NOT NULL,
+  mime TEXT NOT NULL,
+  size BIGINT NOT NULL,
+  kind TEXT NOT NULL CHECK (kind IN ('image','audio','video')),
+  duration_ms BIGINT,
+  created_at BIGINT NOT NULL
+);
+CREATE INDEX IF NOT EXISTS idx_uploads_board ON uploads (board_id);
+
+CREATE TABLE IF NOT EXISTS widget_responses (
+  element_id TEXT NOT NULL REFERENCES elements(id) ON DELETE CASCADE,
+  board_id TEXT NOT NULL,
+  user_id TEXT NOT NULL,
+  round INTEGER NOT NULL DEFAULT 0,
+  payload JSONB NOT NULL,
+  score DOUBLE PRECISION NOT NULL DEFAULT 0,
+  max_score DOUBLE PRECISION NOT NULL DEFAULT 0,
+  updated_at BIGINT NOT NULL,
+  PRIMARY KEY (element_id, user_id, round)
+);
+CREATE INDEX IF NOT EXISTS idx_widget_responses_board ON widget_responses (board_id, element_id);
+`;

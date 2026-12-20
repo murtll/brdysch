@@ -1,0 +1,126 @@
+import { existsSync, mkdirSync, readFileSync } from "node:fs";
+import { join } from "node:path";
+import cookie from "@fastify/cookie";
+import multipart from "@fastify/multipart";
+import fastifyStatic from "@fastify/static";
+import Fastify from "fastify";
+import type { FastifyInstance, FastifyRequest } from "fastify";
+import { MAX_UPLOAD_BYTES } from "../shared/constants";
+import type { ApiErrorCode } from "../shared/types";
+import { applyMigrations } from "./db/index";
+import { CLIENT_DIST_DIR, config, isProduction } from "./lib/config";
+import { ApiError } from "./lib/errors";
+import { authRoutes } from "./routes/auth";
+import { boardRoutes } from "./routes/boards";
+import { inviteRoutes } from "./routes/invites";
+import { memberRoutes } from "./routes/members";
+import { uploadAssetRoutes, uploadRoutes } from "./routes/uploads";
+import { widgetRoutes } from "./routes/widgets";
+
+const JSON_BODY_LIMIT = 16 * 1024 * 1024;
+
+/** D15: SameSite=Lax cookie plus an Origin/Host check and JSON-only bodies — no CSRF tokens. */
+function csrfGuard(request: FastifyRequest): void {
+  if (request.method === "GET" || request.method === "HEAD" || request.method === "OPTIONS") return;
+
+  const origin = request.headers.origin;
+  if (origin !== undefined) {
+    const host = request.headers.host;
+    const allowed = host === undefined ? [] : [`http://${host}`, `https://${host}`];
+    if (!allowed.includes(origin)) throw new ApiError("forbidden", "Cross-origin request rejected");
+  }
+
+  const contentLength = Number(request.headers["content-length"] ?? 0);
+  const hasBody = contentLength > 0 || request.headers["transfer-encoding"] !== undefined;
+  if (!hasBody) return;
+
+  const contentType = (request.headers["content-type"] ?? "").toLowerCase();
+  if (!contentType.startsWith("application/json") && !contentType.startsWith("multipart/form-data")) {
+    throw new ApiError("unsupported_media_type", "Expected a JSON body");
+  }
+}
+
+export async function buildApp(): Promise<FastifyInstance> {
+  mkdirSync(config.uploadsDir, { recursive: true });
+  await applyMigrations();
+
+  const app = Fastify({
+    logger: config.nodeEnv === "test" ? false : { level: "info" },
+    bodyLimit: JSON_BODY_LIMIT,
+  });
+
+  await app.register(cookie);
+  await app.register(multipart, {
+    limits: { fileSize: MAX_UPLOAD_BYTES, files: 1, fields: 20, parts: 24 },
+  });
+  await app.register(fastifyStatic, {
+    root: config.uploadsDir,
+    serve: false,
+    index: false,
+    acceptRanges: true,
+    cacheControl: true,
+    immutable: true,
+    maxAge: "365d",
+  });
+
+  const clientDist =
+    isProduction && existsSync(join(CLIENT_DIST_DIR, "index.html")) ? CLIENT_DIST_DIR : null;
+  if (clientDist !== null) {
+    await app.register(fastifyStatic, { root: clientDist, prefix: "/", decorateReply: false, wildcard: false });
+  }
+  const indexHtml = clientDist === null ? null : readFileSync(join(clientDist, "index.html"), "utf8");
+
+  app.addHook("onRequest", async (request) => csrfGuard(request));
+
+  app.setErrorHandler((error, request, reply) => {
+    if (error instanceof ApiError) {
+      return reply.code(error.status).send({ error: { code: error.code, message: error.message } });
+    }
+    const candidate = error as { statusCode?: unknown; code?: unknown };
+    const status = typeof candidate.statusCode === "number" ? candidate.statusCode : 500;
+    const message = error instanceof Error ? error.message : "Request failed";
+    if (status < 500) {
+      // Only @fastify/multipart's file-too-large error means an oversized upload; a 413 from the JSON
+      // body limit (or board_full, handled above) is a bad request.
+      const code: ApiErrorCode =
+        status === 413 && candidate.code === "FST_REQ_FILE_TOO_LARGE"
+          ? "upload_too_large"
+          : status === 415
+            ? "unsupported_media_type"
+            : "validation_error";
+      return reply.code(status).send({ error: { code, message } });
+    }
+    request.log.error(error);
+    return reply.code(500).send({ error: { code: "internal_error", message: "Something went wrong" } });
+  });
+
+  app.setNotFoundHandler((request, reply) => {
+    const wantsDocument = request.method === "GET" || request.method === "HEAD";
+    const reserved =
+      request.url.startsWith("/api") ||
+      request.url.startsWith("/uploads") ||
+      request.url.startsWith("/socket.io");
+    if (wantsDocument && !reserved && indexHtml !== null) {
+      return reply.type("text/html; charset=utf-8").send(indexHtml);
+    }
+    return reply.code(404).send({ error: { code: "not_found", message: "Not found" } });
+  });
+
+  app.get("/api/health", async () => ({ ok: true }));
+
+  await app.register(
+    async (api) => {
+      await api.register(authRoutes);
+      await api.register(boardRoutes);
+      await api.register(memberRoutes);
+      await api.register(inviteRoutes);
+      await api.register(uploadRoutes);
+      await api.register(widgetRoutes);
+    },
+    { prefix: "/api" },
+  );
+
+  await app.register(uploadAssetRoutes);
+
+  return app;
+}

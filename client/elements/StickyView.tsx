@@ -1,0 +1,23 @@
+import { STICKY_COLORS } from "@shared/constants";
+import type { StickyElement } from "@shared/types";
+import { RichText } from "./TextView";
+
+export function StickyView({ element, hideText }: { element: StickyElement; hideText?: boolean }) {
+  return (
+    <div
+      className="h-full w-full overflow-hidden rounded-[4px] shadow-md"
+      style={{
+        backgroundColor: STICKY_COLORS[element.data.color],
+        padding: 12,
+        fontSize: 16,
+        lineHeight: "22px",
+      }}
+    >
+      {hideText ? null : (
+        <div className="h-full w-full whitespace-pre-wrap break-words text-gray-900 [overflow-wrap:anywhere]">
+          <RichText text={element.data.text} marks={element.data.marks} color={element.data.textColor ?? "#111827"} />
+        </div>
+      )}
+    </div>
+  );
+}

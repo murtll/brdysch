@@ -1,0 +1,404 @@
+// Shared domain contract. Frozen: parallel slices implement against these types verbatim.
+
+import type { TextMark } from "./richtext";
+export type { TextMark } from "./richtext";
+
+export type Id = string;
+export type Role = "teacher" | "student";
+export type InviteRole = "teacher" | "student";
+export type UploadKind = "image" | "audio" | "video";
+export type StickyColor = "yellow" | "green" | "blue" | "pink" | "orange" | "purple";
+export type Tool = "select" | "hand" | "sticky" | "text" | "shape" | "arrow" | "pencil";
+
+export interface UserPublic {
+  id: Id;
+  email: string;
+  name: string;
+  createdAt: number;
+}
+
+export interface Board {
+  id: Id;
+  title: string;
+  ownerId: Id;
+  rev: number;
+  createdAt: number;
+  updatedAt: number;
+}
+
+export interface BoardSummary {
+  id: Id;
+  title: string;
+  role: Role;
+  ownerName: string;
+  memberCount: number;
+  updatedAt: number;
+}
+
+export interface Membership {
+  boardId: Id;
+  userId: Id;
+  role: Role;
+  createdAt: number;
+  user: UserPublic;
+}
+
+export type MemberSummary = Pick<Membership, "userId" | "role"> & { name: string; email: string };
+
+export interface Invite {
+  id: Id;
+  boardId: Id;
+  role: InviteRole;
+  email: string | null;
+  expiresAt: number | null;
+  maxUses: number;
+  uses: number;
+  revoked: boolean;
+  createdBy: Id;
+  createdAt: number;
+}
+
+export interface InvitePreview {
+  boardId: Id;
+  boardTitle: string;
+  inviterName: string;
+  role: InviteRole;
+  email: string | null;
+  expiresAt: number | null;
+}
+
+export interface Upload {
+  id: Id;
+  boardId: Id;
+  url: string;
+  filename: string;
+  originalName: string;
+  mime: string;
+  size: number;
+  kind: UploadKind;
+  durationMs: number | null;
+  createdAt: number;
+}
+
+export type ApiErrorCode =
+  | "unauthenticated"
+  | "forbidden"
+  | "not_found"
+  | "validation_error"
+  | "conflict"
+  | "board_full"
+  | "email_taken"
+  | "invalid_credentials"
+  | "too_many_attempts"
+  | "invite_invalid"
+  | "invite_expired"
+  | "invite_revoked"
+  | "invite_exhausted"
+  | "email_mismatch"
+  | "already_member"
+  | "upload_too_large"
+  | "unsupported_media_type"
+  | "internal_error";
+
+export interface ApiErrorBody {
+  error: { code: ApiErrorCode; message: string };
+}
+
+// ---------- Elements ----------
+
+export type ElementKind =
+  | "sticky"
+  | "text"
+  | "shape"
+  | "arrow"
+  | "freehand"
+  | "image"
+  | "audio"
+  | "video"
+  | "quiz"
+  | "flashcards"
+  | "wheel"
+  | "matching"
+  | "scramble"
+  | "cloze"
+  | "timer";
+
+export type WidgetKind = "quiz" | "flashcards" | "wheel" | "matching" | "scramble" | "cloze" | "timer";
+
+export interface ElementBase {
+  id: Id;
+  boardId: Id;
+  kind: ElementKind;
+  x: number;
+  y: number;
+  w: number;
+  h: number;
+  z: number;
+  createdBy: Id;
+  version: number;
+  rev: number;
+  deleted: boolean;
+  createdAt: number;
+  updatedAt: number;
+}
+
+export interface StickyElement extends ElementBase {
+  kind: "sticky";
+  data: { text: string; color: StickyColor; textColor?: string; marks?: TextMark[] };
+}
+export interface TextElement extends ElementBase {
+  kind: "text";
+  data: { text: string; fontSize: number; align: "left" | "center" | "right"; color: string; marks?: TextMark[] };
+}
+export interface ShapeElement extends ElementBase {
+  kind: "shape";
+  data: { shape: "rect" | "ellipse" | "triangle" | "diamond"; fill: string; stroke: string; strokeWidth: number };
+}
+export interface ArrowElement extends ElementBase {
+  kind: "arrow";
+  data: { points: number[]; stroke: string; strokeWidth: number; arrowhead: "end" | "both" | "none" };
+}
+export interface FreehandElement extends ElementBase {
+  kind: "freehand";
+  data: { points: number[]; stroke: string; strokeWidth: number };
+}
+
+export interface MediaPlayback {
+  playing: boolean;
+  positionMs: number;
+  startedAt: number;
+}
+export interface MediaData {
+  uploadId: Id;
+  url: string;
+  title: string;
+  durationMs: number;
+  source: "upload" | "recording";
+  playback?: MediaPlayback;
+}
+export interface ImageElement extends ElementBase {
+  kind: "image";
+  data: { uploadId: Id; url: string; naturalW: number; naturalH: number; alt: string };
+}
+export interface AudioElement extends ElementBase {
+  kind: "audio";
+  data: MediaData;
+}
+export interface VideoElement extends ElementBase {
+  kind: "video";
+  data: MediaData;
+}
+
+export interface QuizQuestion {
+  id: Id;
+  prompt: string;
+  choices: string[];
+  correctIndex: number;
+}
+export interface QuizData {
+  title: string;
+  questions: QuizQuestion[];
+  phase: "idle" | "running" | "revealed" | "finished";
+  currentIndex: number;
+}
+
+export interface Flashcard {
+  id: Id;
+  front: string;
+  back: string;
+}
+export interface FlashcardsData {
+  title: string;
+  cards: Flashcard[];
+  order: number[];
+  index: number;
+  flipped: boolean;
+}
+
+export interface WheelData {
+  title: string;
+  segments: string[];
+  spinId: Id;
+  spinAt: number;
+  durationMs: number;
+  rotationDeg: number;
+  resultIndex: number | null;
+}
+
+export interface MatchPair {
+  id: Id;
+  left: string;
+  right: string;
+}
+export interface MatchingData {
+  title: string;
+  pairs: MatchPair[];
+  round: number;
+  leftOrder: number[];
+  rightOrder: number[];
+  phase: "idle" | "running" | "finished";
+}
+
+export interface ScrambleItem {
+  id: Id;
+  /** Kept for storage compatibility; only "scramble" is valid now. */
+  mode: "scramble";
+  prompt: string;
+  answer: string;
+}
+export interface ScrambleData {
+  title: string;
+  items: ScrambleItem[];
+  index: number;
+  phase: "idle" | "running" | "revealed";
+}
+
+export interface ClozeData {
+  title: string;
+  template: string;
+  phase: "idle" | "running" | "revealed" | "finished";
+}
+
+export interface TimerData {
+  title: string;
+  /** Absent on older elements, which are countdown timers. */
+  mode?: "timer" | "stopwatch";
+  durationSec: number;
+  running: boolean;
+  endsAt: number | null;
+  /** Countdown: time left. Stopwatch: elapsed time while paused (running uses `endsAt`). */
+  remainingMs: number;
+}
+
+export interface QuizElement extends ElementBase {
+  kind: "quiz";
+  data: QuizData;
+}
+export interface FlashcardsElement extends ElementBase {
+  kind: "flashcards";
+  data: FlashcardsData;
+}
+export interface WheelElement extends ElementBase {
+  kind: "wheel";
+  data: WheelData;
+}
+export interface MatchingElement extends ElementBase {
+  kind: "matching";
+  data: MatchingData;
+}
+export interface ScrambleElement extends ElementBase {
+  kind: "scramble";
+  data: ScrambleData;
+}
+export interface ClozeElement extends ElementBase {
+  kind: "cloze";
+  data: ClozeData;
+}
+export interface TimerElement extends ElementBase {
+  kind: "timer";
+  data: TimerData;
+}
+
+export type WidgetElement =
+  | QuizElement
+  | FlashcardsElement
+  | WheelElement
+  | MatchingElement
+  | ScrambleElement
+  | ClozeElement
+  | TimerElement;
+
+export type Element =
+  | StickyElement
+  | TextElement
+  | ShapeElement
+  | ArrowElement
+  | FreehandElement
+  | ImageElement
+  | AudioElement
+  | VideoElement
+  | WidgetElement;
+
+export type ElementPatch = Partial<Pick<ElementBase, "x" | "y" | "w" | "h" | "z">> & { data?: Record<string, unknown> };
+
+// ---------- Widget actions / responses ----------
+
+export type WidgetAction =
+  | { type: "quiz.start" }
+  | { type: "quiz.next" }
+  | { type: "quiz.reveal" }
+  | { type: "quiz.finish" }
+  | { type: "quiz.reset" }
+  | { type: "quiz.setQuestions"; questions: QuizQuestion[] }
+  | { type: "flashcards.next" }
+  | { type: "flashcards.prev" }
+  | { type: "flashcards.flip" }
+  | { type: "flashcards.shuffle" }
+  | { type: "flashcards.setCards"; cards: Flashcard[] }
+  | { type: "wheel.spin" }
+  | { type: "wheel.reset" }
+  | { type: "wheel.setSegments"; segments: string[] }
+  | { type: "matching.start" }
+  | { type: "matching.shuffle" }
+  | { type: "matching.finish" }
+  | { type: "matching.reset" }
+  | { type: "matching.setPairs"; pairs: MatchPair[] }
+  | { type: "scramble.start" }
+  | { type: "scramble.next" }
+  | { type: "scramble.reveal" }
+  | { type: "scramble.reset" }
+  | { type: "scramble.setItems"; items: ScrambleItem[] }
+  | { type: "cloze.start" }
+  | { type: "cloze.reveal" }
+  | { type: "cloze.finish" }
+  | { type: "cloze.reset" }
+  | { type: "cloze.setTemplate"; template: string }
+  | { type: "timer.start" }
+  | { type: "timer.pause" }
+  | { type: "timer.reset" }
+  | { type: "timer.setDuration"; durationSec: number }
+  | { type: "timer.setMode"; mode: "timer" | "stopwatch" };
+
+export type WidgetResponsePayload =
+  | { kind: "quiz"; answers: { questionId: Id; choiceIndex: number }[] }
+  | { kind: "matching"; matches: { leftId: Id; rightId: Id }[] }
+  | { kind: "scramble"; items: { itemId: Id; response: string }[] }
+  | { kind: "cloze"; answers: { blankId: Id; response: string }[] };
+
+export interface WidgetResponse {
+  boardId: Id;
+  elementId: Id;
+  userId: Id;
+  userName: string;
+  round: number;
+  score: number;
+  maxScore: number;
+  payload: WidgetResponsePayload;
+  updatedAt: number;
+}
+
+/** Per-answer correctness returned to the student right after a response is scored. */
+export interface WidgetVerdict {
+  score: number;
+  maxScore: number;
+  details: { id: Id; correct: boolean }[];
+}
+
+export interface WidgetAggregate {
+  elementId: Id;
+  round: number;
+  responded: number;
+  expected: number;
+  avgScore: number;
+  maxScore: number;
+  correctCount: number;
+}
+
+export interface BoardSnapshot {
+  board: Board;
+  role: Role;
+  rev: number;
+  elements: Element[];
+  members: MemberSummary[];
+  serverNow: number;
+}

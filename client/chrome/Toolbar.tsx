@@ -1,0 +1,330 @@
+import { STROKE_COLORS } from "@shared/constants";
+import { can } from "@shared/permissions";
+import type { Tool } from "@shared/types";
+import { clsx } from "clsx";
+import {
+  ArrowUpRight,
+  Circle,
+  Diamond,
+  Hand,
+  Image as ImageIcon,
+  Mic,
+  MousePointer2,
+  Music,
+  Pencil,
+  Puzzle,
+  Square,
+  StickyNote,
+  Triangle,
+  Type,
+  Upload,
+  Video,
+  type LucideIcon,
+} from "lucide-react";
+import { useState, type ReactNode } from "react";
+import { useBoardStore } from "@/store/boardStore";
+import { useColorHistory } from "@/store/colorHistory";
+import { useUiStore, type ShapeKind } from "@/store/uiStore";
+
+type MenuKey = "shape" | "audio" | "video" | "arrow" | "pencil" | null;
+
+const DRAW_TOOLS: { tool: Tool; icon: LucideIcon; label: string; shortcut: string }[] = [
+  { tool: "select", icon: MousePointer2, label: "Select", shortcut: "V" },
+  { tool: "hand", icon: Hand, label: "Pan", shortcut: "H" },
+  { tool: "sticky", icon: StickyNote, label: "Sticky note", shortcut: "S" },
+  { tool: "text", icon: Type, label: "Text", shortcut: "T" },
+];
+
+const LINE_TOOLS: { tool: "arrow" | "pencil"; icon: LucideIcon; label: string; shortcut: string }[] = [
+  { tool: "arrow", icon: ArrowUpRight, label: "Arrow", shortcut: "A" },
+  { tool: "pencil", icon: Pencil, label: "Freehand", shortcut: "P" },
+];
+
+const SHAPES: { kind: ShapeKind; icon: LucideIcon; label: string }[] = [
+  { kind: "rect", icon: Square, label: "Square" },
+  { kind: "ellipse", icon: Circle, label: "Circle" },
+  { kind: "triangle", icon: Triangle, label: "Triangle" },
+  { kind: "diamond", icon: Diamond, label: "Diamond" },
+];
+
+interface ToolButtonProps {
+  icon: LucideIcon;
+  label: string;
+  active?: boolean;
+  disabled?: boolean;
+  onClick: () => void;
+}
+
+function ToolButton({ icon: Icon, label, active = false, disabled = false, onClick }: ToolButtonProps) {
+  return (
+    <button
+      type="button"
+      aria-label={label}
+      aria-pressed={active}
+      title={label}
+      disabled={disabled}
+      onClick={onClick}
+      className={clsx(
+        "flex h-9 w-9 cursor-pointer items-center justify-center rounded-sm",
+        active ? "bg-accent-soft text-accent-ink" : "text-ink-soft hover:bg-surface-muted",
+        "disabled:cursor-not-allowed disabled:opacity-40",
+      )}
+    >
+      <Icon size={17} />
+    </button>
+  );
+}
+
+function Menu({ onClose, children }: { onClose: () => void; children: ReactNode }) {
+  return (
+    <>
+      <button
+        type="button"
+        aria-label="Close menu"
+        tabIndex={-1}
+        className="fixed inset-y-0 left-12 right-0 z-20 cursor-default"
+        onClick={onClose}
+      />
+      <div className="absolute left-11 top-0 z-30 w-44 rounded-sm border border-line bg-surface p-1 shadow-md">
+        {children}
+      </div>
+    </>
+  );
+}
+
+function MenuItem({ icon: Icon, label, onClick }: { icon: LucideIcon; label: string; onClick: () => void }) {
+  return (
+    <button
+      type="button"
+      onClick={onClick}
+      className="flex w-full cursor-pointer items-center gap-2 rounded-xs px-2 py-1.5 text-left text-[13px] text-ink-soft hover:bg-surface-muted"
+    >
+      <Icon size={15} />
+      {label}
+    </button>
+  );
+}
+
+export function Toolbar() {
+  const tool = useUiStore((s) => s.tool);
+  const setTool = useUiStore((s) => s.setTool);
+  const shapeKind = useUiStore((s) => s.shapeKind);
+  const setShapeKind = useUiStore((s) => s.setShapeKind);
+  const openMediaDialog = useUiStore((s) => s.openMediaDialog);
+  const drawColor = useUiStore((s) => s.drawColor);
+  const setDrawColor = useUiStore((s) => s.setDrawColor);
+  const recentColors = useColorHistory((s) => s.recent);
+  const rememberColor = useColorHistory((s) => s.remember);
+  const setWidgetPickerOpen = useUiStore((s) => s.setWidgetPickerOpen);
+  const role = useBoardStore((s) => s.role);
+  const connection = useBoardStore((s) => s.connection);
+  const [menu, setMenu] = useState<MenuKey>(null);
+
+  const offline = connection !== "online";
+  const canDraw = can(role, "element:create") && !offline;
+  const canUpload = can(role, "upload:create") && !offline;
+  const canAddWidget = can(role, "widget:control") && !offline;
+  const ShapeIcon = SHAPES.find((shape) => shape.kind === shapeKind)?.icon ?? Square;
+
+  const renderTool = ({ tool: itemTool, icon, label, shortcut }: (typeof DRAW_TOOLS)[number]) => {
+    // Select and pan are read-only actions: reconnecting users still need them.
+    const readOnly = itemTool === "select" || itemTool === "hand";
+    return (
+      <ToolButton
+        key={itemTool}
+        icon={icon}
+        label={`${label} (${shortcut})`}
+        active={tool === itemTool}
+        disabled={!readOnly && !canDraw}
+        onClick={() => {
+          setTool(itemTool);
+          setMenu(null);
+        }}
+      />
+    );
+  };
+
+  const pickDrawColor = (color: string) => {
+    setDrawColor(color);
+    rememberColor(color);
+    setMenu(null);
+  };
+
+  const colorMenu = (
+    <Menu onClose={() => setMenu(null)}>
+      <div className="px-2 pb-1 pt-1 text-[10px] font-semibold uppercase tracking-wide text-ink-muted">Line colour</div>
+      <div className="flex flex-wrap gap-1 px-2 pb-2">
+        {STROKE_COLORS.map((color) => (
+          <button
+            key={color}
+            type="button"
+            title={color}
+            aria-label={`Line colour ${color}`}
+            aria-pressed={drawColor === color}
+            onClick={() => pickDrawColor(color)}
+            className={clsx(
+              "h-5 w-5 cursor-pointer rounded-xs border",
+              drawColor === color ? "border-ink ring-2 ring-accent" : "border-line",
+            )}
+            style={{ backgroundColor: color }}
+          />
+        ))}
+      </div>
+      {recentColors.length > 0 ? (
+        <>
+          <div className="px-2 pb-1 text-[10px] font-semibold uppercase tracking-wide text-ink-muted">Recent</div>
+          <div className="flex flex-wrap gap-1 px-2 pb-2">
+            {recentColors.map((color) => (
+              <button
+                key={color}
+                type="button"
+                title={color}
+                aria-label={`Recent line colour ${color}`}
+                aria-pressed={drawColor === color}
+                onClick={() => pickDrawColor(color)}
+                className={clsx(
+                  "h-5 w-5 cursor-pointer rounded-xs border",
+                  drawColor === color ? "border-ink ring-2 ring-accent" : "border-line",
+                )}
+                style={{ backgroundColor: color }}
+              />
+            ))}
+          </div>
+        </>
+      ) : null}
+    </Menu>
+  );
+
+  return (
+    <aside className="relative z-20 flex w-12 shrink-0 flex-col items-center gap-1 border-r border-line bg-surface py-2">
+      {DRAW_TOOLS.map(renderTool)}
+
+      <div className="relative">
+        <ToolButton
+          icon={ShapeIcon}
+          label="Shape (R)"
+          active={tool === "shape"}
+          disabled={!canDraw}
+          onClick={() => {
+            setTool("shape");
+            setMenu(menu === "shape" ? null : "shape");
+          }}
+        />
+        {menu === "shape" ? (
+          <Menu onClose={() => setMenu(null)}>
+            {SHAPES.map((shape) => (
+              <MenuItem
+                key={shape.kind}
+                icon={shape.icon}
+                label={shape.label}
+                onClick={() => {
+                  setShapeKind(shape.kind);
+                  setTool("shape");
+                  setMenu(null);
+                }}
+              />
+            ))}
+          </Menu>
+        ) : null}
+      </div>
+
+      {LINE_TOOLS.map((item) => (
+        <div key={item.tool} className="relative">
+          <ToolButton
+            icon={item.icon}
+            label={`${item.label} (${item.shortcut})`}
+            active={tool === item.tool}
+            disabled={!canDraw}
+            onClick={() => {
+              setTool(item.tool);
+              setMenu(tool === item.tool && menu === item.tool ? null : item.tool);
+            }}
+          />
+          {menu === item.tool ? colorMenu : null}
+        </div>
+      ))}
+
+      <div className="my-1 h-px w-6 bg-line" />
+
+      <ToolButton
+        icon={ImageIcon}
+        label="Image"
+        disabled={!canUpload}
+        onClick={() => {
+          setMenu(null);
+          openMediaDialog("image", "upload");
+        }}
+      />
+
+      <div className="relative">
+        <ToolButton
+          icon={Music}
+          label="Audio"
+          disabled={!canUpload}
+          onClick={() => setMenu(menu === "audio" ? null : "audio")}
+        />
+        {menu === "audio" ? (
+          <Menu onClose={() => setMenu(null)}>
+            <MenuItem
+              icon={Upload}
+              label="Upload file"
+              onClick={() => {
+                openMediaDialog("audio", "upload");
+                setMenu(null);
+              }}
+            />
+            <MenuItem
+              icon={Mic}
+              label="Record audio"
+              onClick={() => {
+                openMediaDialog("audio", "record");
+                setMenu(null);
+              }}
+            />
+          </Menu>
+        ) : null}
+      </div>
+
+      <div className="relative">
+        <ToolButton
+          icon={Video}
+          label="Video"
+          disabled={!canUpload}
+          onClick={() => setMenu(menu === "video" ? null : "video")}
+        />
+        {menu === "video" ? (
+          <Menu onClose={() => setMenu(null)}>
+            <MenuItem
+              icon={Upload}
+              label="Upload file"
+              onClick={() => {
+                openMediaDialog("video", "upload");
+                setMenu(null);
+              }}
+            />
+            <MenuItem
+              icon={Video}
+              label="Record webcam"
+              onClick={() => {
+                openMediaDialog("video", "record");
+                setMenu(null);
+              }}
+            />
+          </Menu>
+        ) : null}
+      </div>
+
+      <div className="my-1 h-px w-6 bg-line" />
+
+      <ToolButton
+        icon={Puzzle}
+        label="Activities"
+        disabled={!canAddWidget}
+        onClick={() => {
+          setMenu(null);
+          setWidgetPickerOpen(true);
+        }}
+      />
+    </aside>
+  );
+}

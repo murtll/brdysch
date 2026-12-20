@@ -1,0 +1,846 @@
+// Pure widget state machine, scoring and geometry helpers. Shared by server (authoritative
+// actions/scoring) and client (rendering, local scoring previews). No Date.now(): callers inject `now`.
+
+import { WHEEL_DURATION_MS } from "./constants";
+import type {
+  ClozeData,
+  FlashcardsData,
+  Flashcard,
+  Id,
+  MatchPair,
+  MatchingData,
+  QuizData,
+  QuizQuestion,
+  ScrambleData,
+  ScrambleItem,
+  TimerData,
+  WheelData,
+  WidgetAction,
+  WidgetAggregate,
+  WidgetKind,
+  WidgetResponse,
+  WidgetResponsePayload,
+} from "./types";
+
+export interface WidgetDataMap {
+  quiz: QuizData;
+  flashcards: FlashcardsData;
+  wheel: WheelData;
+  matching: MatchingData;
+  scramble: ScrambleData;
+  cloze: ClozeData;
+  timer: TimerData;
+}
+export type WidgetData = WidgetDataMap[WidgetKind];
+
+export type WidgetSideEffect = "delete-responses" | "new-round" | null;
+
+export interface WidgetActionContext {
+  now: number;
+  rng: () => number;
+}
+
+/** Invalid action, phase or payload. Services map it to `409 conflict`. */
+export class WidgetActionError extends Error {
+  readonly code = "conflict" as const;
+
+  constructor(message: string) {
+    super(message);
+    this.name = "WidgetActionError";
+  }
+}
+
+// Factories, not shared literals: every widget element owns its data arrays.
+const WIDGET_DEFAULTS: { [K in WidgetKind]: () => WidgetDataMap[K] } = {
+  quiz: () => ({ title: "Quiz", questions: [], phase: "idle", currentIndex: 0 }),
+  flashcards: () => ({ title: "Flashcards", cards: [], order: [], index: 0, flipped: false }),
+  wheel: () => ({
+    title: "Wheel",
+    segments: ["1", "2", "3", "4", "5", "6"],
+    spinId: "",
+    spinAt: 0,
+    durationMs: WHEEL_DURATION_MS,
+    rotationDeg: 0,
+    resultIndex: null,
+  }),
+  matching: () => ({ title: "Matching pairs", pairs: [], round: 0, leftOrder: [], rightOrder: [], phase: "idle" }),
+  scramble: () => ({ title: "Word scramble", items: [], index: 0, phase: "idle" }),
+  cloze: () => ({ title: "Fill the gaps", template: "She ___(goes) to school every day.", phase: "idle" }),
+  timer: () => ({
+    title: "Timer",
+    mode: "timer",
+    durationSec: 300,
+    running: false,
+    endsAt: null,
+    remainingMs: 300_000,
+  }),
+};
+
+export function isWidgetKind(kind: string): kind is WidgetKind {
+  return Object.hasOwn(WIDGET_DEFAULTS, kind);
+}
+
+export function createWidgetData<K extends WidgetKind>(kind: K): WidgetDataMap[K] {
+  return WIDGET_DEFAULTS[kind]();
+}
+
+interface ActionResult {
+  data: WidgetData;
+  sideEffect: WidgetSideEffect;
+}
+
+export function applyWidgetAction<K extends WidgetKind>(
+  kind: K,
+  data: WidgetDataMap[K],
+  action: WidgetAction,
+  ctx: WidgetActionContext,
+): { data: WidgetDataMap[K]; sideEffect: WidgetSideEffect } {
+  const result = applyUnsafe(kind, data as WidgetData, action, ctx);
+  return { data: result.data as WidgetDataMap[K], sideEffect: result.sideEffect };
+}
+
+function applyUnsafe(kind: WidgetKind, data: WidgetData, action: WidgetAction, ctx: WidgetActionContext): ActionResult {
+  const actionKind = action.type.slice(0, action.type.indexOf(".")) as WidgetKind;
+  if (actionKind !== kind) {
+    throw new WidgetActionError(`Action "${action.type}" cannot be applied to a ${kind} widget`);
+  }
+  switch (kind) {
+    case "quiz":
+      return quizAction(data as QuizData, action);
+    case "flashcards":
+      return flashcardsAction(data as FlashcardsData, action, ctx);
+    case "wheel":
+      return wheelAction(data as WheelData, action, ctx);
+    case "matching":
+      return matchingAction(data as MatchingData, action, ctx);
+    case "scramble":
+      return scrambleAction(data as ScrambleData, action);
+    case "cloze":
+      return clozeAction(data as ClozeData, action);
+    case "timer":
+      return timerAction(data as TimerData, action, ctx);
+  }
+}
+
+function quizAction(data: QuizData, action: WidgetAction): ActionResult {
+  switch (action.type) {
+    case "quiz.start": {
+      if (data.phase !== "idle") throw new WidgetActionError("Quiz can only start while idle");
+      return { data: { ...data, phase: "running", currentIndex: 0 }, sideEffect: null };
+    }
+    case "quiz.next": {
+      if (data.phase !== "running") throw new WidgetActionError("Quiz can only advance while running");
+      if (data.currentIndex >= data.questions.length - 1) {
+        return { data: { ...data, phase: "finished" }, sideEffect: null };
+      }
+      return { data: { ...data, currentIndex: data.currentIndex + 1 }, sideEffect: null };
+    }
+    case "quiz.reveal": {
+      if (data.phase !== "running") throw new WidgetActionError("Only a running quiz can be revealed");
+      return { data: { ...data, phase: "revealed" }, sideEffect: null };
+    }
+    case "quiz.finish": {
+      if (data.phase === "finished") throw new WidgetActionError("Quiz is already finished");
+      return { data: { ...data, phase: "finished" }, sideEffect: null };
+    }
+    case "quiz.reset":
+      return { data: { ...data, phase: "idle", currentIndex: 0 }, sideEffect: "delete-responses" };
+    case "quiz.setQuestions": {
+      validateQuestions(action.questions);
+      return {
+        data: { ...data, questions: action.questions, phase: "idle", currentIndex: 0 },
+        sideEffect: "delete-responses",
+      };
+    }
+    default:
+      throw new WidgetActionError(`Unsupported quiz action "${action.type}"`);
+  }
+}
+
+function flashcardsAction(data: FlashcardsData, action: WidgetAction, ctx: WidgetActionContext): ActionResult {
+  const count = data.order.length > 0 ? data.order.length : data.cards.length;
+  switch (action.type) {
+    case "flashcards.next": {
+      if (count === 0) throw new WidgetActionError("Deck is empty");
+      return { data: { ...data, index: (data.index + 1) % count, flipped: false }, sideEffect: null };
+    }
+    case "flashcards.prev": {
+      if (count === 0) throw new WidgetActionError("Deck is empty");
+      return { data: { ...data, index: (data.index - 1 + count) % count, flipped: false }, sideEffect: null };
+    }
+    case "flashcards.flip":
+      return { data: { ...data, flipped: !data.flipped }, sideEffect: null };
+    case "flashcards.shuffle": {
+      if (data.cards.length < 2) throw new WidgetActionError("Nothing to shuffle");
+      return {
+        data: { ...data, order: shuffleRange(data.cards.length, ctx.rng), index: 0, flipped: false },
+        sideEffect: null,
+      };
+    }
+    case "flashcards.setCards": {
+      validateCards(action.cards);
+      return {
+        data: { ...data, cards: action.cards, order: identityRange(action.cards.length), index: 0, flipped: false },
+        sideEffect: null,
+      };
+    }
+    default:
+      throw new WidgetActionError(`Unsupported flashcards action "${action.type}"`);
+  }
+}
+
+function wheelAction(data: WheelData, action: WidgetAction, ctx: WidgetActionContext): ActionResult {
+  switch (action.type) {
+    case "wheel.spin": {
+      const count = data.segments.length;
+      if (count < 2) throw new WidgetActionError("A wheel needs at least two segments");
+      const resultIndex = pickWheelIndex(count, ctx.rng);
+      return {
+        data: {
+          ...data,
+          resultIndex,
+          rotationDeg: wheelTargetRotation(data.rotationDeg, resultIndex, count, 4),
+          spinId: randomId(),
+          spinAt: ctx.now,
+          durationMs: WHEEL_DURATION_MS,
+        },
+        sideEffect: null,
+      };
+    }
+    case "wheel.reset":
+      // Keep rotationDeg so the wheel does not jump back.
+      return { data: { ...data, resultIndex: null, spinAt: 0 }, sideEffect: null };
+    case "wheel.setSegments": {
+      const segments = action.segments.map((segment) => segment.trim()).filter((segment) => segment.length > 0);
+      if (segments.length < 2 || segments.length > 16) {
+        throw new WidgetActionError("A wheel needs between 2 and 16 segments");
+      }
+      return { data: { ...data, segments, resultIndex: null, spinAt: 0 }, sideEffect: null };
+    }
+    default:
+      throw new WidgetActionError(`Unsupported wheel action "${action.type}"`);
+  }
+}
+
+function matchingAction(data: MatchingData, action: WidgetAction, ctx: WidgetActionContext): ActionResult {
+  switch (action.type) {
+    case "matching.start": {
+      if (data.pairs.length < 2) throw new WidgetActionError("At least two pairs are required");
+      return {
+        data: {
+          ...data,
+          round: data.round + 1,
+          phase: "running",
+          leftOrder: shuffleRange(data.pairs.length, ctx.rng),
+          rightOrder: shuffleRange(data.pairs.length, ctx.rng),
+        },
+        sideEffect: "new-round",
+      };
+    }
+    case "matching.shuffle": {
+      if (data.phase !== "running") throw new WidgetActionError("Matching round is not running");
+      return {
+        data: {
+          ...data,
+          leftOrder: shuffleRange(data.pairs.length, ctx.rng),
+          rightOrder: shuffleRange(data.pairs.length, ctx.rng),
+        },
+        sideEffect: "new-round",
+      };
+    }
+    case "matching.finish": {
+      if (data.phase !== "running") throw new WidgetActionError("Matching round is not running");
+      return { data: { ...data, phase: "finished" }, sideEffect: null };
+    }
+    case "matching.reset":
+      return { data: { ...data, phase: "idle" }, sideEffect: null };
+    case "matching.setPairs": {
+      validatePairs(action.pairs);
+      return {
+        data: {
+          ...data,
+          pairs: action.pairs,
+          round: data.round + 1,
+          phase: "idle",
+          leftOrder: identityRange(action.pairs.length),
+          rightOrder: identityRange(action.pairs.length),
+        },
+        sideEffect: "new-round",
+      };
+    }
+    default:
+      throw new WidgetActionError(`Unsupported matching action "${action.type}"`);
+  }
+}
+
+function scrambleAction(data: ScrambleData, action: WidgetAction): ActionResult {
+  switch (action.type) {
+    case "scramble.start": {
+      if (data.items.length === 0) throw new WidgetActionError("Add at least one item first");
+      return { data: { ...data, phase: "running", index: 0 }, sideEffect: null };
+    }
+    case "scramble.next": {
+      if (data.phase !== "running") throw new WidgetActionError("Scramble is not running");
+      if (data.index >= data.items.length - 1) return { data: { ...data, phase: "revealed" }, sideEffect: null };
+      return { data: { ...data, index: data.index + 1 }, sideEffect: null };
+    }
+    case "scramble.reveal": {
+      if (data.phase === "revealed") throw new WidgetActionError("Answers are already revealed");
+      return { data: { ...data, phase: "revealed" }, sideEffect: null };
+    }
+    case "scramble.reset":
+      return { data: { ...data, phase: "idle", index: 0 }, sideEffect: null };
+    case "scramble.setItems": {
+      validateScrambleItems(action.items);
+      return {
+        data: { ...data, items: action.items, index: 0, phase: "idle" },
+        sideEffect: "delete-responses",
+      };
+    }
+    default:
+      throw new WidgetActionError(`Unsupported scramble action "${action.type}"`);
+  }
+}
+
+function clozeAction(data: ClozeData, action: WidgetAction): ActionResult {
+  switch (action.type) {
+    case "cloze.start": {
+      if (clozeBlanks(data.template).length === 0) throw new WidgetActionError("Add at least one blank first");
+      return { data: { ...data, phase: "running" }, sideEffect: null };
+    }
+    case "cloze.reveal": {
+      if (data.phase !== "running") throw new WidgetActionError("Only a running cloze can be revealed");
+      return { data: { ...data, phase: "revealed" }, sideEffect: null };
+    }
+    case "cloze.finish": {
+      if (data.phase === "finished") throw new WidgetActionError("Cloze is already finished");
+      return { data: { ...data, phase: "finished" }, sideEffect: null };
+    }
+    case "cloze.reset":
+      return { data: { ...data, phase: "idle" }, sideEffect: "delete-responses" };
+    case "cloze.setTemplate": {
+      if (clozeBlanks(action.template).length === 0) throw new WidgetActionError("Add at least one blank");
+      return { data: { ...data, template: action.template, phase: "idle" }, sideEffect: "delete-responses" };
+    }
+    default:
+      throw new WidgetActionError(`Unsupported cloze action "${action.type}"`);
+  }
+}
+
+export type TimerMode = "timer" | "stopwatch";
+
+export function timerModeOf(data: Pick<TimerData, "mode">): TimerMode {
+  return data.mode === "stopwatch" ? "stopwatch" : "timer";
+}
+
+function timerAction(data: TimerData, action: WidgetAction, ctx: WidgetActionContext): ActionResult {
+  const mode = timerModeOf(data);
+  switch (action.type) {
+    case "timer.start": {
+      if (data.running) throw new WidgetActionError("Timer is already running");
+      if (mode === "stopwatch") {
+        // Stopwatch: `endsAt` is shifted back by the elapsed time, so elapsed = now - endsAt.
+        const elapsed = Math.max(0, data.remainingMs);
+        return { data: { ...data, running: true, endsAt: ctx.now - elapsed }, sideEffect: null };
+      }
+      const remaining = data.remainingMs > 0 ? data.remainingMs : data.durationSec * 1000;
+      return { data: { ...data, running: true, endsAt: ctx.now + remaining }, sideEffect: null };
+    }
+    case "timer.pause": {
+      if (!data.running || data.endsAt === null) throw new WidgetActionError("Timer is not running");
+      const value = mode === "stopwatch" ? Math.max(0, ctx.now - data.endsAt) : Math.max(0, data.endsAt - ctx.now);
+      return {
+        data: { ...data, running: false, endsAt: null, remainingMs: value },
+        sideEffect: null,
+      };
+    }
+    case "timer.reset":
+      return {
+        data: { ...data, running: false, endsAt: null, remainingMs: mode === "stopwatch" ? 0 : data.durationSec * 1000 },
+        sideEffect: null,
+      };
+    case "timer.setDuration": {
+      const durationSec = action.durationSec;
+      if (!Number.isFinite(durationSec) || durationSec < 5 || durationSec > 3600) {
+        throw new WidgetActionError("Duration must be between 5 and 3600 seconds");
+      }
+      return {
+        data: { ...data, durationSec, running: false, endsAt: null, remainingMs: durationSec * 1000 },
+        sideEffect: null,
+      };
+    }
+    case "timer.setMode": {
+      if (action.mode !== "timer" && action.mode !== "stopwatch") throw new WidgetActionError("Unknown timer mode");
+      return {
+        data: {
+          ...data,
+          mode: action.mode,
+          running: false,
+          endsAt: null,
+          remainingMs: action.mode === "stopwatch" ? 0 : data.durationSec * 1000,
+        },
+        sideEffect: null,
+      };
+    }
+    default:
+      throw new WidgetActionError(`Unsupported timer action "${action.type}"`);
+  }
+}
+
+// ---------- Scoring ----------
+
+export interface ScoreResult {
+  score: number;
+  maxScore: number;
+}
+
+export function scoreResponse(kind: WidgetKind, data: WidgetData, payload: WidgetResponsePayload): ScoreResult {
+  if (payload.kind !== kind) throw new WidgetActionError(`Expected a ${kind} response`);
+  switch (kind) {
+    case "quiz":
+      return scoreQuiz(data as QuizData, payload as Extract<WidgetResponsePayload, { kind: "quiz" }>);
+    case "matching":
+      return scoreMatching(data as MatchingData, payload as Extract<WidgetResponsePayload, { kind: "matching" }>);
+    case "scramble":
+      return scoreScramble(data as ScrambleData, payload as Extract<WidgetResponsePayload, { kind: "scramble" }>);
+    case "cloze":
+      return scoreCloze(data as ClozeData, payload as Extract<WidgetResponsePayload, { kind: "cloze" }>);
+    default:
+      return { score: 0, maxScore: 0 };
+  }
+}
+
+function scoreQuiz(data: QuizData, payload: Extract<WidgetResponsePayload, { kind: "quiz" }>): ScoreResult {
+  const answers = new Map<Id, number>();
+  for (const answer of payload.answers) answers.set(answer.questionId, answer.choiceIndex);
+  let score = 0;
+  for (const question of data.questions) {
+    if (answers.get(question.id) === question.correctIndex) score += 1;
+  }
+  return { score, maxScore: data.questions.length };
+}
+
+function scoreMatching(data: MatchingData, payload: Extract<WidgetResponsePayload, { kind: "matching" }>): ScoreResult {
+  const pairIds = new Set<Id>(data.pairs.map((pair) => pair.id));
+  const counted = new Set<Id>();
+  for (const match of payload.matches) {
+    if (match.leftId !== match.rightId) continue;
+    if (!pairIds.has(match.leftId)) continue;
+    if (counted.has(match.leftId)) continue;
+    counted.add(match.leftId);
+  }
+  return { score: counted.size, maxScore: data.pairs.length };
+}
+
+function scoreScramble(data: ScrambleData, payload: Extract<WidgetResponsePayload, { kind: "scramble" }>): ScoreResult {
+  const responses = new Map<Id, string>();
+  for (const entry of payload.items) responses.set(entry.itemId, entry.response);
+  let score = 0;
+  for (const item of data.items) {
+    const response = responses.get(item.id);
+    if (response === undefined) continue;
+    if (normalizeAnswer(response) === normalizeAnswer(item.answer)) score += 1;
+  }
+  return { score, maxScore: data.items.length };
+}
+
+function scoreCloze(data: ClozeData, payload: Extract<WidgetResponsePayload, { kind: "cloze" }>): ScoreResult {
+  const blanks = clozeBlanks(data.template);
+  const responses = new Map<Id, string>();
+  for (const answer of payload.answers) responses.set(answer.blankId, answer.response);
+  let score = 0;
+  for (const blank of blanks) {
+    const response = responses.get(blank.id);
+    if (response === undefined) continue;
+    if (normalizeAnswer(response) === normalizeAnswer(blank.answer)) score += 1;
+  }
+  return { score, maxScore: blanks.length };
+}
+
+export interface AggregateStatsInput {
+  elementId: Id;
+  round: number;
+  kind: WidgetKind;
+  data: WidgetData;
+  expected: number;
+  responses: Pick<WidgetResponse, "userId" | "score" | "maxScore">[];
+}
+
+export function aggregateStats(input: AggregateStatsInput): WidgetAggregate {
+  const { elementId, round, kind, data, expected, responses } = input;
+  const maxScore = maxScoreFor(kind, data);
+  const seen = new Set<Id>();
+  let total = 0;
+  let correctCount = 0;
+  for (const response of responses) {
+    if (seen.has(response.userId)) continue;
+    seen.add(response.userId);
+    total += response.score;
+    if (maxScore > 0 && response.score >= maxScore) correctCount += 1;
+  }
+  const responded = seen.size;
+  return {
+    elementId,
+    round,
+    responded,
+    expected,
+    avgScore: responded === 0 ? 0 : Math.round((total / responded) * 100) / 100,
+    maxScore,
+    correctCount,
+  };
+}
+
+export function maxScoreFor(kind: WidgetKind, data: WidgetData): number {
+  switch (kind) {
+    case "quiz":
+      return (data as QuizData).questions.length;
+    case "matching":
+      return (data as MatchingData).pairs.length;
+    case "scramble":
+      return (data as ScrambleData).items.length;
+    case "cloze":
+      return clozeBlanks((data as ClozeData).template).length;
+    default:
+      return 0;
+  }
+}
+
+// ---------- Data validation ----------
+
+const MAX_QUESTIONS = 100;
+const MAX_CARDS = 200;
+const MAX_PAIRS = 12;
+const MAX_SCRAMBLE_ITEMS = 20;
+const MIN_WHEEL_SEGMENTS = 2;
+const MAX_WHEEL_SEGMENTS = 16;
+const MIN_CHOICES = 2;
+const MAX_CHOICES = 6;
+
+type Fields = Record<string, unknown>;
+
+function isFields(value: unknown): value is Fields {
+  return typeof value === "object" && value !== null && !Array.isArray(value);
+}
+
+function isIdentifier(value: unknown): value is Id {
+  return typeof value === "string" && value.length > 0;
+}
+
+function isCount(value: unknown): value is number {
+  return typeof value === "number" && Number.isFinite(value);
+}
+
+function isInteger(value: unknown): value is number {
+  return Number.isInteger(value) && (value as number) >= 0;
+}
+
+function checkList(value: unknown, field: string, max: number, min = 0): string | null {
+  if (!Array.isArray(value)) return `${field} must be an array`;
+  if (value.length < min || value.length > max) return `${field} must have ${min} to ${max} entries`;
+  return null;
+}
+
+function checkEnum(value: unknown, field: string, allowed: readonly string[]): string | null {
+  return typeof value === "string" && allowed.includes(value) ? null : `${field} is not a valid value`;
+}
+
+/** Index into a list of `count` entries; an empty list only allows 0. */
+function checkPosition(value: unknown, field: string, count: number): string | null {
+  if (!isInteger(value)) return `${field} must be a non-negative integer`;
+  return count > 0 && value >= count ? `${field} is out of range` : null;
+}
+
+function checkOrder(value: unknown, field: string, count: number): string | null {
+  if (!Array.isArray(value)) return `${field} must be an array`;
+  for (const entry of value) {
+    if (!isInteger(entry) || entry >= count) return `${field} is out of range`;
+  }
+  return null;
+}
+
+function checkQuizData(data: Fields): string | null {
+  const listError = checkList(data["questions"], "questions", MAX_QUESTIONS);
+  if (listError !== null) return listError;
+  const questions = data["questions"] as unknown[];
+  for (const question of questions) {
+    if (!isFields(question)) return "each question must be an object";
+    if (!isIdentifier(question["id"])) return "question id must be a non-empty string";
+    if (typeof question["prompt"] !== "string") return "question prompt must be a string";
+    const choices = question["choices"];
+    if (!Array.isArray(choices) || choices.length < MIN_CHOICES || choices.length > MAX_CHOICES) {
+      return `a question needs ${MIN_CHOICES} to ${MAX_CHOICES} choices`;
+    }
+    if (!choices.every((choice) => typeof choice === "string")) return "choices must be strings";
+    if (!isInteger(question["correctIndex"]) || question["correctIndex"] >= choices.length) {
+      return "correctIndex is out of range";
+    }
+  }
+  const phaseError = checkEnum(data["phase"], "phase", ["idle", "running", "revealed", "finished"]);
+  return phaseError ?? checkPosition(data["currentIndex"], "currentIndex", questions.length);
+}
+
+function checkFlashcardsData(data: Fields): string | null {
+  const listError = checkList(data["cards"], "cards", MAX_CARDS);
+  if (listError !== null) return listError;
+  const cards = data["cards"] as unknown[];
+  for (const card of cards) {
+    if (!isFields(card)) return "each card must be an object";
+    if (!isIdentifier(card["id"])) return "card id must be a non-empty string";
+    if (typeof card["front"] !== "string" || typeof card["back"] !== "string") return "card text must be strings";
+  }
+  const orderError = checkOrder(data["order"], "order", cards.length);
+  if (orderError !== null) return orderError;
+  if (typeof data["flipped"] !== "boolean") return "flipped must be a boolean";
+  const order = data["order"] as unknown[];
+  return checkPosition(data["index"], "index", order.length > 0 ? order.length : cards.length);
+}
+
+function checkWheelData(data: Fields): string | null {
+  const listError = checkList(data["segments"], "segments", MAX_WHEEL_SEGMENTS, MIN_WHEEL_SEGMENTS);
+  if (listError !== null) return listError;
+  const segments = data["segments"] as string[];
+  if (!segments.every((segment) => typeof segment === "string" && segment.length > 0)) {
+    return "segments must be non-empty strings";
+  }
+  if (typeof data["spinId"] !== "string") return "spinId must be a string";
+  if (!isCount(data["spinAt"])) return "spinAt must be a number";
+  if (!isCount(data["durationMs"]) || data["durationMs"] <= 0) return "durationMs must be a positive number";
+  if (!isCount(data["rotationDeg"])) return "rotationDeg must be a number";
+  const resultIndex = data["resultIndex"];
+  if (resultIndex !== null && !isInteger(resultIndex)) return "resultIndex must be null or an index";
+  if (resultIndex !== null && resultIndex >= segments.length) return "resultIndex is out of range";
+  return null;
+}
+
+function checkMatchingData(data: Fields): string | null {
+  const listError = checkList(data["pairs"], "pairs", MAX_PAIRS);
+  if (listError !== null) return listError;
+  const pairs = data["pairs"] as unknown[];
+  for (const pair of pairs) {
+    if (!isFields(pair)) return "each pair must be an object";
+    if (!isIdentifier(pair["id"])) return "pair id must be a non-empty string";
+    if (typeof pair["left"] !== "string" || typeof pair["right"] !== "string") return "pair text must be strings";
+  }
+  const leftError = checkOrder(data["leftOrder"], "leftOrder", pairs.length);
+  if (leftError !== null) return leftError;
+  const rightError = checkOrder(data["rightOrder"], "rightOrder", pairs.length);
+  if (rightError !== null) return rightError;
+  if (!isInteger(data["round"])) return "round must be a non-negative integer";
+  return checkEnum(data["phase"], "phase", ["idle", "running", "finished"]);
+}
+
+function checkScrambleData(data: Fields): string | null {
+  const listError = checkList(data["items"], "items", MAX_SCRAMBLE_ITEMS);
+  if (listError !== null) return listError;
+  const items = data["items"] as unknown[];
+  for (const item of items) {
+    if (!isFields(item)) return "each item must be an object";
+    if (!isIdentifier(item["id"])) return "item id must be a non-empty string";
+    if (item["mode"] !== "scramble" && item["mode"] !== "gapfill") return "item mode is not a valid value";
+    if (typeof item["prompt"] !== "string" || typeof item["answer"] !== "string") {
+      return "item text must be strings";
+    }
+  }
+  const phaseError = checkEnum(data["phase"], "phase", ["idle", "running", "revealed"]);
+  return phaseError ?? checkPosition(data["index"], "index", items.length);
+}
+
+function checkClozeData(data: Fields): string | null {
+  if (typeof data["template"] !== "string") return "template must be a string";
+  // An empty template is allowed (like an empty quiz): the widget can be placed and filled in later.
+  if (data["template"].length > 10_000) return "template is too long";
+  return checkEnum(data["phase"], "phase", ["idle", "running", "revealed", "finished"]);
+}
+
+function checkTimerData(data: Fields): string | null {
+  const durationSec = data["durationSec"];
+  if (!isCount(durationSec) || durationSec < 5 || durationSec > 3600) {
+    return "durationSec must be between 5 and 3600";
+  }
+  if (typeof data["running"] !== "boolean") return "running must be a boolean";
+  const endsAt = data["endsAt"];
+  if (endsAt !== null && !isCount(endsAt)) return "endsAt must be null or a number";
+  const remainingMs = data["remainingMs"];
+  if (!isCount(remainingMs) || remainingMs < 0) return "remainingMs must be a non-negative number";
+  if (data["mode"] !== undefined && data["mode"] !== "timer" && data["mode"] !== "stopwatch") {
+    return "mode must be timer or stopwatch";
+  }
+  return null;
+}
+
+/**
+ * Structural check of a widget element's `data` before it is stored or broadcast. Returns the first
+ * problem, or null when the payload is usable. Bound to the same limits the action machine enforces.
+ */
+export function validateWidgetData(kind: WidgetKind, data: unknown): string | null {
+  if (!isFields(data)) return "data must be an object";
+  if (typeof data["title"] !== "string") return "title must be a string";
+  switch (kind) {
+    case "quiz":
+      return checkQuizData(data);
+    case "flashcards":
+      return checkFlashcardsData(data);
+    case "wheel":
+      return checkWheelData(data);
+    case "matching":
+      return checkMatchingData(data);
+    case "scramble":
+      return checkScrambleData(data);
+    case "cloze":
+      return checkClozeData(data);
+    case "timer":
+      return checkTimerData(data);
+  }
+}
+
+// ---------- Text helpers ----------
+
+/** A blank in a cloze template: `___` or `___(answer)`, numbered left to right. */
+export interface ClozeBlank {
+  id: Id;
+  answer: string;
+}
+
+const CLOZE_BLANK_RE = /_{3,}(?:\(([^)]*)\))?/g;
+
+export function clozeBlanks(template: string): ClozeBlank[] {
+  const blanks: ClozeBlank[] = [];
+  for (const match of template.matchAll(CLOZE_BLANK_RE)) {
+    blanks.push({ id: `b${blanks.length + 1}`, answer: (match[1] ?? "").trim() });
+  }
+  return blanks;
+}
+
+/** The template as students see it: answers in parentheses stripped, blank underscores kept. */
+export function clozePrompt(template: string): string {
+  return template.replace(CLOZE_BLANK_RE, "___");
+}
+
+export type ClozePart = { kind: "text"; text: string } | { kind: "blank"; blank: ClozeBlank };
+
+/** Splits a template into plain-text segments and blanks in reading order. */
+export function clozeParts(template: string): ClozePart[] {
+  const parts: ClozePart[] = [];
+  let cursor = 0;
+  let index = 0;
+  for (const match of template.matchAll(CLOZE_BLANK_RE)) {
+    const start = match.index ?? 0;
+    if (start > cursor) parts.push({ kind: "text", text: template.slice(cursor, start) });
+    parts.push({ kind: "blank", blank: { id: `b${index + 1}`, answer: (match[1] ?? "").trim() } });
+    index += 1;
+    cursor = start + match[0].length;
+  }
+  if (cursor < template.length) parts.push({ kind: "text", text: template.slice(cursor) });
+  return parts;
+}
+
+export function normalizeAnswer(value: string): string {
+  return value.toLowerCase().trim().replace(/\s+/g, " ").replace(/[.,!?;:]$/, "");
+}
+
+export function scrambleTiles(prompt: string, rng: () => number): string[] {
+  const words = prompt.split(" ").filter((word) => word.length > 0);
+  return shuffleInPlace(words, rng);
+}
+
+// ---------- Wheel geometry ----------
+
+export function pickWheelIndex(n: number, rng: () => number): number {
+  if (!Number.isFinite(n) || n < 1) return 0;
+  const raw = Math.floor(rng() * n);
+  return Math.min(n - 1, Math.max(0, raw));
+}
+
+/**
+ * Rotation that brings the centre of segment `i` under the 12 o'clock pointer, always moving
+ * forward: `turns` extra full revolutions plus the delta to the segment centre.
+ */
+export function wheelTargetRotation(prevDeg: number, i: number, n: number, turns: number): number {
+  const seg = 360 / n;
+  const target = (360 - ((i * seg + seg / 2) % 360)) % 360;
+  const delta = ((target - (prevDeg % 360)) + 360) % 360;
+  return prevDeg + 360 * turns + delta;
+}
+
+// ---------- Time ----------
+
+export function formatDuration(ms: number): string {
+  const totalSeconds = Math.max(0, Math.floor(ms / 1000));
+  const seconds = totalSeconds % 60;
+  const minutes = Math.floor(totalSeconds / 60) % 60;
+  const hours = Math.floor(totalSeconds / 3600);
+  const pad = (value: number): string => value.toString().padStart(2, "0");
+  return hours > 0 ? `${hours}:${pad(minutes)}:${pad(seconds)}` : `${pad(minutes)}:${pad(seconds)}`;
+}
+
+// ---------- Internals ----------
+
+function shuffleInPlace<T>(items: T[], rng: () => number): T[] {
+  for (let i = items.length - 1; i > 0; i--) {
+    const raw = Math.floor(rng() * (i + 1));
+    const j = Math.min(i, Math.max(0, raw));
+    const item = items[i] as T;
+    items[i] = items[j] as T;
+    items[j] = item;
+  }
+  return items;
+}
+
+function identityRange(n: number): number[] {
+  return Array.from({ length: n }, (_, index) => index);
+}
+
+function shuffleRange(n: number, rng: () => number): number[] {
+  return shuffleInPlace(identityRange(n), rng);
+}
+
+function randomId(): Id {
+  return globalThis.crypto.randomUUID();
+}
+
+function validateQuestions(questions: QuizQuestion[]): void {
+  if (!Array.isArray(questions) || questions.length > 100) throw new WidgetActionError("Invalid question list");
+  for (const question of questions) {
+    if (typeof question.id !== "string" || question.id.length === 0) throw new WidgetActionError("Question id missing");
+    if (typeof question.prompt !== "string") throw new WidgetActionError("Question prompt missing");
+    if (!Array.isArray(question.choices) || question.choices.length < 2 || question.choices.length > 6) {
+      throw new WidgetActionError("A question needs between 2 and 6 choices");
+    }
+    if (!Number.isInteger(question.correctIndex) || question.correctIndex < 0 || question.correctIndex >= question.choices.length) {
+      throw new WidgetActionError("Correct choice is out of range");
+    }
+  }
+}
+
+function validateCards(cards: Flashcard[]): void {
+  if (!Array.isArray(cards) || cards.length > 200) throw new WidgetActionError("Invalid card list");
+  for (const card of cards) {
+    if (typeof card.id !== "string" || card.id.length === 0) throw new WidgetActionError("Card id missing");
+    if (typeof card.front !== "string" || typeof card.back !== "string") throw new WidgetActionError("Card text missing");
+  }
+}
+
+function validatePairs(pairs: MatchPair[]): void {
+  if (!Array.isArray(pairs) || pairs.length < 2 || pairs.length > 12) {
+    throw new WidgetActionError("Matching needs between 2 and 12 pairs");
+  }
+  for (const pair of pairs) {
+    if (typeof pair.id !== "string" || pair.id.length === 0) throw new WidgetActionError("Pair id missing");
+    if (typeof pair.left !== "string" || typeof pair.right !== "string") {
+      throw new WidgetActionError("Pair text missing");
+    }
+  }
+}
+
+function validateScrambleItems(items: ScrambleItem[]): void {
+  if (!Array.isArray(items) || items.length < 1 || items.length > 20) {
+    throw new WidgetActionError("Scramble needs between 1 and 20 items");
+  }
+  for (const item of items) {
+    if (typeof item.id !== "string" || item.id.length === 0) throw new WidgetActionError("Item id missing");
+    if (item.mode !== "scramble") throw new WidgetActionError("Unknown item mode");
+    if (typeof item.prompt !== "string" || typeof item.answer !== "string") {
+      throw new WidgetActionError("Item text missing");
+    }
+  }
+}

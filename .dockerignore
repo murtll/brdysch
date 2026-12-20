@@ -1,0 +1,10 @@
+node_modules
+dist
+data
+.git
+.github
+.npm-cache
+.pnpm-store
+*.log
+.env
+.mcp.json

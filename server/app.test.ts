@@ -1,0 +1,663 @@
+import type { FastifyInstance } from "fastify";
+import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
+import type { Element } from "../shared/types";
+import type * as DbModule from "./db/index";
+import { createTestSchema, type TestSchema } from "./db/testHelpers";
+
+// The real bridge only forwards to socket.io, which app.inject never touches; spying on it is how the
+// REST routes' broadcasts are asserted.
+const ioBridge = vi.hoisted(() => ({
+  notifyBoardRenamed: vi.fn<(boardId: string, title: string, rev: number) => void>(),
+  notifyElementsCreated: vi.fn<(boardId: string, elements: Element[], rev: number) => void>(),
+  notifyRoleChanged: vi.fn<(boardId: string, userId: string, role: string) => Promise<void>>(),
+  notifyAccessRevoked: vi.fn<(boardId: string, userId: string) => Promise<void>>(),
+}));
+
+vi.mock("./realtime/io", () => ioBridge);
+
+type InjectResponse = Awaited<ReturnType<FastifyInstance["inject"]>>;
+
+const PNG_1PX = Buffer.from(
+  "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg==",
+  "base64",
+);
+
+let app: FastifyInstance;
+let schema: TestSchema;
+let store: typeof DbModule;
+
+const state: { ownerCookie: string; ownerId: string; viewerCookie: string; viewerId: string; boardId: string } = {
+  ownerCookie: "",
+  ownerId: "",
+  viewerCookie: "",
+  viewerId: "",
+  boardId: "",
+};
+
+function sidCookie(response: InjectResponse): string {
+  const header = response.headers["set-cookie"];
+  const values = Array.isArray(header) ? header : [header];
+  const cookie = values.find((value) => typeof value === "string" && value.startsWith("sid="));
+  if (typeof cookie !== "string") throw new Error("expected a sid cookie");
+  return cookie.split(";")[0] ?? "";
+}
+
+async function register(email: string, name: string, password: string): Promise<{ cookie: string; id: string }> {
+  const response = await app.inject({
+    method: "POST",
+    url: "/api/auth/register",
+    payload: { email, name, password },
+  });
+  expect(response.statusCode).toBe(201);
+  const body = response.json() as { user: { id: string } };
+  return { cookie: sidCookie(response), id: body.user.id };
+}
+
+function multipartBody(
+  boundary: string,
+  fields: Record<string, string>,
+  file: { filename: string; mime: string; bytes: Buffer },
+): Buffer {
+  const chunks: Buffer[] = [];
+  for (const [name, value] of Object.entries(fields)) {
+    chunks.push(Buffer.from(`--${boundary}\r\nContent-Disposition: form-data; name="${name}"\r\n\r\n${value}\r\n`));
+  }
+  chunks.push(
+    Buffer.from(
+      `--${boundary}\r\nContent-Disposition: form-data; name="file"; filename="${file.filename}"\r\nContent-Type: ${file.mime}\r\n\r\n`,
+    ),
+  );
+  chunks.push(file.bytes);
+  chunks.push(Buffer.from(`\r\n--${boundary}--\r\n`));
+  return Buffer.concat(chunks);
+}
+
+describe("server app", () => {
+  beforeAll(async () => {
+    schema = await createTestSchema("app");
+    process.env["COOKIE_SECURE"] = "false";
+    process.env["SESSION_TTL_DAYS"] = "30";
+    // Dynamic import on purpose: the pool reads DATABASE_URL when server/lib/config.ts is first evaluated.
+    store = await import("./db/index");
+    const { buildApp } = await import("./app");
+    app = await buildApp();
+    await app.ready();
+  });
+
+  afterAll(async () => {
+    await app.close();
+    await store.closeDb();
+    await schema.cleanup();
+  });
+
+  it("answers the health check", async () => {
+    const response = await app.inject({ method: "GET", url: "/api/health" });
+    expect(response.statusCode).toBe(200);
+    expect(response.json()).toEqual({ ok: true });
+  });
+
+  it("registers a user with a session cookie", async () => {
+    const response = await app.inject({
+      method: "POST",
+      url: "/api/auth/register",
+      payload: { email: "Teacher@Example.com", name: "Ms. Rivera", password: "teach1234" },
+    });
+    expect(response.statusCode).toBe(201);
+    const body = response.json() as { user: { email: string; name: string } };
+    expect(body.user.email).toBe("teacher@example.com");
+    expect(body.user.name).toBe("Ms. Rivera");
+
+    const rawCookie = String(response.headers["set-cookie"]);
+    expect(rawCookie).toContain("sid=");
+    expect(rawCookie).toContain("HttpOnly");
+    expect(rawCookie).toContain("SameSite=Lax");
+
+    state.ownerCookie = sidCookie(response);
+    state.ownerId = (response.json() as { user: { id: string } }).user.id;
+  });
+
+  it("rejects a duplicate email with email_taken", async () => {
+    const response = await app.inject({
+      method: "POST",
+      url: "/api/auth/register",
+      payload: { email: "teacher@example.com", name: "Someone Else", password: "teach1234" },
+    });
+    expect(response.statusCode).toBe(409);
+    expect(response.json()).toMatchObject({ error: { code: "email_taken" } });
+  });
+
+  it("rejects a wrong password with invalid_credentials", async () => {
+    const response = await app.inject({
+      method: "POST",
+      url: "/api/auth/login",
+      payload: { email: "teacher@example.com", password: "wrong-password" },
+    });
+    expect(response.statusCode).toBe(401);
+    expect(response.json()).toMatchObject({ error: { code: "invalid_credentials" } });
+  });
+
+  it("guards /auth/me behind the session cookie", async () => {
+    const anonymous = await app.inject({ method: "GET", url: "/api/auth/me" });
+    expect(anonymous.statusCode).toBe(401);
+    expect(anonymous.json()).toMatchObject({ error: { code: "unauthenticated" } });
+
+    const authenticated = await app.inject({
+      method: "GET",
+      url: "/api/auth/me",
+      headers: { cookie: state.ownerCookie },
+    });
+    expect(authenticated.statusCode).toBe(200);
+    expect((authenticated.json() as { user: { email: string } }).user.email).toBe("teacher@example.com");
+  });
+
+  it("creates a board and lists it for the owner", async () => {
+    const created = await app.inject({
+      method: "POST",
+      url: "/api/boards",
+      headers: { cookie: state.ownerCookie },
+      payload: { title: "Present Simple — Unit 3" },
+    });
+    expect(created.statusCode).toBe(201);
+    const board = (created.json() as { board: { id: string; title: string; ownerId: string } }).board;
+    expect(board.title).toBe("Present Simple — Unit 3");
+    expect(board.ownerId).toBe(state.ownerId);
+    state.boardId = board.id;
+
+    const listed = await app.inject({ method: "GET", url: "/api/boards", headers: { cookie: state.ownerCookie } });
+    expect(listed.statusCode).toBe(200);
+    const boards = (listed.json() as { boards: { id: string; role: string; memberCount: number }[] }).boards;
+    expect(boards).toHaveLength(1);
+    expect(boards[0]).toMatchObject({ id: state.boardId, role: "teacher", memberCount: 1 });
+  });
+
+  it("lets the owner add an existing user as a member", async () => {
+    const viewer = await register("viewer@example.com", "Alex Chen", "learn1234");
+    state.viewerCookie = viewer.cookie;
+    state.viewerId = viewer.id;
+
+    const added = await app.inject({
+      method: "POST",
+      url: `/api/boards/${state.boardId}/members`,
+      headers: { cookie: state.ownerCookie },
+      payload: { email: "viewer@example.com", role: "student" },
+    });
+    expect(added.statusCode).toBe(201);
+    expect((added.json() as { member: { role: string; user: { id: string } } }).member).toMatchObject({
+      role: "student",
+      user: { id: state.viewerId },
+    });
+
+    const listed = await app.inject({
+      method: "GET",
+      url: `/api/boards/${state.boardId}/members`,
+      headers: { cookie: state.ownerCookie },
+    });
+    expect(listed.statusCode).toBe(200);
+    expect((listed.json() as { members: unknown[] }).members).toHaveLength(2);
+  });
+
+  it("returns 404 when adding an email with no account", async () => {
+    const response = await app.inject({
+      method: "POST",
+      url: `/api/boards/${state.boardId}/members`,
+      headers: { cookie: state.ownerCookie },
+      payload: { email: "nobody@example.com", role: "student" },
+    });
+    expect(response.statusCode).toBe(404);
+    expect(response.json()).toMatchObject({ error: { code: "not_found" } });
+  });
+
+  it("forbids a student from managing members", async () => {
+    const response = await app.inject({
+      method: "POST",
+      url: `/api/boards/${state.boardId}/members`,
+      headers: { cookie: state.viewerCookie },
+      payload: { email: "teacher@example.com", role: "student" },
+    });
+    expect(response.statusCode).toBe(403);
+    expect(response.json()).toMatchObject({ error: { code: "forbidden" } });
+  });
+
+  it("refuses to remove the board owner", async () => {
+    const response = await app.inject({
+      method: "DELETE",
+      url: `/api/boards/${state.boardId}/members/${state.ownerId}`,
+      headers: { cookie: state.ownerCookie },
+    });
+    expect(response.statusCode).toBe(409);
+    expect(response.json()).toMatchObject({ error: { code: "conflict" } });
+  });
+
+  it("renames the board for the owner only", async () => {
+    const forbidden = await app.inject({
+      method: "PATCH",
+      url: `/api/boards/${state.boardId}`,
+      headers: { cookie: state.viewerCookie },
+      payload: { title: "Hijacked" },
+    });
+    expect(forbidden.statusCode).toBe(403);
+
+    const renamed = await app.inject({
+      method: "PATCH",
+      url: `/api/boards/${state.boardId}`,
+      headers: { cookie: state.ownerCookie },
+      payload: { title: "Present Simple — Unit 3 (revised)" },
+    });
+    expect(renamed.statusCode).toBe(200);
+    expect((renamed.json() as { board: { title: string } }).board.title).toBe("Present Simple — Unit 3 (revised)");
+  });
+
+  it("accepts an element batch from the teacher and a student, rejects a non-member", async () => {
+    const element = {
+      id: "element-1",
+      boardId: state.boardId,
+      kind: "sticky",
+      x: 24,
+      y: 16,
+      w: 200,
+      h: 200,
+      z: 1,
+      createdBy: state.ownerId,
+      version: 1,
+      rev: 0,
+      deleted: false,
+      createdAt: 1,
+      updatedAt: 1,
+      data: { text: "I play tennis every Saturday.", color: "yellow" },
+    };
+
+    const created = await app.inject({
+      method: "POST",
+      url: `/api/boards/${state.boardId}/elements/batch`,
+      headers: { cookie: state.ownerCookie },
+      payload: { elements: [element] },
+    });
+    expect(created.statusCode).toBe(201);
+    const body = created.json() as { rev: number; elements: { version: number; rev: number; createdBy: string }[] };
+    expect(body.rev).toBe(1);
+    expect(body.elements[0]).toMatchObject({ version: 1, rev: 1, createdBy: state.ownerId });
+
+    const student = await app.inject({
+      method: "POST",
+      url: `/api/boards/${state.boardId}/elements/batch`,
+      headers: { cookie: state.viewerCookie },
+      payload: { elements: [{ ...element, id: "element-2", z: 2 }] },
+    });
+    expect(student.statusCode).toBe(201);
+
+    const stranger = await register("outsider@example.com", "Sam Lee", "learn1234");
+    const forbidden = await app.inject({
+      method: "POST",
+      url: `/api/boards/${state.boardId}/elements/batch`,
+      headers: { cookie: stranger.cookie },
+      payload: { elements: [{ ...element, id: "element-3", z: 3 }] },
+    });
+    expect(forbidden.statusCode).toBe(403);
+    expect(forbidden.json()).toMatchObject({ error: { code: "forbidden" } });
+  });
+
+  it("creates an invite link, previews it, and accepts it once", async () => {
+    const created = await app.inject({
+      method: "POST",
+      url: `/api/boards/${state.boardId}/invites`,
+      headers: { cookie: state.ownerCookie },
+      payload: { role: "student" },
+    });
+    expect(created.statusCode).toBe(201);
+    const invite = created.json() as { invite: { role: string; maxUses: number }; token: string; url: string };
+    expect(invite.invite).toMatchObject({ role: "student", maxUses: 50 });
+    expect(invite.url).toContain(`/invite/${invite.token}`);
+
+    const preview = await app.inject({ method: "GET", url: `/api/invites/${invite.token}` });
+    expect(preview.statusCode).toBe(200);
+    expect((preview.json() as { preview: { boardTitle: string; role: string; inviterName: string } }).preview).toMatchObject({
+      boardTitle: "Present Simple — Unit 3 (revised)",
+      role: "student",
+      inviterName: "Ms. Rivera",
+    });
+
+    const third = await register("third@example.com", "Mia Park", "learn1234");
+
+    const accepted = await app.inject({
+      method: "POST",
+      url: `/api/invites/${invite.token}/accept`,
+      headers: { cookie: third.cookie },
+    });
+    expect(accepted.statusCode).toBe(200);
+    expect((accepted.json() as { role: string }).role).toBe("student");
+
+    const again = await app.inject({
+      method: "POST",
+      url: `/api/invites/${invite.token}/accept`,
+      headers: { cookie: third.cookie },
+    });
+    expect(again.statusCode).toBe(409);
+    expect(again.json()).toMatchObject({ error: { code: "already_member" } });
+  });
+
+  it("rejects an unsupported upload mime with 415", async () => {
+    const boundary = "----brdyschExecutable";
+    const response = await app.inject({
+      method: "POST",
+      url: `/api/boards/${state.boardId}/uploads`,
+      headers: {
+        cookie: state.ownerCookie,
+        "content-type": `multipart/form-data; boundary=${boundary}`,
+      },
+      payload: multipartBody(
+        boundary,
+        { kind: "image" },
+        { filename: "tool.exe", mime: "application/x-msdownload", bytes: Buffer.from("MZ") },
+      ),
+    });
+    expect(response.statusCode).toBe(415);
+    expect(response.json()).toMatchObject({ error: { code: "unsupported_media_type" } });
+  });
+
+  it("stores a png upload and serves it with range support", async () => {
+    const boundary = "----brdyschPng";
+    const uploaded = await app.inject({
+      method: "POST",
+      url: `/api/boards/${state.boardId}/uploads`,
+      headers: {
+        cookie: state.ownerCookie,
+        "content-type": `multipart/form-data; boundary=${boundary}`,
+      },
+      payload: multipartBody(
+        boundary,
+        { kind: "image" },
+        { filename: "pixel.png", mime: "image/png", bytes: PNG_1PX },
+      ),
+    });
+    expect(uploaded.statusCode).toBe(201);
+    const upload = (uploaded.json() as { upload: { url: string; kind: string; size: number; mime: string } }).upload;
+    expect(upload.kind).toBe("image");
+    expect(upload.mime).toBe("image/png");
+    expect(upload.size).toBe(PNG_1PX.length);
+    expect(upload.url).toMatch(/^\/uploads\/[0-9a-f-]{36}\.png$/);
+
+    const anonymous = await app.inject({ method: "GET", url: upload.url });
+    expect(anonymous.statusCode).toBe(401);
+
+    const served = await app.inject({ method: "GET", url: upload.url, headers: { cookie: state.ownerCookie } });
+    expect(served.statusCode).toBe(200);
+    expect(served.headers["accept-ranges"]).toBe("bytes");
+    expect(served.rawPayload.length).toBe(PNG_1PX.length);
+
+    const ranged = await app.inject({
+      method: "GET",
+      url: upload.url,
+      headers: { cookie: state.ownerCookie, range: "bytes=0-1" },
+    });
+    expect(ranged.statusCode).toBe(206);
+
+    const stranger = await register("stranger@example.com", "Sam Reed", "learn1234");
+    const denied = await app.inject({ method: "GET", url: upload.url, headers: { cookie: stranger.cookie } });
+    expect(denied.statusCode).toBe(404);
+  });
+
+  it("rate limits failed logins by socket address even when X-Forwarded-For rotates", async () => {
+    const statuses: number[] = [];
+    let last: unknown = null;
+    for (let attempt = 0; attempt < 11; attempt += 1) {
+      const response = await app.inject({
+        method: "POST",
+        url: "/api/auth/login",
+        headers: { "x-forwarded-for": `203.0.113.${attempt}` },
+        payload: { email: "bruteforce@example.com", password: "wrong-password" },
+      });
+      statuses.push(response.statusCode);
+      last = response.json();
+    }
+
+    expect(statuses.slice(0, 10)).toEqual(Array.from({ length: 10 }, () => 401));
+    expect(statuses[10]).toBe(429);
+    expect(last).toMatchObject({ error: { code: "too_many_attempts" } });
+  });
+
+  it("rejects malformed widget data and hostile element ids on create", async () => {
+    const geometry = { boardId: state.boardId, x: 0, y: 0, w: 420, h: 360, z: 40 };
+    const cases = [
+      {
+        id: "bad-quiz-questions",
+        kind: "quiz",
+        data: { title: "Quiz", phase: "idle", currentIndex: 0, questions: null },
+      },
+      {
+        id: "bad-matching-pairs",
+        kind: "matching",
+        data: { title: "Pairs", phase: "idle", round: 0, leftOrder: [], rightOrder: [], pairs: "x" },
+      },
+      {
+        id: "bad-quiz-index",
+        kind: "quiz",
+        data: {
+          title: "Quiz",
+          phase: "idle",
+          currentIndex: 0,
+          questions: [{ id: "q1", prompt: "She ___ tea.", choices: ["drinks", "drink"], correctIndex: 5 }],
+        },
+      },
+      { id: "has space", kind: "sticky", data: { text: "hi", color: "yellow" } },
+      { id: "__proto__", kind: "sticky", data: { text: "hi", color: "yellow" } },
+    ];
+
+    for (const element of cases) {
+      const response = await app.inject({
+        method: "POST",
+        url: `/api/boards/${state.boardId}/elements/batch`,
+        headers: { cookie: state.ownerCookie },
+        payload: { elements: [{ ...geometry, ...element, createdBy: state.ownerId, version: 1, rev: 0, deleted: false, createdAt: 1, updatedAt: 1 }] },
+      });
+      expect(response.statusCode, element.id).toBe(400);
+      expect(response.json()).toMatchObject({ error: { code: "validation_error" } });
+    }
+
+    const listed = await app.inject({
+      method: "GET",
+      url: `/api/boards/${state.boardId}/elements`,
+      headers: { cookie: state.ownerCookie },
+    });
+    const ids = (listed.json() as { elements: { id: string }[] }).elements.map((element) => element.id);
+    for (const element of cases) expect(ids).not.toContain(element.id);
+  });
+
+  it("redacts locked fragments on the REST element list for students", async () => {
+    const created = await app.inject({
+      method: "POST",
+      url: `/api/boards/${state.boardId}/elements/batch`,
+      headers: { cookie: state.ownerCookie },
+      payload: {
+        elements: [
+          {
+            id: "locked-sticky",
+            boardId: state.boardId,
+            kind: "sticky",
+            x: 0,
+            y: 0,
+            w: 200,
+            h: 200,
+            z: 90,
+            createdBy: state.ownerId,
+            version: 1,
+            rev: 0,
+            deleted: false,
+            createdAt: 1,
+            updatedAt: 1,
+            data: { text: "secret", color: "yellow", locked: true },
+          },
+        ],
+      },
+    });
+    expect(created.statusCode).toBe(201);
+
+    const asTeacher = await app.inject({
+      method: "GET",
+      url: `/api/boards/${state.boardId}/elements`,
+      headers: { cookie: state.ownerCookie },
+    });
+    expect(
+      (asTeacher.json() as { elements: { id: string; data: Record<string, unknown> }[] }).elements.find(
+        (element) => element.id === "locked-sticky",
+      )?.data,
+    ).toEqual({ text: "secret", color: "yellow", locked: true });
+
+    const asStudent = await app.inject({
+      method: "GET",
+      url: `/api/boards/${state.boardId}/elements`,
+      headers: { cookie: state.viewerCookie },
+    });
+    expect(
+      (asStudent.json() as { elements: { id: string; data: Record<string, unknown> }[] }).elements.find(
+        (element) => element.id === "locked-sticky",
+      )?.data,
+    ).toEqual({ locked: true });
+  });
+
+  it("rejects a malformed widget response with 400 instead of 500", async () => {
+    const created = await app.inject({
+      method: "POST",
+      url: `/api/boards/${state.boardId}/elements/batch`,
+      headers: { cookie: state.ownerCookie },
+      payload: {
+        elements: [
+          {
+            id: "quiz-for-responses",
+            boardId: state.boardId,
+            kind: "quiz",
+            x: 0,
+            y: 0,
+            w: 420,
+            h: 360,
+            z: 60,
+            createdBy: state.ownerId,
+            version: 1,
+            rev: 0,
+            deleted: false,
+            createdAt: 1,
+            updatedAt: 1,
+            data: {
+              title: "Present simple",
+              phase: "running",
+              currentIndex: 0,
+              questions: [{ id: "q1", prompt: "She ___ tea.", choices: ["drinks", "drink"], correctIndex: 0 }],
+            },
+          },
+        ],
+      },
+    });
+    expect(created.statusCode).toBe(201);
+    const url = `/api/boards/${state.boardId}/widgets/quiz-for-responses/responses`;
+
+    const malformed = await app.inject({
+      method: "POST",
+      url,
+      headers: { cookie: state.viewerCookie },
+      payload: { kind: "quiz", answers: null },
+    });
+    expect(malformed.statusCode).toBe(400);
+    expect(malformed.json()).toMatchObject({ error: { code: "validation_error" } });
+
+    const outOfRange = await app.inject({
+      method: "POST",
+      url,
+      headers: { cookie: state.viewerCookie },
+      payload: { kind: "quiz", answers: [{ questionId: "q1", choiceIndex: 42 }] },
+    });
+    expect(outOfRange.statusCode).toBe(400);
+
+    const scored = await app.inject({
+      method: "POST",
+      url,
+      headers: { cookie: state.viewerCookie },
+      payload: { kind: "quiz", answers: [{ questionId: "q1", choiceIndex: 0 }] },
+    });
+    expect(scored.statusCode).toBe(200);
+    expect((scored.json() as { aggregate: { responded: number; avgScore: number } }).aggregate).toMatchObject({
+      responded: 1,
+      avgScore: 1,
+    });
+  });
+
+  it("reports an oversized JSON body as validation_error rather than upload_too_large", async () => {
+    const response = await app.inject({
+      method: "POST",
+      url: "/api/boards",
+      headers: { cookie: state.ownerCookie },
+      payload: { title: "x".repeat(17 * 1024 * 1024) },
+    });
+
+    expect(response.statusCode).toBe(413);
+    expect(response.json()).toMatchObject({ error: { code: "validation_error" } });
+  });
+
+  it("tells connected peers about every element a batch create inserts", async () => {
+    ioBridge.notifyElementsCreated.mockClear();
+    const base = {
+      boardId: state.boardId,
+      kind: "sticky",
+      x: 0,
+      y: 0,
+      w: 200,
+      h: 200,
+      createdBy: state.ownerId,
+      version: 1,
+      rev: 0,
+      deleted: false,
+      createdAt: 1,
+      updatedAt: 1,
+      data: { text: "pasted", color: "yellow" },
+    };
+
+    const response = await app.inject({
+      method: "POST",
+      url: `/api/boards/${state.boardId}/elements/batch`,
+      headers: { cookie: state.ownerCookie },
+      payload: { elements: [{ ...base, id: "batch-a", z: 70 }, { ...base, id: "batch-b", z: 71 }] },
+    });
+
+    expect(response.statusCode).toBe(201);
+    const body = response.json() as { rev: number };
+    expect(ioBridge.notifyElementsCreated).toHaveBeenCalledTimes(1);
+    const [boardId, notified, rev] = ioBridge.notifyElementsCreated.mock.lastCall ?? [];
+    expect(boardId).toBe(state.boardId);
+    expect(rev).toBe(body.rev);
+    expect(notified?.map((element) => element.id)).toEqual(["batch-a", "batch-b"]);
+  });
+
+  it("unlinks uploaded blobs when a board is deleted", async () => {
+    const boundary = "----brdyschDelete";
+    const created = await app.inject({
+      method: "POST",
+      url: "/api/boards",
+      headers: { cookie: state.ownerCookie },
+      payload: { title: "Throwaway" },
+    });
+    const boardId = (created.json() as { board: { id: string } }).board.id;
+
+    const uploaded = await app.inject({
+      method: "POST",
+      url: `/api/boards/${boardId}/uploads`,
+      headers: { cookie: state.ownerCookie, "content-type": `multipart/form-data; boundary=${boundary}` },
+      payload: multipartBody(
+        boundary,
+        { kind: "image" },
+        { filename: "pixel.png", mime: "image/png", bytes: PNG_1PX },
+      ),
+    });
+    expect(uploaded.statusCode).toBe(201);
+    const url = (uploaded.json() as { upload: { url: string } }).upload.url;
+    const served = await app.inject({ method: "GET", url, headers: { cookie: state.ownerCookie } });
+    expect(served.statusCode).toBe(200);
+
+    const deleted = await app.inject({
+      method: "DELETE",
+      url: `/api/boards/${boardId}`,
+      headers: { cookie: state.ownerCookie },
+    });
+    expect(deleted.statusCode).toBe(204);
+
+    const gone = await app.inject({ method: "GET", url, headers: { cookie: state.ownerCookie } });
+    expect(gone.statusCode).toBe(404);
+  });
+});

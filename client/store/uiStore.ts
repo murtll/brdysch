@@ -1,0 +1,75 @@
+import type { Id, Tool, UploadKind } from "@shared/types";
+import { create } from "zustand";
+
+export type MediaDialogMode = "upload" | "record";
+export type ShapeKind = "rect" | "ellipse" | "triangle" | "diamond";
+
+export interface MediaDialogState {
+  kind: UploadKind;
+  mode: MediaDialogMode;
+  /** Set by the inspector's "Replace": the dialog patches this element instead of creating one. */
+  replaceId?: Id;
+}
+
+export interface Toast {
+  id: string;
+  message: string;
+  tone: "info" | "error";
+}
+
+export interface UiStore {
+  tool: Tool;
+  setTool(t: Tool): void;
+  shapeKind: ShapeKind;
+  setShapeKind(k: ShapeKind): void;
+  /** Stroke colour used for the next arrow/freehand drawn. */
+  drawColor: string;
+  setDrawColor(color: string): void;
+  mediaDialog: MediaDialogState | null;
+  /** The optional `replaceId` makes the dialog patch that element instead of creating a new one. */
+  openMediaDialog(kind: UploadKind, mode: MediaDialogMode, replaceId?: Id): void;
+  closeMediaDialog(): void;
+  widgetPickerOpen: boolean;
+  setWidgetPickerOpen(open: boolean): void;
+  shareDialogOpen: boolean;
+  setShareDialogOpen(open: boolean): void;
+  participantsOpen: boolean;
+  setParticipantsOpen(open: boolean): void;
+  toasts: Toast[];
+  pushToast(message: string, tone?: "info" | "error"): void;
+  dismissToast(id: string): void;
+}
+
+const TOAST_TTL_MS = 4000;
+
+export const useUiStore = create<UiStore>((set) => ({
+  tool: "select",
+  setTool: (tool) => set({ tool }),
+  shapeKind: "rect",
+  setShapeKind: (shapeKind) => set({ shapeKind }),
+  drawColor: "#111827",
+  setDrawColor: (drawColor) => set({ drawColor }),
+  mediaDialog: null,
+  openMediaDialog: (kind, mode, replaceId) =>
+    set({
+      mediaDialog: {
+        kind,
+        mode: kind === "image" ? "upload" : mode,
+        ...(replaceId === undefined ? {} : { replaceId }),
+      },
+    }),
+  closeMediaDialog: () => set({ mediaDialog: null }),
+  widgetPickerOpen: false,
+  setWidgetPickerOpen: (widgetPickerOpen) => set({ widgetPickerOpen }),
+  shareDialogOpen: false,
+  setShareDialogOpen: (shareDialogOpen) => set({ shareDialogOpen }),
+  participantsOpen: false,
+  setParticipantsOpen: (participantsOpen) => set({ participantsOpen }),
+  toasts: [],
+  pushToast: (message, tone = "info") => {
+    const id = crypto.randomUUID();
+    set((state) => ({ toasts: [...state.toasts, { id, message, tone }] }));
+    window.setTimeout(() => useUiStore.getState().dismissToast(id), TOAST_TTL_MS);
+  },
+  dismissToast: (id) => set((state) => ({ toasts: state.toasts.filter((toast) => toast.id !== id) })),
+}));

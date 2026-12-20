@@ -1,0 +1,272 @@
+// Element construction, geometry clamping and patch application. Pure, no DOM.
+
+import { pointsBounds, type Rect } from "./canvas";
+import { Z_BASE } from "./constants";
+import { createWidgetData } from "./widgets";
+import type { ApiErrorCode, Element, ElementKind, ElementPatch, Id } from "./types";
+
+export const MIN_SIZE: Record<ElementKind, { w: number; h: number }> = {
+  sticky: { w: 60, h: 60 },
+  text: { w: 40, h: 24 },
+  shape: { w: 20, h: 20 },
+  arrow: { w: 8, h: 8 },
+  freehand: { w: 4, h: 4 },
+  image: { w: 40, h: 40 },
+  audio: { w: 240, h: 96 },
+  video: { w: 160, h: 90 },
+  quiz: { w: 360, h: 300 },
+  flashcards: { w: 300, h: 220 },
+  wheel: { w: 360, h: 420 },
+  matching: { w: 420, h: 340 },
+  scramble: { w: 380, h: 260 },
+  cloze: { w: 420, h: 260 },
+  timer: { w: 240, h: 140 },
+};
+
+// arrow/freehand start at their points' bounding box; the degenerate default is the minimum.
+export const DEFAULT_SIZE: Record<ElementKind, { w: number; h: number }> = {
+  sticky: { w: 200, h: 200 },
+  text: { w: 320, h: 48 },
+  shape: { w: 160, h: 160 },
+  arrow: { w: 8, h: 8 },
+  freehand: { w: 4, h: 4 },
+  image: { w: 320, h: 240 },
+  audio: { w: 320, h: 96 },
+  video: { w: 480, h: 270 },
+  quiz: { w: 420, h: 360 },
+  flashcards: { w: 320, h: 260 },
+  wheel: { w: 460, h: 520 },
+  matching: { w: 460, h: 380 },
+  scramble: { w: 400, h: 300 },
+  cloze: { w: 460, h: 300 },
+  timer: { w: 260, h: 160 },
+};
+
+const IMAGE_DEFAULT_WIDTH = 320;
+const DUPLICATE_OFFSET = 16;
+const MAX_DATA_BYTES = 128 * 1024;
+const PATCH_KEYS: Record<string, true> = { x: true, y: true, w: true, h: true, z: true, data: true };
+
+function defaultData(kind: ElementKind): Element["data"] {
+  switch (kind) {
+    case "sticky":
+      return { text: "", color: "yellow", marks: [] };
+    case "text":
+      return { text: "", fontSize: 24, align: "left", color: "#111827", marks: [] };
+    case "shape":
+      return { shape: "rect", fill: "#ffffff", stroke: "#111827", strokeWidth: 2 };
+    case "arrow":
+      return { points: [], stroke: "#111827", strokeWidth: 2, arrowhead: "end" };
+    case "freehand":
+      return { points: [], stroke: "#111827", strokeWidth: 2 };
+    case "image":
+      return { uploadId: "", url: "", naturalW: IMAGE_DEFAULT_WIDTH, naturalH: 240, alt: "" };
+    case "audio":
+    case "video":
+      return { uploadId: "", url: "", title: "", durationMs: 0, source: "upload" };
+    default:
+      // `kind` is a WidgetKind here; widget defaults live in shared/widgets.ts.
+      return createWidgetData(kind);
+  }
+}
+
+function numberList(value: unknown): number[] {
+  if (!Array.isArray(value)) return [];
+  return value.filter((n): n is number => typeof n === "number" && Number.isFinite(n));
+}
+
+function numberAt(value: unknown): number | null {
+  return typeof value === "number" && Number.isFinite(value) ? value : null;
+}
+
+function resolveSize(
+  kind: ElementKind,
+  data: Record<string, unknown>,
+  w: number | undefined,
+  h: number | undefined,
+): { w: number; h: number } {
+  if (kind === "arrow" || kind === "freehand") {
+    const bounds = pointsBounds(numberList(data["points"]));
+    return clampSize(kind, w ?? bounds.w, h ?? bounds.h);
+  }
+  if (kind === "image") {
+    const naturalW = numberAt(data["naturalW"]);
+    const naturalH = numberAt(data["naturalH"]);
+    const width = w ?? DEFAULT_SIZE.image.w;
+    const height =
+      h ?? (naturalW !== null && naturalW > 0 && naturalH !== null ? (width * naturalH) / naturalW : DEFAULT_SIZE.image.h);
+    return clampSize(kind, width, height);
+  }
+  const fallback = DEFAULT_SIZE[kind];
+  return clampSize(kind, w ?? fallback.w, h ?? fallback.h);
+}
+
+function clampSize(kind: ElementKind, w: number, h: number): { w: number; h: number } {
+  const min = MIN_SIZE[kind];
+  return {
+    w: Number.isFinite(w) ? Math.max(min.w, w) : min.w,
+    h: Number.isFinite(h) ? Math.max(min.h, h) : min.h,
+  };
+}
+
+export function clampGeometry(
+  kind: ElementKind,
+  g: { x: number; y: number; w: number; h: number },
+): Rect {
+  const size = clampSize(kind, g.w, g.h);
+  return {
+    x: Number.isFinite(g.x) ? g.x : 0,
+    y: Number.isFinite(g.y) ? g.y : 0,
+    w: size.w,
+    h: size.h,
+  };
+}
+
+export interface CreateElementOptions {
+  id: Id;
+  boardId: Id;
+  createdBy: Id;
+  x: number;
+  y: number;
+  z?: number;
+  w?: number;
+  h?: number;
+  now?: number;
+  data?: Record<string, unknown>;
+}
+
+export function createElement(kind: ElementKind, opts: CreateElementOptions): Element {
+  const now = opts.now ?? Date.now();
+  const defaults = defaultData(kind);
+  const data = { ...(defaults as Record<string, unknown>), ...(opts.data ?? {}) };
+  const size = resolveSize(kind, data, opts.w, opts.h);
+  return {
+    id: opts.id,
+    boardId: opts.boardId,
+    kind,
+    x: opts.x,
+    y: opts.y,
+    w: size.w,
+    h: size.h,
+    z: opts.z ?? Z_BASE,
+    createdBy: opts.createdBy,
+    version: 1,
+    rev: 0,
+    deleted: false,
+    createdAt: now,
+    updatedAt: now,
+    data,
+  } as Element;
+}
+
+export type PatchValidation =
+  | { ok: true }
+  | { ok: false; error: ApiErrorCode; message: string };
+
+function invalid(message: string): PatchValidation {
+  return { ok: false, error: "validation_error", message };
+}
+
+export function validatePatch(patch: unknown): PatchValidation {
+  if (typeof patch !== "object" || patch === null || Array.isArray(patch)) {
+    return invalid("patch must be an object");
+  }
+  const record = patch as Record<string, unknown>;
+  for (const key of Object.keys(record)) {
+    if (PATCH_KEYS[key] !== true) return invalid(`unknown patch field: ${key}`);
+  }
+  for (const key of ["x", "y", "w", "h"] as const) {
+    const value = record[key];
+    if (value === undefined) continue;
+    if (typeof value !== "number" || !Number.isFinite(value)) {
+      return invalid(`${key} must be a finite number`);
+    }
+  }
+  const z = record["z"];
+  if (z !== undefined && (typeof z !== "number" || !Number.isInteger(z))) {
+    return invalid("z must be an integer");
+  }
+  const data = record["data"];
+  if (data !== undefined) {
+    if (typeof data !== "object" || data === null || Array.isArray(data)) {
+      return invalid("data must be an object");
+    }
+    let serialised: string;
+    try {
+      serialised = JSON.stringify(data) ?? "";
+    } catch {
+      return invalid("data must be JSON-serialisable");
+    }
+    if (new TextEncoder().encode(serialised).length > MAX_DATA_BYTES) {
+      return invalid("data exceeds 128 KB");
+    }
+    const locked = (data as Record<string, unknown>)["locked"];
+    if (locked !== undefined && typeof locked !== "boolean") {
+      return invalid("locked must be a boolean");
+    }
+  }
+  return { ok: true };
+}
+
+/** Locked fragments are blurred and read-only for students; only teachers can toggle the flag. */
+export function isElementLocked(element: Pick<Element, "data">): boolean {
+  return (element.data as Record<string, unknown>)["locked"] === true;
+}
+
+export function lockPatch(locked: boolean): ElementPatch {
+  return { data: { locked } };
+}
+
+// Shallow-merges `data`, applies `z` and clamps geometry; identity/version fields are untouched.
+export function applyPatch(element: Element, patch: ElementPatch): Element {
+  const geometry = clampGeometry(element.kind, {
+    x: patch.x ?? element.x,
+    y: patch.y ?? element.y,
+    w: patch.w ?? element.w,
+    h: patch.h ?? element.h,
+  });
+  return {
+    ...element,
+    ...geometry,
+    z: patch.z ?? element.z,
+    data: patch.data ? { ...(element.data as Record<string, unknown>), ...patch.data } : element.data,
+  } as Element;
+}
+
+export function nextZ(elements: readonly Element[]): number {
+  let max = Z_BASE - 1;
+  for (const element of elements) if (element.z > max) max = element.z;
+  return max + 1;
+}
+
+export function sortByZ(elements: readonly Element[]): Element[] {
+  return [...elements].sort((a, b) => {
+    if (a.z !== b.z) return a.z - b.z;
+    return a.id < b.id ? -1 : a.id > b.id ? 1 : 0;
+  });
+}
+
+export interface DuplicateOptions {
+  id: Id;
+  createdBy?: Id;
+  z?: number;
+  now?: number;
+}
+
+export function duplicateElement(element: Element, opts: DuplicateOptions): Element {
+  const now = opts.now ?? Date.now();
+  return {
+    ...element,
+    id: opts.id,
+    x: element.x + DUPLICATE_OFFSET,
+    y: element.y + DUPLICATE_OFFSET,
+    z: opts.z ?? element.z + 1,
+    createdBy: opts.createdBy ?? element.createdBy,
+    version: 1,
+    rev: 0,
+    deleted: false,
+    createdAt: now,
+    updatedAt: now,
+    data: structuredClone(element.data),
+  } as Element;
+}

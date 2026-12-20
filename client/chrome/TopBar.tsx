@@ -1,0 +1,126 @@
+import { can } from "@shared/permissions";
+import { ArrowLeft, Share2 } from "lucide-react";
+import { useEffect, useRef, useState } from "react";
+import { Link } from "react-router-dom";
+import { renameBoard } from "@/api/boards";
+import { describeApiError } from "@/api/client";
+import { Button } from "@/components/Button";
+import { useBoardStore } from "@/store/boardStore";
+import { useUiStore } from "@/store/uiStore";
+import { PresenceAvatars } from "@/chrome/PresenceLayer";
+
+const CONNECTION_PILL = {
+  online: { label: "Online", className: "bg-success-soft text-success" },
+  connecting: { label: "Connecting…", className: "bg-warn-soft text-warn" },
+  offline: { label: "Connection lost", className: "bg-danger-soft text-danger" },
+} as const;
+
+export function TopBar() {
+  const board = useBoardStore((s) => s.board);
+  const role = useBoardStore((s) => s.role);
+  const connection = useBoardStore((s) => s.connection);
+  const pushToast = useUiStore((s) => s.pushToast);
+  const setShareDialogOpen = useUiStore((s) => s.setShareDialogOpen);
+  const [editing, setEditing] = useState(false);
+  const [draft, setDraft] = useState("");
+  const [saving, setSaving] = useState(false);
+  const inputRef = useRef<HTMLInputElement>(null);
+
+  const title = board?.title ?? "";
+
+  useEffect(() => {
+    if (!editing) setDraft(title);
+  }, [title, editing]);
+
+  useEffect(() => {
+    if (editing) inputRef.current?.select();
+  }, [editing]);
+
+  if (!board) return null;
+
+  const pill = CONNECTION_PILL[connection];
+
+  const commit = async () => {
+    const value = draft.trim();
+    if (value.length === 0 || value === board.title) {
+      setEditing(false);
+      setDraft(board.title);
+      return;
+    }
+    setSaving(true);
+    try {
+      const updated = await renameBoard(board.id, value);
+      useBoardStore.setState((state) => ({
+        board: state.board ? { ...state.board, title: updated.title, rev: updated.rev } : updated,
+      }));
+      setEditing(false);
+    } catch (err) {
+      pushToast(describeApiError(err), "error");
+      setDraft(board.title);
+      setEditing(false);
+    } finally {
+      setSaving(false);
+    }
+  };
+
+  return (
+    <header className="relative z-20 flex h-12 shrink-0 items-center gap-3 border-b border-line bg-surface px-3">
+      <Link
+        to="/boards"
+        aria-label="Back to boards"
+        className="flex h-8 w-8 items-center justify-center rounded-sm text-ink-soft hover:bg-surface-muted"
+      >
+        <ArrowLeft size={16} />
+      </Link>
+
+      {can(role, "board:rename") && editing ? (
+        <input
+          ref={inputRef}
+          value={draft}
+          maxLength={120}
+          disabled={saving}
+          aria-label="Board title"
+          onChange={(event) => setDraft(event.target.value)}
+          onBlur={() => void commit()}
+          onKeyDown={(event) => {
+            if (event.key === "Enter") {
+              event.preventDefault();
+              void commit();
+            }
+            if (event.key === "Escape") {
+              event.preventDefault();
+              setDraft(board.title);
+              setEditing(false);
+            }
+          }}
+          className="h-8 min-w-0 max-w-md flex-1 rounded-sm border border-line px-2 text-[14px] font-medium text-ink"
+        />
+      ) : (
+        <button
+          type="button"
+          disabled={!can(role, "board:rename")}
+          onClick={() => setEditing(true)}
+          title={can(role, "board:rename") ? "Rename board" : board.title}
+          className="min-w-0 truncate rounded-sm px-1.5 py-1 text-[14px] font-medium text-ink enabled:cursor-text enabled:hover:bg-surface-muted"
+        >
+          {board.title}
+        </button>
+      )}
+
+      <div className="ml-auto flex items-center gap-2">
+        <PresenceAvatars max={3} />
+        <span
+          role="status"
+          className={`rounded-pill px-2 py-0.5 text-[11px] font-medium ${pill.className}`}
+        >
+          {pill.label}
+        </span>
+        {can(role, "board:share") ? (
+          <Button size="sm" icon={<Share2 size={14} />} onClick={() => setShareDialogOpen(true)}>
+            Share
+          </Button>
+        ) : null}
+      </div>
+    </header>
+  );
+}

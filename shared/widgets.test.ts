@@ -1,0 +1,312 @@
+import { describe, expect, it } from "vitest";
+
+import type { ClozeData, FlashcardsData, MatchingData, QuizData, ScrambleData, TimerData, WidgetAction } from "./types";
+import {
+  WidgetActionError,
+  applyWidgetAction,
+  clozeBlanks,
+  clozeParts,
+  clozePrompt,
+  normalizeAnswer,
+  pickWheelIndex,
+  scoreResponse,
+  timerModeOf,
+  validateWidgetData,
+  wheelTargetRotation,
+} from "./widgets";
+
+const ctx = { now: 1_700_000_000_000, rng: () => 0.5 };
+
+const quiz: QuizData = {
+  title: "Present simple",
+  phase: "running",
+  currentIndex: 1,
+  questions: [
+    { id: "q1", prompt: "She ___ to school.", choices: ["go", "goes", "going"], correctIndex: 1 },
+    { id: "q2", prompt: "They ___ football.", choices: ["plays", "play"], correctIndex: 1 },
+    { id: "q3", prompt: "I ___ coffee.", choices: ["likes", "like", "liking"], correctIndex: 1 },
+  ],
+};
+
+describe("quiz scoring", () => {
+  it("counts only correct answers and reports questions.length as maxScore", () => {
+    const result = scoreResponse("quiz", quiz, {
+      kind: "quiz",
+      answers: [
+        { questionId: "q1", choiceIndex: 1 },
+        { questionId: "q2", choiceIndex: 0 },
+        { questionId: "q3", choiceIndex: 1 },
+      ],
+    });
+    expect(result).toEqual({ score: 2, maxScore: 3 });
+  });
+
+  it("treats unanswered questions as wrong", () => {
+    const result = scoreResponse("quiz", quiz, {
+      kind: "quiz",
+      answers: [{ questionId: "q1", choiceIndex: 1 }],
+    });
+    expect(result.score).toBe(1);
+    expect(result.maxScore).toBe(3);
+  });
+
+  it("keeps the last answer for a question answered twice", () => {
+    const result = scoreResponse("quiz", quiz, {
+      kind: "quiz",
+      answers: [
+        { questionId: "q1", choiceIndex: 0 },
+        { questionId: "q1", choiceIndex: 1 },
+      ],
+    });
+    expect(result.score).toBe(1);
+  });
+});
+
+describe("normalizeAnswer", () => {
+  it("lowercases, collapses spaces and strips trailing punctuation", () => {
+    expect(normalizeAnswer("  Hello   World! ")).toBe("hello world");
+    expect(normalizeAnswer("Cats, dogs;")).toBe("cats, dogs");
+    expect(normalizeAnswer("Already clean")).toBe("already clean");
+  });
+});
+
+describe("matching scoring", () => {
+  const matching: MatchingData = {
+    title: "Pairs",
+    phase: "running",
+    round: 1,
+    leftOrder: [0, 1, 2],
+    rightOrder: [2, 1, 0],
+    pairs: [
+      { id: "p1", left: "go", right: "went" },
+      { id: "p2", left: "see", right: "saw" },
+      { id: "p3", left: "eat", right: "ate" },
+    ],
+  };
+
+  it("scores exact id pairs and ignores duplicates and unknown ids", () => {
+    const result = scoreResponse("matching", matching, {
+      kind: "matching",
+      matches: [
+        { leftId: "p1", rightId: "p1" },
+        { leftId: "p1", rightId: "p1" },
+        { leftId: "p2", rightId: "p3" },
+        { leftId: "ghost", rightId: "ghost" },
+      ],
+    });
+    expect(result).toEqual({ score: 1, maxScore: 3 });
+  });
+});
+
+describe("scramble scoring", () => {
+  const scramble: ScrambleData = {
+    title: "Scramble",
+    index: 0,
+    phase: "running",
+    items: [
+      { id: "i1", mode: "scramble", prompt: "go I to school", answer: "I go to school" },
+      { id: "i2", mode: "scramble", prompt: "happy She is", answer: "She is happy" },
+    ],
+  };
+
+  it("rejects the removed gapfill item mode", () => {
+    expect(() =>
+      applyWidgetAction(
+        "scramble",
+        { ...scramble, items: [{ id: "x", mode: "gapfill" as never, prompt: "a ___ b", answer: "b" }] },
+        { type: "scramble.setItems", items: [{ id: "x", mode: "gapfill" as never, prompt: "a ___ b", answer: "b" }] },
+        ctx,
+      ),
+    ).toThrow(WidgetActionError);
+  });
+
+  it("scores each item 1 or 0 and sums them", () => {
+    const result = scoreResponse("scramble", scramble, {
+      kind: "scramble",
+      items: [
+        { itemId: "i1", response: " i  go to school " },
+        { itemId: "i2", response: "was" },
+      ],
+    });
+    expect(result).toEqual({ score: 1, maxScore: 2 });
+  });
+});
+
+describe("pickWheelIndex", () => {
+  it("stays within [0, n-1] for the rng bounds", () => {
+    for (const n of [2, 6, 16]) {
+      for (const value of [0, 0.999]) {
+        const index = pickWheelIndex(n, () => value);
+        expect(index).toBeGreaterThanOrEqual(0);
+        expect(index).toBeLessThanOrEqual(n - 1);
+      }
+    }
+  });
+});
+
+describe("wheelTargetRotation", () => {
+  it("puts the centre of segment i at 0 mod 360", () => {
+    for (const n of [2, 6, 16]) {
+      const seg = 360 / n;
+      for (let i = 0; i < n; i++) {
+        const rotation = wheelTargetRotation(0, i, n, 4);
+        const centred = (((rotation + i * seg + seg / 2) % 360) + 360) % 360;
+        expect(centred).toBeCloseTo(0, 9);
+      }
+    }
+  });
+
+  it("always rotates forward", () => {
+    let previous = 0;
+    for (const i of [3, 1, 5, 2]) {
+      const next = wheelTargetRotation(previous, i, 6, 4);
+      expect(next).toBeGreaterThan(previous);
+      previous = next;
+    }
+  });
+});
+
+describe("flashcards navigation", () => {
+  const deck: FlashcardsData = {
+    title: "Irregular verbs",
+    cards: [
+      { id: "c0", front: "go", back: "went" },
+      { id: "c1", front: "see", back: "saw" },
+      { id: "c2", front: "eat", back: "ate" },
+    ],
+    order: [2, 0, 1],
+    index: 2,
+    flipped: true,
+  };
+
+  it("wraps forward and backward around the order", () => {
+    const next = applyWidgetAction("flashcards", deck, { type: "flashcards.next" }, ctx);
+    expect(next.data.index).toBe(0);
+    expect(next.data.flipped).toBe(false);
+
+    const back = applyWidgetAction("flashcards", { ...deck, index: 0, flipped: false }, { type: "flashcards.prev" }, ctx);
+    expect(back.data.index).toBe(2);
+    expect(back.data.order).toEqual([2, 0, 1]);
+  });
+});
+
+describe("quiz control guards", () => {
+  it("reset clears the phase and asks for stored responses to be deleted", () => {
+    const result = applyWidgetAction("quiz", quiz, { type: "quiz.reset" }, ctx);
+    expect(result.data.phase).toBe("idle");
+    expect(result.data.currentIndex).toBe(0);
+    expect(result.sideEffect).toBe("delete-responses");
+  });
+
+  it("throws when advancing an idle quiz", () => {
+    const idle: QuizData = { ...quiz, phase: "idle", currentIndex: 0 };
+    expect(() => applyWidgetAction("quiz", idle, { type: "quiz.next" }, ctx)).toThrow(WidgetActionError);
+  });
+
+  it("finishes the quiz when advancing past the last question", () => {
+    const last: QuizData = { ...quiz, phase: "running", currentIndex: quiz.questions.length - 1 };
+    const result = applyWidgetAction("quiz", last, { type: "quiz.next" }, ctx);
+    expect(result.data.phase).toBe("finished");
+  });
+
+  it("rejects an action that belongs to another widget kind", () => {
+    const action: WidgetAction = { type: "wheel.spin" };
+    expect(() => applyWidgetAction("quiz", quiz, action, ctx)).toThrow(WidgetActionError);
+  });
+});
+
+describe("cloze", () => {
+  const template = "She ___(goes) to school and they ___(play) football.";
+  const running: ClozeData = { title: "Cloze", template, phase: "running" };
+
+  it("parses numbered blanks and strips answers from the student prompt", () => {
+    expect(clozeBlanks(template)).toEqual([
+      { id: "b1", answer: "goes" },
+      { id: "b2", answer: "play" },
+    ]);
+    expect(clozePrompt(template)).toBe("She ___ to school and they ___ football.");
+    expect(clozeParts("a ___(x) b ___ c")).toEqual([
+      { kind: "text", text: "a " },
+      { kind: "blank", blank: { id: "b1", answer: "x" } },
+      { kind: "text", text: " b " },
+      { kind: "blank", blank: { id: "b2", answer: "" } },
+      { kind: "text", text: " c" },
+    ]);
+  });
+
+  it("scores each blank 1 or 0 after normalising case and spacing", () => {
+    expect(
+      scoreResponse("cloze", running, {
+        kind: "cloze",
+        answers: [
+          { blankId: "b1", response: "  GOES " },
+          { blankId: "b2", response: "plays" },
+        ],
+      }),
+    ).toEqual({ score: 1, maxScore: 2 });
+  });
+
+  it("transitions through phases and resets stored responses with the template", () => {
+    expect(applyWidgetAction("cloze", { ...running, phase: "idle" }, { type: "cloze.start" }, ctx).data.phase).toBe("running");
+    expect(applyWidgetAction("cloze", running, { type: "cloze.reveal" }, ctx).data.phase).toBe("revealed");
+    expect(applyWidgetAction("cloze", running, { type: "cloze.finish" }, ctx).data.phase).toBe("finished");
+    expect(applyWidgetAction("cloze", running, { type: "cloze.reset" }, ctx)).toMatchObject({
+      data: { phase: "idle" },
+      sideEffect: "delete-responses",
+    });
+    expect(applyWidgetAction("cloze", running, { type: "cloze.setTemplate", template: "a ___ b" }, ctx)).toMatchObject({
+      data: { phase: "idle" },
+      sideEffect: "delete-responses",
+    });
+    expect(() => applyWidgetAction("cloze", running, { type: "cloze.next" } as unknown as WidgetAction, ctx)).toThrow(
+      WidgetActionError,
+    );
+  });
+
+  it("validates the template shape and allows an empty template on creation", () => {
+    expect(validateWidgetData("cloze", { title: "x", template: "", phase: "idle" })).toBeNull();
+    expect(validateWidgetData("cloze", { title: "x", template: "a ___ b", phase: "idle" })).toBeNull();
+    expect(validateWidgetData("cloze", { title: "x", template: 5, phase: "idle" })).not.toBeNull();
+    expect(validateWidgetData("cloze", { title: "x", template: "a", phase: "nope" })).not.toBeNull();
+  });
+});
+
+describe("timer and stopwatch", () => {
+  const base: TimerData = { title: "Timer", mode: "timer", durationSec: 60, running: false, endsAt: null, remainingMs: 60_000 };
+  const stopwatch: TimerData = { ...base, mode: "stopwatch", remainingMs: 0 };
+
+  it("defaults older timer data to timer mode and switches modes cleanly", () => {
+    expect(timerModeOf({})).toBe("timer");
+    expect(timerModeOf({ mode: "stopwatch" })).toBe("stopwatch");
+
+    const toStopwatch = applyWidgetAction("timer", base, { type: "timer.setMode", mode: "stopwatch" }, ctx);
+    expect(toStopwatch.data).toMatchObject({ mode: "stopwatch", running: false, endsAt: null, remainingMs: 0 });
+
+    const toTimer = applyWidgetAction("timer", { ...base, mode: "stopwatch", remainingMs: 12_000 }, { type: "timer.setMode", mode: "timer" }, ctx);
+    expect(toTimer.data).toMatchObject({ mode: "timer", running: false, endsAt: null, remainingMs: 60_000 });
+  });
+
+  it("counts a stopwatch upward from the server clock and pauses with the elapsed time", () => {
+    const started = applyWidgetAction("timer", stopwatch, { type: "timer.start" }, { now: 1_000, rng: () => 0 });
+    expect(started.data).toMatchObject({ running: true, endsAt: 1_000 });
+    // Elapsed is now - endsAt, so 12.5 s after starting it reads 12.5 s.
+    expect(13_500 - (started.data as TimerData).endsAt!).toBe(12_500);
+
+    const paused = applyWidgetAction("timer", started.data, { type: "timer.pause" }, { now: 14_000, rng: () => 0 });
+    expect(paused.data).toMatchObject({ running: false, endsAt: null, remainingMs: 13_000 });
+
+    const resumed = applyWidgetAction("timer", paused.data, { type: "timer.start" }, { now: 20_000, rng: () => 0 });
+    expect((resumed.data as TimerData).endsAt).toBe(7_000);
+
+    const reset = applyWidgetAction("timer", resumed.data, { type: "timer.reset" }, ctx);
+    expect(reset.data).toMatchObject({ mode: "stopwatch", running: false, remainingMs: 0 });
+  });
+
+  it("keeps countdown behaviour and rejects an unknown mode", () => {
+    const started = applyWidgetAction("timer", base, { type: "timer.start" }, { now: 1_000, rng: () => 0 });
+    expect(started.data).toMatchObject({ running: true, endsAt: 61_000 });
+    const paused = applyWidgetAction("timer", started.data, { type: "timer.pause" }, { now: 11_000, rng: () => 0 });
+    expect(paused.data).toMatchObject({ running: false, remainingMs: 50_000 });
+    expect(validateWidgetData("timer", { ...base, mode: "egg" })).not.toBeNull();
+  });
+});

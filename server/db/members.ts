@@ -1,0 +1,88 @@
+import type { InviteRole, MemberSummary, Membership, Role } from "../../shared/types";
+import { pool, query, queryOne, type Queryable } from "./index";
+
+export async function getMemberRole(boardId: string, userId: string, db: Queryable = pool): Promise<Role | null> {
+  const row = await queryOne<{ role: Role }>(
+    "SELECT role FROM board_members WHERE board_id = $1 AND user_id = $2",
+    [boardId, userId],
+    db,
+  );
+  return row ? row.role : null;
+}
+
+export async function insertMember(
+  boardId: string,
+  userId: string,
+  role: Role,
+  createdAt: number,
+  db: Queryable = pool,
+): Promise<void> {
+  await db.query(
+    `INSERT INTO board_members (board_id, user_id, role, created_at) VALUES ($1, $2, $3, $4)
+     ON CONFLICT (board_id, user_id) DO UPDATE SET role = EXCLUDED.role, created_at = EXCLUDED.created_at`,
+    [boardId, userId, role, createdAt],
+  );
+}
+
+export async function updateMemberRoleRow(
+  boardId: string,
+  userId: string,
+  role: InviteRole,
+  db: Queryable = pool,
+): Promise<void> {
+  await db.query("UPDATE board_members SET role = $1 WHERE board_id = $2 AND user_id = $3", [role, boardId, userId]);
+}
+
+export async function deleteMemberRow(boardId: string, userId: string, db: Queryable = pool): Promise<void> {
+  await db.query("DELETE FROM board_members WHERE board_id = $1 AND user_id = $2", [boardId, userId]);
+}
+
+export async function findMembership(boardId: string, userId: string, db: Queryable = pool): Promise<Membership | null> {
+  const row = await queryOne<{
+    board_id: string;
+    user_id: string;
+    role: Role;
+    created_at: string | number;
+    u_id: string;
+    u_email: string;
+    u_name: string;
+    u_created_at: string | number;
+  }>(
+    `SELECT m.board_id, m.user_id, m.role, m.created_at, u.id AS u_id, u.email AS u_email, u.name AS u_name,
+            u.created_at AS u_created_at
+       FROM board_members m JOIN users u ON u.id = m.user_id
+      WHERE m.board_id = $1 AND m.user_id = $2`,
+    [boardId, userId],
+    db,
+  );
+  if (!row) return null;
+  return {
+    boardId: row.board_id,
+    userId: row.user_id,
+    role: row.role,
+    createdAt: Number(row.created_at),
+    user: { id: row.u_id, email: row.u_email, name: row.u_name, createdAt: Number(row.u_created_at) },
+  };
+}
+
+export async function listMembers(boardId: string, db: Queryable = pool): Promise<MemberSummary[]> {
+  const rows = await query<{ user_id: string; role: Role; name: string; email: string }>(
+    `SELECT m.user_id, m.role, u.name, u.email
+       FROM board_members m JOIN users u ON u.id = m.user_id
+      WHERE m.board_id = $1
+      ORDER BY CASE m.role WHEN 'teacher' THEN 0 ELSE 1 END, m.created_at ASC, u.name ASC`,
+    [boardId],
+    db,
+  );
+  return rows.map((row) => ({ userId: row.user_id, role: row.role, name: row.name, email: row.email }));
+}
+
+/** `expected` in widget aggregates (§16): students on the board. */
+export async function countStudents(boardId: string, db: Queryable = pool): Promise<number> {
+  const row = await queryOne<{ total: string | number }>(
+    "SELECT COUNT(*) AS total FROM board_members WHERE board_id = $1 AND role = 'student'",
+    [boardId],
+    db,
+  );
+  return Number(row?.total ?? 0);
+}

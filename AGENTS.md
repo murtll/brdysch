@@ -1,0 +1,100 @@
+# AGENTS.md
+
+Conventions and traps for anyone (human or agent) changing brdysch. Read `architecture.md` for the full design; this file is the working rulebook.
+
+## Commands
+
+```bash
+npm install
+npm run dev            # API :3000 + Vite :5173
+npm test               # vitest, 192 tests
+npm run typecheck      # tsc client + server projects
+npm run build          # dist/client
+npm start              # production, serves dist/client on :3000
+npm run seed           # demo users + board + widgets + fresh invite link
+npm run db:reset
+```
+
+- **npm only.** Do not recreate `pnpm-lock.yaml` / `pnpm-workspace.yaml`.
+- **`tsx` CLI does not work in the build sandbox** (its IPC needs a unix socket). Run TS through `node --import tsx <file>`, which the npm scripts already do.
+- **No TCP binds in the sandbox**: never start the server or `vite` there. Verify with `tsc`, `vitest`, `vite build`, and fastify `app.inject()`.
+- `.env` is optional and loaded with `node --env-file-if-exists=.env`; keep that flag when adding scripts.
+- `DATABASE_URL` is read at import time — set it *before* importing `server/app.ts` or `server/db/index.ts` (tests use `createTestSchema` in `server/db/testHelpers.ts`, which sets a per-file schema and rewrites `DATABASE_URL` before a dynamic import inside `beforeAll`).
+
+## Layout and ownership
+
+| Area | Contents |
+|---|---|
+| `shared/` | contract: `types.ts`, `socket.ts`, `constants.ts`, `permissions.ts`, `invite.ts`, `canvas.ts`, `elements.ts`, `richtext.ts`, `widgets.ts` (pure; no React, no Node) |
+| `server/routes/` | REST endpoints only — validate, call a service, map to HTTP |
+| `server/services/` | all business logic; REST and socket both call these |
+| `server/realtime/` | `io.ts` (socket.io + notify helpers), `boardSocket.ts` (transport-agnostic handlers over `SocketLike`), `presence.ts` |
+| `server/db/` | schema (`migrations.ts`) + one module per table; raw SQL, parameterized only |
+| `client/store/` | Zustand stores: `boardStore`, `viewportStore`, `presenceStore`, `authStore`, `uiStore` |
+| `client/canvas/` | viewport container, gestures, selection/marquee/drawing overlays |
+| `client/elements/`, `client/widgets/` | one component per element kind / widget, plus `ElementView` / `WidgetView` dispatchers |
+| `client/chrome/` | top bar, toolbar, inspector, share dialog, participants, zoom, presence layer |
+
+## Invariants — do not break
+
+1. **Server is the source of truth.** `boards.rev` is monotonic; every accepted mutation bumps it and stamps `elements.rev`. Mutations are last-write-wins: always apply, bump `version`, set `rebased` when `baseVersion` was stale.
+2. **Deletes are tombstones** (`deleted = 1`). Live reads filter them; reconnect deltas must include them.
+3. **Never trust client-supplied identity fields.** `boardId`, `createdBy`, `version`, `rev`, `deleted`, timestamps are always overwritten server-side.
+4. **Authorize from the DB on every mutation** (`getMemberRole` + `can(...)`), never from `socket.data.role`.
+5. **Element `data` is validated per kind on create AND on update merge.** Widget shapes go through `validateWidgetData`; malformed data must never be persisted or broadcast.
+6. **Widget state changes only on the server** (`applyWidgetAction`), broadcast as a normal element update. Clients never spin a wheel or tick a timer locally: wheel uses `rotationDeg` + `spinAt`, timer uses absolute `endsAt` with `serverNow()`.
+7. **Widget response payloads are validated before scoring** and capped (64 KB); failures return `validation_error`, never a 500.
+7b. **Students never receive locked content or cloze answers**: `server/services/elementView.ts` (`redactElementForRole`) strips them in snapshots, REST lists and per-role socket broadcasts (`roomRecipients`); only `element:lock` / `widget:control` roles can mutate them.
+8. **Uploads are membership-gated** (`GET /uploads/:filename` resolves the cookie and the board role; non-members get 404). Deleting a board unlinks its blobs. Blobs are never served statically.
+9. **Do not trust proxy headers**: no `trustProxy`, CSRF compares `Origin` to `Host`, rate limiting keys on the socket address.
+10. **Element ids** must match `^[A-Za-z0-9_-]{1,64}$` and may not be `__proto__`/`constructor`/`prototype` (seed ids like `seed-el-1` are fine).
+11. **Fixed overlays go in a portal.** Anything with `position: fixed` rendered inside the canvas layer is trapped by the transformed ancestor. Use `createPortal(document.body)` like `components/Modal.tsx` / `widgets/AnswerSheet.tsx`.
+11b. **Text styling is stored as marks, not markup**: `shared/richtext.ts` (`parseRuns`, `readRichText`); the editor is WYSIWYG contentEditable, viewers render `parseRuns(...)` spans. Never reintroduce `**` markers into rendered text.
+12. **Canvas coordinates come from the surface rect**, not the window: `viewportStore.setSurface()`/`surfaceOrigin()`/`viewportSize()`. `BoardCanvas` measures and registers it; everything else (fit, paste-at-cursor, create-at-centre) reads it.
+13. **Zoom API semantics**: `shared/canvas.zoomAt(v, anchor, nextK)` takes an absolute zoom; `zoomBy(v, anchor, factor)` takes a factor. `viewportStore.zoomAt` accepts a factor, `zoomTo` an absolute zoom.
+14. **`shared/elements.applyPatch` applies `x/y/w/h/z`** and clamps to `MIN_SIZE`; never re-implement patches in a store.
+15. **Optimistic writes must roll back** on `{ok:false}` acks and toast the mapped error; no phantom elements.
+
+## Adding an element kind
+
+1. `shared/types.ts`: add the kind to `ElementKind`, define `XxxElement` with `data`, add it to `Element`.
+2. `shared/elements.ts`: `DEFAULT_SIZE`, `MIN_SIZE`, `createElement` defaults.
+3. `client/elements/XxxView.tsx` + a case in `ElementView`'s dispatcher (memoised — keep the element prop immutable).
+4. `client/chrome/Inspector.tsx`: editor fields for the kind.
+5. `client/chrome/Toolbar.tsx` (+ `client/canvas/usePointerInteraction.tsx` if it needs a drag-to-create gesture).
+6. `server/services/elements.ts`: server-side validation for `data` (and `widget: validateWidgetData` if interactive).
+7. Tests: `shared/elements.test.ts` for defaults + patch/clamp; server validation test in `server/app.test.ts`.
+
+## Adding a widget
+
+1. `shared/types.ts`: `WidgetKind`, `XxxData`, `XxxElement`, plus its actions in `WidgetAction`; extend `WidgetResponsePayload` if students answer.
+2. `shared/widgets.ts`: `WidgetDataMap`, `createWidgetData`, `applyWidgetAction` transitions (throw `WidgetActionError` for invalid phase), `validateWidgetData`, and `scoreResponse`/`maxScoreFor` if scored.
+3. `client/widgets/XxxWidget.tsx` + case in `WidgetView`; controls live in `WidgetFrame`'s control specs (single source of phase rules, reused by the Inspector).
+4. `client/widgets/WidgetPicker.tsx`: add the picker entry.
+5. `client/widgets/AnswerSheet.tsx`: student submission panel (must stay portalled).
+6. Tests: `shared/widgets.test.ts` for transitions/scoring/validation; `server/services/widgets.test.ts` for response validation.
+7. Nothing to change in `server/routes` — widget routes are kind-generic.
+
+## Testing
+
+- vitest, `environment: "node"`, no jsdom/RTL. Pure logic and fastify `inject` only; no DOM tests.
+- `server/app.test.ts` mocks `./realtime/io` with `vi.mock`; **extend that mock whenever `io.ts` gains an export**, otherwise route tests fail with 500s.
+- `server/realtime/boardSocket.test.ts` drives `attachHandlers` with a fake `SocketLike`; keep handlers free of direct `socket.io` imports.
+- Each test must fail on a plausible bug. Don't pin incidentals (wording, field copies, defaults nobody reads).
+- Cookie-bearing requests in inject tests need `headers: { cookie: state.ownerCookie }` — this includes `/uploads/*`, which is now auth-gated.
+
+## Style
+
+- TypeScript strict (`noUncheckedIndexedAccess`, `noUnusedLocals`, `verbatimModuleSyntax` → `import type`).
+- Aliases: `@shared/*` in client code; `@/*` → `client/*`; relative imports in `server/` and `scripts/`.
+- Tailwind v4 utilities + CSS-variable tokens in `client/index.css`; no `tailwind.config.js`.
+- UI copy English, no emojis. Comments: one line, and only for a non-obvious constraint.
+
+## Verify before claiming done
+
+```bash
+npm run typecheck && npm test && npm run build
+npm run seed
+```
+
+The UI cannot be clicked in the sandbox — say so explicitly instead of claiming visual verification. Until someone runs `npm run dev` on a normal machine, treat browser behaviour as unverified.

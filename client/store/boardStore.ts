@@ -1,0 +1,500 @@
+import type { Vec2 } from "@shared/canvas";
+import { applyPatch, createElement, duplicateElement, nextZ, sortByZ } from "@shared/elements";
+import { can } from "@shared/permissions";
+import type { JoinAck, MutAck } from "@shared/socket";
+import type { ApiErrorCode, Board, Element, ElementKind, ElementPatch, Id, Role } from "@shared/types";
+import { create } from "zustand";
+import { createElementsBatch, getBoard, getElements } from "@/api/boards";
+import { describeApiError, errorCodeOf } from "@/api/client";
+import { getClipboard, setClipboard } from "@/lib/clipboard";
+import { emitElementCreate, emitElementDelete, emitElementUpdate } from "@/realtime/socket";
+import { useAuthStore } from "@/store/authStore";
+import { useUiStore } from "@/store/uiStore";
+
+export interface BoardStore {
+  boardId: Id | null;
+  board: Board | null;
+  role: Role | null;
+  rev: number;
+  elements: Record<Id, Element>;
+  selectedIds: Id[];
+  editingId: Id | null;
+  connection: "offline" | "connecting" | "online";
+  status: "idle" | "loading" | "ready" | "error";
+  error: ApiErrorCode | null;
+  clockOffsetMs: number;
+  serverNow(): number;
+  load(boardId: Id): Promise<void>;
+  applyJoin(ack: Extract<JoinAck, { ok: true }>): void;
+  upsertElement(el: Element, rev?: number): void;
+  removeElement(id: Id): void;
+  setSelection(ids: Id[]): void;
+  toggleSelection(id: Id): void;
+  clearSelection(): void;
+  setEditing(id: Id | null): void;
+  createElementAt(kind: ElementKind, world: Vec2, seed?: Partial<Element["data"]>): Id;
+  patchElement(id: Id, patch: ElementPatch, opts?: { live?: boolean }): void;
+  /** Local-only geometry preview for an in-flight drag/resize; no socket traffic, no version bump. */
+  previewPatches(entries: { id: Id; patch: ElementPatch }[]): void;
+  /** Commits a drag/resize: emits the final patch and restores the pre-gesture geometry on rejection. */
+  commitGesture(id: Id, patch: ElementPatch, before: Element): void;
+  /** Sends an intermediate drag/resize patch to peers without overwriting the local preview. */
+  gestureUpdate(id: Id, patch: ElementPatch): void;
+  deleteSelected(): void;
+  duplicateSelected(): void;
+  copySelected(): void;
+  pasteAt(world: Vec2): void;
+  bringToFront(ids: Id[]): void;
+  sendToBack(ids: Id[]): void;
+  setConnection(c: BoardStore["connection"]): void;
+}
+
+function withoutSelection(state: BoardStore, ids: readonly Id[]): Pick<BoardStore, "selectedIds" | "editingId"> {
+  return {
+    selectedIds: state.selectedIds.filter((id) => !ids.includes(id)),
+    editingId: state.editingId !== null && ids.includes(state.editingId) ? null : state.editingId,
+  };
+}
+
+function placedCopy(source: Element, boardId: Id, userId: Id, x: number, y: number, z: number): Element {
+  const now = Date.now();
+  return {
+    ...source,
+    id: crypto.randomUUID(),
+    boardId,
+    createdBy: userId,
+    x,
+    y,
+    z,
+    version: 1,
+    rev: 0,
+    deleted: false,
+    createdAt: now,
+    updatedAt: now,
+    data: { ...(source.data as Record<string, unknown>) },
+  } as Element;
+}
+
+// While a local drag/resize gesture is in flight, server echoes for those ids must not snap the
+// element back to an older position: the rAF preview in usePointerInteraction owns the geometry.
+let gestureIds: ReadonlySet<Id> = new Set<Id>();
+
+export function setGestureIds(ids: readonly Id[]): void {
+  gestureIds = new Set(ids);
+}
+
+function topLeftOf(elements: readonly Element[]): Vec2 {
+  let x = Infinity;
+  let y = Infinity;
+  for (const element of elements) {
+    x = Math.min(x, element.x);
+    y = Math.min(y, element.y);
+  }
+  return { x, y };
+}
+
+const ACK_ERROR_TEXT: Partial<Record<ApiErrorCode, string>> = {
+  unauthenticated: "Your session expired. Sign in again.",
+  forbidden: "You do not have permission to do that.",
+  not_found: "That element no longer exists.",
+  validation_error: "That change is not valid.",
+  conflict: "Someone else changed that element. Try again.",
+  board_full: "This board is full.",
+  internal_error: "Something went wrong. Try again.",
+};
+
+function toastRejection(error: ApiErrorCode): void {
+  useUiStore.getState().pushToast(ACK_ERROR_TEXT[error] ?? "Could not save that change.", "error");
+}
+
+export const useBoardStore = create<BoardStore>((set, get) => {
+  // Every accepted mutation advances the board rev; the element (when returned) is authoritative.
+  const acceptAck = (ack: MutAck) => {
+    if (!ack.ok) return;
+    if (ack.element) get().upsertElement(ack.element, ack.rev);
+    else set((state) => ({ rev: Math.max(state.rev, ack.rev) }));
+  };
+
+  // A rejected mutation rolled back locally must not survive as a phantom (or stay missing).
+  const settle = (ack: MutAck, rollback?: () => void) => {
+    if (ack.ok) {
+      acceptAck(ack);
+      return;
+    }
+    rollback?.();
+    toastRejection(ack.error);
+  };
+
+  const dropElements = (ids: readonly Id[]) => {
+    set((state) => {
+      const present = ids.filter((id) => id in state.elements);
+      if (present.length === 0) return state;
+      const elements = { ...state.elements };
+      for (const id of present) delete elements[id];
+      return { elements, ...withoutSelection(state, present) };
+    });
+  };
+
+  // Restores a pre-patch/duplicate element unless a newer payload already replaced the optimistic one.
+  const restoreElement = (snapshot: Element, optimistic: Element) => {
+    set((state) => {
+      if (state.elements[snapshot.id] !== optimistic) return state;
+      return { elements: { ...state.elements, [snapshot.id]: snapshot } };
+    });
+  };
+
+  const restoreDeleted = (element: Element) => {
+    set((state) => {
+      if (element.id in state.elements) return state;
+      return {
+        elements: { ...state.elements, [element.id]: element },
+        selectedIds: [...state.selectedIds, element.id],
+      };
+    });
+  };
+
+  return {
+    boardId: null,
+    board: null,
+    role: null,
+    rev: 0,
+    elements: {},
+    selectedIds: [],
+    editingId: null,
+    connection: "connecting",
+    status: "idle",
+    error: null,
+    clockOffsetMs: 0,
+
+    serverNow: () => Date.now() + get().clockOffsetMs,
+
+    load: async (boardId) => {
+      const sameBoard = get().boardId === boardId && get().status === "ready";
+      if (!sameBoard) {
+        set({
+          boardId,
+          board: null,
+          role: null,
+          rev: 0,
+          elements: {},
+          selectedIds: [],
+          editingId: null,
+          status: "loading",
+          error: null,
+        });
+      }
+      try {
+        const [detail, snapshot] = await Promise.all([getBoard(boardId), getElements(boardId)]);
+        if (get().boardId !== boardId) return;
+        const state = get();
+        const elements = { ...state.elements };
+        for (const element of snapshot.elements) {
+          const existing = elements[element.id];
+          if (!existing || element.rev >= existing.rev) elements[element.id] = element;
+        }
+        set({
+          board: detail.board,
+          role: state.role ?? detail.role,
+          rev: Math.max(state.rev, snapshot.rev),
+          elements,
+          status: "ready",
+          error: null,
+        });
+      } catch (err) {
+        if (get().boardId !== boardId) return;
+        set({ status: "error", error: errorCodeOf(err) ?? "internal_error" });
+      }
+    },
+
+    applyJoin: (ack) => {
+      const state = get();
+      const elements = ack.mode === "snapshot" ? {} : { ...state.elements };
+      for (const element of ack.elements) {
+        if (element.deleted) delete elements[element.id];
+        else elements[element.id] = element;
+      }
+      set({
+        boardId: ack.board.id,
+        board: ack.board,
+        role: ack.role,
+        rev: ack.rev,
+        elements,
+      selectedIds: state.selectedIds.filter((id) => id in elements),
+        editingId: state.editingId !== null && state.editingId in elements ? state.editingId : null,
+        status: "ready",
+        error: null,
+        clockOffsetMs: ack.serverNow - Date.now(),
+      });
+    },
+
+    upsertElement: (element, rev) => {
+      set((state) => {
+        // An echo of our own in-flight drag/resize: the DOM preview owns the geometry, so skip the
+        // state write (and its subscriber churn) entirely; the commit ack fixes rev afterwards.
+        if (gestureIds.has(element.id) && !element.deleted) return state;
+        const existing = state.elements[element.id];
+        const nextRev = rev === undefined ? state.rev : Math.max(state.rev, rev);
+        if (existing && element.rev < existing.rev) {
+          return nextRev === state.rev ? state : { rev: nextRev };
+        }
+        const elements = { ...state.elements };
+        if (element.deleted) {
+          delete elements[element.id];
+          return { elements, rev: nextRev, ...withoutSelection(state, [element.id]) };
+        }
+        elements[element.id] = element;
+        return { elements, rev: nextRev };
+      });
+    },
+
+    removeElement: (id) => {
+      set((state) => {
+        if (!(id in state.elements)) return state;
+        const elements = { ...state.elements };
+        delete elements[id];
+        return { elements, ...withoutSelection(state, [id]) };
+      });
+    },
+
+    setSelection: (ids) => set({ selectedIds: [...new Set(ids)] }),
+
+    toggleSelection: (id) =>
+      set((state) => ({
+        selectedIds: state.selectedIds.includes(id)
+          ? state.selectedIds.filter((existing) => existing !== id)
+          : [...state.selectedIds, id],
+      })),
+
+    clearSelection: () => set({ selectedIds: [], editingId: null }),
+
+    setEditing: (id) => set({ editingId: id }),
+
+    createElementAt: (kind, world, seed) => {
+      const state = get();
+      const boardId = state.boardId;
+      const userId = useAuthStore.getState().user?.id ?? null;
+      if (!boardId || !userId) return "";
+      if (state.connection !== "online" || !can(state.role, "element:create")) return "";
+
+      const element = createElement(kind, {
+        id: crypto.randomUUID(),
+        boardId,
+        createdBy: userId,
+        x: world.x,
+        y: world.y,
+        z: nextZ(Object.values(state.elements)),
+        data: seed ? { ...(seed as Record<string, unknown>) } : undefined,
+      });
+      set({ elements: { ...state.elements, [element.id]: element } });
+      void emitElementCreate(element).then((ack) => settle(ack, () => dropElements([element.id])));
+      return element.id;
+    },
+
+    patchElement: (id, patch, opts) => {
+      const state = get();
+      const current = state.elements[id];
+      if (!current) return;
+      if (state.connection !== "online" || !can(state.role, "element:update")) return;
+
+      const patched = applyPatch(current, patch);
+      set({ elements: { ...state.elements, [id]: patched } });
+      const settleAck = opts?.live
+        ? (ack: Parameters<typeof settle>[0]) => {
+            if (ack.ok) {
+              acceptAck(ack);
+              return;
+            }
+            // Live typing stays last-write-wins: a failed intermediate patch rolls back without a
+            // toast per keystroke, and the editor's final commit will retry or report the error.
+            restoreElement(current, patched);
+          }
+        : (ack: Parameters<typeof settle>[0]) => settle(ack, () => restoreElement(current, patched));
+      void emitElementUpdate(id, patch, current.version).then(settleAck);
+    },
+
+    previewPatches: (entries) => {
+      if (entries.length === 0) return;
+      set((state) => {
+        const elements = { ...state.elements };
+        let changed = false;
+        for (const entry of entries) {
+          const current = elements[entry.id];
+          if (!current) continue;
+          elements[entry.id] = applyPatch(current, entry.patch);
+          changed = true;
+        }
+        return changed ? { elements } : state;
+      });
+    },
+
+    gestureUpdate: (id, patch) => {
+      const state = get();
+      const current = state.elements[id];
+      if (!current) return;
+      if (state.connection !== "online" || !can(state.role, "element:update")) return;
+      void emitElementUpdate(id, patch, current.version).then((ack) => {
+        if (!ack.ok) return;
+        set((now) => (ack.rev > now.rev ? { rev: ack.rev } : now));
+      });
+    },
+
+    commitGesture: (id, patch, before) => {
+      const state = get();
+      const current = state.elements[id];
+      if (!current) return;
+      if (state.connection !== "online" || !can(state.role, "element:update")) return;
+      const patched = applyPatch(current, patch);
+      set({ elements: { ...state.elements, [id]: patched } });
+      void emitElementUpdate(id, patch, current.version).then((ack) => {
+        if (ack.ok) {
+          acceptAck(ack);
+          return;
+        }
+        toastRejection(ack.error);
+        set((now) => {
+          const latest = now.elements[id];
+          if (!latest || latest !== patched) return now;
+          // Restore only the gesture's geometry; concurrent edits to other fields survive.
+          const restored = applyPatch(latest, {
+            x: before.x,
+            y: before.y,
+            w: before.w,
+            h: before.h,
+            ...(before.kind === "arrow" || before.kind === "freehand"
+              ? { data: { points: before.data.points } }
+              : {}),
+          } as ElementPatch);
+          return { elements: { ...now.elements, [id]: restored } };
+        });
+      });
+    },
+
+    deleteSelected: () => {
+      const state = get();
+      const ids = state.selectedIds;
+      if (ids.length === 0) return;
+      if (state.connection !== "online" || !can(state.role, "element:delete")) return;
+
+      const elements = { ...state.elements };
+      const removed: Element[] = [];
+      for (const id of ids) {
+        const element = elements[id];
+        if (element) removed.push(element);
+        delete elements[id];
+      }
+      set({ elements, selectedIds: [], editingId: null });
+      for (const element of removed) {
+        void emitElementDelete(element.id).then((ack) => settle(ack, () => restoreDeleted(element)));
+      }
+    },
+
+    duplicateSelected: () => {
+      const state = get();
+      const user = useAuthStore.getState().user;
+      if (!state.boardId || !user || state.selectedIds.length === 0) return;
+      if (state.connection !== "online" || !can(state.role, "element:create")) return;
+
+      let z = nextZ(Object.values(state.elements));
+      const copies = sortByZ(selectSelectedElements(state)).map((element) =>
+        duplicateElement(element, { id: crypto.randomUUID(), createdBy: user.id, z: z++ }),
+      );
+      const elements = { ...state.elements };
+      for (const copy of copies) elements[copy.id] = copy;
+      set({ elements, selectedIds: copies.map((copy) => copy.id) });
+      for (const copy of copies) {
+        void emitElementCreate(copy).then((ack) => settle(ack, () => dropElements([copy.id])));
+      }
+    },
+
+    copySelected: () => {
+      const selected = selectSelectedElements(get());
+      if (selected.length > 0) setClipboard(selected);
+    },
+
+    pasteAt: (world) => {
+      const state = get();
+      const boardId = state.boardId;
+      const user = useAuthStore.getState().user;
+      const source = getClipboard();
+      if (!boardId || !user || source.length === 0) return;
+      if (state.connection !== "online" || !can(state.role, "element:create")) return;
+
+      const origin = topLeftOf(source);
+      let z = nextZ(Object.values(state.elements));
+      const placed = source.map((element) =>
+        placedCopy(element, boardId, user.id, element.x - origin.x + world.x, element.y - origin.y + world.y, z++),
+      );
+      const ids = placed.map((element) => element.id);
+      const elements = { ...state.elements };
+      for (const element of placed) elements[element.id] = element;
+      set({ elements, selectedIds: ids });
+
+      if (placed.length === 1) {
+        const single = placed[0];
+        if (!single) return;
+        void emitElementCreate(single).then((ack) => settle(ack, () => dropElements([single.id])));
+        return;
+      }
+      // Many elements: one batch request; the response is authoritative for the whole set.
+      void createElementsBatch(boardId, placed)
+        .then((snapshot) => {
+          for (const element of snapshot.elements) get().upsertElement(element, snapshot.rev);
+          set((current) => ({ selectedIds: ids.filter((id) => id in current.elements) }));
+        })
+        .catch((err: unknown) => {
+          dropElements(ids);
+          useUiStore.getState().pushToast(describeApiError(err), "error");
+        });
+    },
+
+    bringToFront: (ids) => {
+      const state = get();
+      const selected = ids
+        .map((id) => state.elements[id])
+        .filter((element): element is Element => element !== undefined);
+      if (selected.length === 0) return;
+      let z = nextZ(Object.values(state.elements));
+      for (const element of sortByZ(selected)) get().patchElement(element.id, { z: z++ });
+    },
+
+    sendToBack: (ids) => {
+      const state = get();
+      const selected = ids
+        .map((id) => state.elements[id])
+        .filter((element): element is Element => element !== undefined);
+      if (selected.length === 0) return;
+      let z = Math.min(...Object.values(state.elements).map((element) => element.z)) - 1;
+      for (const element of sortByZ(selected).reverse()) get().patchElement(element.id, { z: z-- });
+    },
+
+    setConnection: (connection) => set({ connection }),
+  };
+});
+
+// Selectors cache their result so `useStore(selectSortedElements)` returns a stable reference.
+let sortedCacheKey: Record<Id, Element> | null = null;
+let sortedCache: Element[] = [];
+
+export function selectSortedElements(state: BoardStore): Element[] {
+  if (sortedCacheKey !== state.elements) {
+    sortedCacheKey = state.elements;
+    sortedCache = sortByZ(Object.values(state.elements));
+  }
+  return sortedCache;
+}
+
+let selectedCacheKey: Record<Id, Element> | null = null;
+let selectedCacheIds: Id[] | null = null;
+let selectedCache: Element[] = [];
+
+export function selectSelectedElements(state: BoardStore): Element[] {
+  if (selectedCacheKey !== state.elements || selectedCacheIds !== state.selectedIds) {
+    selectedCacheKey = state.elements;
+    selectedCacheIds = state.selectedIds;
+    selectedCache = state.selectedIds.flatMap((id) => {
+      const element = state.elements[id];
+      return element ? [element] : [];
+    });
+  }
+  return selectedCache;
+}

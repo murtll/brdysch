@@ -1,0 +1,236 @@
+// Rich text stored on the element: plain `text` plus style `marks` over character ranges.
+// Pure and DOM-free so the editor, the inspector and the canvas renderer agree on the same runs.
+
+export type TextStyle = "bold" | "italic" | "underline" | "strike";
+
+export interface TextMark {
+  start: number;
+  end: number;
+  bold?: boolean;
+  italic?: boolean;
+  underline?: boolean;
+  strike?: boolean;
+  color?: string;
+}
+
+export interface TextRun {
+  text: string;
+  bold: boolean;
+  italic: boolean;
+  underline: boolean;
+  strike: boolean;
+  color: string | null;
+}
+
+export interface RichTextValue {
+  text: string;
+  marks: TextMark[];
+}
+
+const HEX_COLOR_RE = /^#(?:[0-9a-f]{3}|[0-9a-f]{6})$/i;
+const MAX_MARKS = 500;
+
+export function isHexColor(value: string): boolean {
+  return HEX_COLOR_RE.test(value);
+}
+
+/** Clamps mark ranges to the text, drops empty/invalid ranges and non-hex colours. */
+export function normalizeMarks(text: string, marks: unknown): TextMark[] {
+  if (!Array.isArray(marks)) return [];
+  const out: TextMark[] = [];
+  for (const raw of marks.slice(0, MAX_MARKS)) {
+    if (typeof raw !== "object" || raw === null) continue;
+    const source = raw as Record<string, unknown>;
+    if (typeof source.start !== "number" || typeof source.end !== "number") continue;
+    if (!Number.isFinite(source.start) || !Number.isFinite(source.end)) continue;
+    const start = Math.max(0, Math.min(text.length, Math.floor(source.start)));
+    const end = Math.max(0, Math.min(text.length, Math.floor(source.end)));
+    if (end <= start) continue;
+    const mark: TextMark = { start, end };
+    if (source.bold === true) mark.bold = true;
+    if (source.italic === true) mark.italic = true;
+    if (source.underline === true) mark.underline = true;
+    if (source.strike === true) mark.strike = true;
+    if (typeof source.color === "string" && HEX_COLOR_RE.test(source.color)) mark.color = source.color.toLowerCase();
+    if (mark.bold || mark.italic || mark.underline || mark.strike || mark.color) out.push(mark);
+  }
+  return out;
+}
+
+function sameRun(a: TextRun, b: TextRun): boolean {
+  return (
+    a.bold === b.bold &&
+    a.italic === b.italic &&
+    a.underline === b.underline &&
+    a.strike === b.strike &&
+    a.color === b.color
+  );
+}
+
+/** Splits `text` into styled runs; overlapping marks combine and adjacent equal runs merge. */
+export function parseRuns(text: string, marks: readonly TextMark[]): TextRun[] {
+  if (text.length === 0) return [];
+  const normalized = normalizeMarks(text, marks);
+  const boundaries = new Set<number>([0, text.length]);
+  for (const mark of normalized) {
+    boundaries.add(mark.start);
+    boundaries.add(mark.end);
+  }
+  const points = [...boundaries].sort((a, b) => a - b);
+  const runs: TextRun[] = [];
+  for (let index = 0; index < points.length - 1; index += 1) {
+    const start = points[index] as number;
+    const end = points[index + 1] as number;
+    if (end <= start) continue;
+    let bold = false;
+    let italic = false;
+    let underline = false;
+    let strike = false;
+    let color: string | null = null;
+    for (const mark of normalized) {
+      if (mark.start > start || mark.end < end) continue;
+      if (mark.bold) bold = true;
+      if (mark.italic) italic = true;
+      if (mark.underline) underline = true;
+      if (mark.strike) strike = true;
+      if (mark.color) color = mark.color;
+    }
+    const run: TextRun = { text: text.slice(start, end), bold, italic, underline, strike, color };
+    const previous = runs[runs.length - 1];
+    if (previous && sameRun(previous, run)) previous.text += run.text;
+    else runs.push(run);
+  }
+  return runs;
+}
+
+/** Reads element data: explicit marks win; legacy markdown markup (if any) is converted once. */
+export function readRichText(data: { text?: unknown; marks?: unknown }): RichTextValue {
+  const text = typeof data.text === "string" ? data.text : "";
+  if (Array.isArray(data.marks)) return { text, marks: normalizeMarks(text, data.marks) };
+  return legacyMarkdownToRich(text);
+}
+
+// ---------- Legacy markdown (pre-WYSIWYG elements) ----------
+
+const TEXT_MARKERS: { style: TextStyle; marker: string }[] = [
+  { style: "bold", marker: "**" },
+  { style: "underline", marker: "__" },
+  { style: "strike", marker: "~~" },
+  { style: "italic", marker: "*" },
+];
+
+function isMarkerChar(text: string, index: number, char: string): boolean {
+  return index >= 0 && index < text.length && text[index] === char;
+}
+
+function nextOpener(
+  text: string,
+  from: number,
+  to: number,
+): { index: number; style: TextStyle; marker: string } | null {
+  let best: { index: number; style: TextStyle; marker: string } | null = null;
+  for (const { style, marker } of TEXT_MARKERS) {
+    let searchFrom = from;
+    while (searchFrom < to) {
+      const index = text.indexOf(marker, searchFrom);
+      if (index === -1 || index + marker.length > to) break;
+      if (marker === "*") {
+        if (
+          (index + 1 < to && isMarkerChar(text, index + 1, "*")) ||
+          index + 1 >= to ||
+          /\s/.test(text[index + 1] ?? "")
+        ) {
+          searchFrom = index + 1;
+          continue;
+        }
+      }
+      if (best === null || index < best.index || (index === best.index && marker.length > best.marker.length)) {
+        best = { index, style, marker };
+      }
+      break;
+    }
+  }
+  return best;
+}
+
+function findClose(text: string, marker: string, from: number, to: number): number {
+  let searchFrom = from;
+  while (searchFrom < to) {
+    const index = text.indexOf(marker, searchFrom);
+    if (index === -1 || index + marker.length > to) return -1;
+    if (marker === "**") {
+      if (index + 2 < to && isMarkerChar(text, index + 2, "*")) return index + 1;
+      return index;
+    }
+    if (marker === "*") {
+      if (index + 1 < to && isMarkerChar(text, index + 1, "*")) {
+        let skip = index + 1;
+        while (skip < to && text[skip] === "*") skip += 1;
+        searchFrom = skip;
+        continue;
+      }
+      if (index === from || /\s/.test(text[index - 1] ?? "")) {
+        searchFrom = index + 1;
+        continue;
+      }
+      return index;
+    }
+    return index;
+  }
+  return -1;
+}
+
+interface LegacyRun {
+  text: string;
+  bold: boolean;
+  italic: boolean;
+  underline: boolean;
+  strike: boolean;
+}
+
+function parseLegacyRuns(out: LegacyRun[], text: string, styles: Set<TextStyle>, from: number, to: number): void {
+  const emit = (value: string) => {
+    if (value.length === 0) return;
+    out.push({
+      text: value,
+      bold: styles.has("bold"),
+      italic: styles.has("italic"),
+      underline: styles.has("underline"),
+      strike: styles.has("strike"),
+    });
+  };
+  let cursor = from;
+  while (cursor < to) {
+    const opener = nextOpener(text, cursor, to);
+    if (opener === null || opener.index >= to) break;
+    const close = findClose(text, opener.marker, opener.index + opener.marker.length, to);
+    if (close === -1) break;
+    emit(text.slice(cursor, opener.index));
+    const inner = new Set(styles);
+    inner.add(opener.style);
+    parseLegacyRuns(out, text, inner, opener.index + opener.marker.length, close);
+    cursor = close + opener.marker.length;
+  }
+  emit(text.slice(cursor, to));
+}
+
+export function legacyMarkdownToRich(text: string): RichTextValue {
+  const runs: LegacyRun[] = [];
+  parseLegacyRuns(runs, text, new Set(), 0, text.length);
+  if (runs.length === 0) return { text: "", marks: [] };
+  let plain = "";
+  const marks: TextMark[] = [];
+  for (const run of runs) {
+    const start = plain.length;
+    plain += run.text;
+    if (run.bold || run.italic || run.underline || run.strike) {
+      const mark: TextMark = { start, end: plain.length };
+      if (run.bold) mark.bold = true;
+      if (run.italic) mark.italic = true;
+      if (run.underline) mark.underline = true;
+      if (run.strike) mark.strike = true;
+      marks.push(mark);
+    }
+  }
+  return { text: plain, marks };
+}

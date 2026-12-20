@@ -1,0 +1,303 @@
+import type { Board, StickyElement, UserPublic } from "@shared/types";
+import { beforeEach, describe, expect, it, vi } from "vitest";
+
+vi.mock("@/realtime/socket", () => ({
+  socket: { connected: true },
+  emitElementCreate: vi.fn(async () => ({ ok: true, rev: 1 })),
+  emitElementUpdate: vi.fn(async () => ({ ok: true, rev: 1 })),
+  emitElementDelete: vi.fn(async () => ({ ok: true, rev: 1 })),
+  emitWidgetControl: vi.fn(async () => ({ ok: true, rev: 1 })),
+  emitWidgetRespond: vi.fn(async () => ({ ok: true, rev: 1 })),
+  emitCursorMove: vi.fn(),
+  emitSelectionSet: vi.fn(),
+}));
+
+vi.mock("@/api/boards", () => ({
+  getBoard: vi.fn(),
+  getElements: vi.fn(),
+  createElementsBatch: vi.fn(),
+}));
+
+import { createElementsBatch } from "@/api/boards";
+import { emitElementDelete, emitElementUpdate } from "@/realtime/socket";
+import { useAuthStore } from "@/store/authStore";
+import { setGestureIds, useBoardStore } from "@/store/boardStore";
+import { useUiStore } from "@/store/uiStore";
+
+const BOARD: Board = {
+  id: "b1",
+  title: "Present Simple",
+  ownerId: "u1",
+  rev: 1,
+  createdAt: 1,
+  updatedAt: 1,
+};
+
+const SELF: UserPublic = { id: "u1", email: "teacher@example.com", name: "Ms. Rivera", createdAt: 1 };
+
+/** Replaces the toast action so rejections are observable without a DOM. */
+function collectToasts(): string[] {
+  const messages: string[] = [];
+  useUiStore.setState({
+    toasts: [],
+    pushToast: (message) => {
+      messages.push(message);
+    },
+  });
+  return messages;
+}
+
+async function flushAcks(): Promise<void> {
+  await Promise.resolve();
+  await Promise.resolve();
+}
+
+function sticky(over: Partial<StickyElement> = {}): StickyElement {
+  return {
+    id: "e1",
+    boardId: "b1",
+    kind: "sticky",
+    x: 0,
+    y: 0,
+    w: 200,
+    h: 200,
+    z: 1,
+    createdBy: "u1",
+    version: 1,
+    rev: 1,
+    deleted: false,
+    createdAt: 1,
+    updatedAt: 1,
+    data: { text: "", color: "yellow" },
+    ...over,
+  };
+}
+
+function resetStore(): void {
+  useAuthStore.setState({ user: SELF, status: "authenticated" });
+  useBoardStore.setState({
+    boardId: "b1",
+    board: BOARD,
+    role: "student",
+    rev: 0,
+    elements: {},
+    selectedIds: [],
+    editingId: null,
+    connection: "online",
+    status: "ready",
+    error: null,
+    clockOffsetMs: 0,
+  });
+}
+
+describe("boardStore", () => {
+  beforeEach(() => {
+    vi.clearAllMocks();
+    vi.mocked(createElementsBatch).mockResolvedValue({ rev: 9, elements: [] });
+    resetStore();
+  });
+
+  it("removes an element when a tombstone arrives", () => {
+    const element = sticky({ id: "e1", rev: 2 });
+    useBoardStore.getState().upsertElement(element, 2);
+    expect(useBoardStore.getState().elements["e1"]).toBeDefined();
+
+    useBoardStore.getState().upsertElement({ ...element, deleted: true, rev: 3 }, 3);
+    expect(useBoardStore.getState().elements["e1"]).toBeUndefined();
+    expect(useBoardStore.getState().rev).toBe(3);
+  });
+
+  it("ignores a lower-rev payload for an element already at a higher rev", () => {
+    useBoardStore.getState().upsertElement(sticky({ id: "e1", rev: 5, x: 10 }), 5);
+    useBoardStore.getState().upsertElement(sticky({ id: "e1", rev: 4, x: 999 }), 4);
+
+    expect(useBoardStore.getState().elements["e1"]?.x).toBe(10);
+    expect(useBoardStore.getState().rev).toBe(5);
+  });
+
+  it("advances rev to the join ack value and applies delta elements", () => {
+    useBoardStore.getState().applyJoin({
+      ok: true,
+      mode: "delta",
+      board: BOARD,
+      role: "student",
+      rev: 7,
+      elements: [sticky({ id: "e2", rev: 7, x: 64 })],
+      members: [],
+      self: SELF,
+      serverNow: 1_000,
+    });
+
+    const state = useBoardStore.getState();
+    expect(state.rev).toBe(7);
+    expect(state.elements["e2"]?.x).toBe(64);
+    expect(state.clockOffsetMs).toBe(1_000 - Date.now());
+  });
+
+  it("deleteSelected clears the selection and tombstones every selected element", () => {
+    useBoardStore.setState({
+      elements: { e1: sticky({ id: "e1" }), e2: sticky({ id: "e2", x: 240 }) },
+      selectedIds: ["e1", "e2"],
+    });
+
+    useBoardStore.getState().deleteSelected();
+
+    const state = useBoardStore.getState();
+    expect(state.selectedIds).toEqual([]);
+    expect(Object.keys(state.elements)).toEqual([]);
+    expect(vi.mocked(emitElementDelete)).toHaveBeenCalledTimes(2);
+  });
+
+  it("pasteAt places the clipboard relative to the cursor and keeps the layout", () => {
+    useBoardStore.setState({
+      elements: {
+        e1: sticky({ id: "e1", x: 0, y: 0 }),
+        e2: sticky({ id: "e2", x: 100, y: 50 }),
+      },
+      selectedIds: ["e1", "e2"],
+    });
+
+    useBoardStore.getState().copySelected();
+    useBoardStore.getState().pasteAt({ x: 1000, y: 500 });
+
+    expect(vi.mocked(createElementsBatch)).toHaveBeenCalledTimes(1);
+    const [boardId, pasted] = vi.mocked(createElementsBatch).mock.calls[0]!;
+    expect(boardId).toBe("b1");
+    expect(pasted).toHaveLength(2);
+    expect(pasted.map((element) => [element.x, element.y])).toEqual([
+      [1000, 500],
+      [1100, 550],
+    ]);
+    expect(pasted[0]?.id).not.toBe("e1");
+    expect(pasted[0]?.boardId).toBe("b1");
+    expect(pasted[0]?.rev).toBe(0);
+  });
+
+  it("applies a z patch optimistically and advances rev from the ack", async () => {
+    useBoardStore.setState({ rev: 0, elements: { e1: sticky({ id: "e1", z: 3 }) }, selectedIds: ["e1"] });
+
+    useBoardStore.getState().patchElement("e1", { z: 9, x: 48 });
+
+    expect(useBoardStore.getState().elements["e1"]?.z).toBe(9);
+    expect(useBoardStore.getState().elements["e1"]?.x).toBe(48);
+
+    await flushAcks();
+    expect(useBoardStore.getState().rev).toBe(1);
+  });
+
+  it("shows a multi-element paste immediately and adopts the batch response", async () => {
+    useBoardStore.setState({
+      elements: {
+        e1: sticky({ id: "e1", x: 0, y: 0 }),
+        e2: sticky({ id: "e2", x: 100, y: 50 }),
+      },
+      selectedIds: ["e1", "e2"],
+    });
+    vi.mocked(createElementsBatch).mockImplementation(async (_boardId, elements) => ({
+      rev: 9,
+      elements: elements.map((element) => ({ ...element, rev: 9 }) as StickyElement),
+    }));
+
+    useBoardStore.getState().copySelected();
+    useBoardStore.getState().pasteAt({ x: 1000, y: 500 });
+
+    const pastedIds = useBoardStore.getState().selectedIds;
+    expect(pastedIds).toHaveLength(2);
+    const local = useBoardStore.getState().elements;
+    for (const id of pastedIds) expect(local[id]).toBeDefined();
+    expect(pastedIds).not.toContain("e1");
+
+    await flushAcks();
+
+    const state = useBoardStore.getState();
+    expect(state.rev).toBe(9);
+    expect(state.selectedIds).toEqual(pastedIds);
+    for (const id of pastedIds) expect(state.elements[id]?.rev).toBe(9);
+  });
+
+  it("drops a batch paste when the request fails", async () => {
+    const toasts = collectToasts();
+    useBoardStore.setState({
+      elements: {
+        e1: sticky({ id: "e1", x: 0, y: 0 }),
+        e2: sticky({ id: "e2", x: 100, y: 50 }),
+      },
+      selectedIds: ["e1", "e2"],
+    });
+    vi.mocked(createElementsBatch).mockRejectedValueOnce(new Error("Board is full"));
+
+    useBoardStore.getState().copySelected();
+    useBoardStore.getState().pasteAt({ x: 1000, y: 500 });
+    expect(useBoardStore.getState().selectedIds).toHaveLength(2);
+
+    await flushAcks();
+
+    const state = useBoardStore.getState();
+    expect(Object.keys(state.elements).sort()).toEqual(["e1", "e2"]);
+    expect(state.selectedIds).toEqual([]);
+    expect(toasts).toEqual(["Board is full"]);
+  });
+
+  it("rolls an optimistic patch back and toasts when the server rejects it", async () => {
+    const toasts = collectToasts();
+    vi.mocked(emitElementUpdate).mockResolvedValueOnce({ ok: false, error: "board_full" });
+    useBoardStore.setState({ elements: { e1: sticky({ id: "e1", x: 10 }) }, selectedIds: ["e1"] });
+
+    useBoardStore.getState().patchElement("e1", { x: 500 });
+    expect(useBoardStore.getState().elements["e1"]?.x).toBe(500);
+
+    await flushAcks();
+
+    expect(useBoardStore.getState().elements["e1"]?.x).toBe(10);
+    expect(toasts).toEqual(["This board is full."]);
+  });
+
+  it("previews a gesture locally without emitting, then commits and restores on rejection", async () => {
+    const toasts = collectToasts();
+    const before = sticky({ id: "e1", x: 10, y: 20, version: 1 });
+    useBoardStore.setState({ elements: { e1: before }, selectedIds: ["e1"] });
+
+    useBoardStore.getState().previewPatches([{ id: "e1", patch: { x: 42 } }]);
+    expect(useBoardStore.getState().elements["e1"]?.x).toBe(42);
+    expect(vi.mocked(emitElementUpdate)).not.toHaveBeenCalled();
+
+    vi.mocked(emitElementUpdate).mockResolvedValueOnce({ ok: false, error: "conflict" });
+    useBoardStore.getState().commitGesture("e1", { x: 42 }, before);
+    expect(vi.mocked(emitElementUpdate)).toHaveBeenCalledWith("e1", { x: 42 }, 1);
+
+    await flushAcks();
+    expect(useBoardStore.getState().elements["e1"]?.x).toBe(10);
+    expect(toasts).toEqual(["Someone else changed that element. Try again."]);
+  });
+
+  it("keeps the local preview when a gesture patch is echoed back from the server", () => {
+    const element = sticky({ id: "e1", x: 10, rev: 1 });
+    useBoardStore.setState({ elements: { e1: element } });
+    setGestureIds(["e1"]);
+    useBoardStore.getState().previewPatches([{ id: "e1", patch: { x: 80 } }]);
+
+    // While the gesture is active, an in-flight echo with an older x must not snap the element back.
+    useBoardStore.getState().upsertElement(sticky({ id: "e1", x: 40, rev: 2 }), 2);
+    expect(useBoardStore.getState().elements["e1"]?.x).toBe(80);
+    expect(useBoardStore.getState().elements["e1"]?.rev).toBe(1);
+
+    setGestureIds([]);
+    useBoardStore.getState().upsertElement(sticky({ id: "e1", x: 40, rev: 2 }), 2);
+    expect(useBoardStore.getState().elements["e1"]?.x).toBe(40);
+  });
+
+  it("re-inserts elements when a delete is rejected", async () => {
+    const toasts = collectToasts();
+    vi.mocked(emitElementDelete).mockResolvedValueOnce({ ok: false, error: "not_found" });
+    useBoardStore.setState({ elements: { e1: sticky({ id: "e1" }) }, selectedIds: ["e1"] });
+
+    useBoardStore.getState().deleteSelected();
+    expect(useBoardStore.getState().elements["e1"]).toBeUndefined();
+
+    await flushAcks();
+
+    expect(useBoardStore.getState().elements["e1"]?.id).toBe("e1");
+    expect(useBoardStore.getState().selectedIds).toEqual(["e1"]);
+    expect(toasts).toEqual(["That element no longer exists."]);
+  });
+});

@@ -1,0 +1,79 @@
+import type { FastifyInstance } from "fastify";
+import type { Element } from "../../shared/types";
+import { requireUser } from "../auth/session";
+import { listMembers } from "../db/members";
+import { ApiError, requireString } from "../lib/errors";
+import { notifyAccessRevoked, notifyBoardRenamed, notifyElementsCreated } from "../realtime/io";
+import { createBoard, deleteBoard, getBoardSnapshot, listBoards, renameBoard } from "../services/boards";
+import { createElementsAsUser, listElementsForUser } from "../services/elements";
+import { listInvites } from "../services/invites";
+
+export async function boardRoutes(app: FastifyInstance): Promise<void> {
+  app.get("/boards", async (request) => ({ boards: await listBoards((await requireUser(request)).id) }));
+
+  app.post("/boards", async (request, reply) => {
+    const user = await requireUser(request);
+    const board = await createBoard(user.id, requireString(request.body, "title"));
+    return reply.code(201).send({ board });
+  });
+
+  app.get("/boards/:boardId", async (request) => {
+    const user = await requireUser(request);
+    const { boardId } = request.params as { boardId: string };
+    const snapshot = await getBoardSnapshot({ userId: user.id, boardId });
+    if (!snapshot.ok) throw new ApiError(snapshot.error);
+    const invites = snapshot.role === "teacher" ? await listInvites(user.id, boardId) : null;
+    return {
+      board: snapshot.board,
+      role: snapshot.role,
+      members: snapshot.members,
+      ...(invites?.ok ? { invites: invites.invites } : {}),
+    };
+  });
+
+  app.patch("/boards/:boardId", async (request) => {
+    const user = await requireUser(request);
+    const { boardId } = request.params as { boardId: string };
+    const result = await renameBoard(user.id, boardId, requireString(request.body, "title"));
+    if (!result.ok) throw new ApiError(result.error);
+    notifyBoardRenamed(boardId, result.board.title, result.board.rev);
+    return { board: result.board };
+  });
+
+  app.delete("/boards/:boardId", async (request, reply) => {
+    const user = await requireUser(request);
+    const { boardId } = request.params as { boardId: string };
+    const members = await listMembers(boardId);
+    const result = await deleteBoard(user.id, boardId);
+    if (!result.ok) throw new ApiError(result.error);
+    for (const member of members) {
+      if (member.userId !== user.id) void notifyAccessRevoked(boardId, member.userId);
+    }
+    return reply.code(204).send();
+  });
+
+  app.get("/boards/:boardId/elements", async (request) => {
+    const user = await requireUser(request);
+    const { boardId } = request.params as { boardId: string };
+    const result = await listElementsForUser(user.id, boardId);
+    if (!result.ok) throw new ApiError(result.error);
+    return { rev: result.rev, elements: result.elements };
+  });
+
+  app.post("/boards/:boardId/elements/batch", async (request, reply) => {
+    const user = await requireUser(request);
+    const { boardId } = request.params as { boardId: string };
+    const body = request.body as { elements?: unknown } | null;
+    if (!Array.isArray(body?.elements) || body.elements.length === 0) {
+      throw new ApiError("validation_error", "elements must be a non-empty array");
+    }
+    const result = await createElementsAsUser({
+      userId: user.id,
+      boardId,
+      elements: body.elements as Element[],
+    });
+    if (!result.ok) throw new ApiError(result.error);
+    notifyElementsCreated(boardId, result.elements, result.rev);
+    return reply.code(201).send({ rev: result.rev, elements: result.elements });
+  });
+}
