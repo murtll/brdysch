@@ -18,8 +18,9 @@ server:
   replicas: 1
   image:
     repository: ghcr.io/murtll/brdysch-server
-    # CI publishes `main`, `sha-<commit>` and `v*` tags; pin the sha tag for production.
-    tag: main
+    # Empty = use the chart's appVersion, i.e. the release tag the chart was published with
+    # (CI pushes tag X.Y.Z for git tag vX.Y.Z alongside the image tag).
+    tag: ""
     pullPolicy: IfNotPresent
   # Session cookie is Secure by default (NODE_ENV=production); set false only for plain HTTP.
   cookieSecure: true
@@ -64,7 +65,8 @@ client:
   replicas: 2
   image:
     repository: ghcr.io/murtll/brdysch-client
-    tag: main
+    # Empty = chart appVersion (the release tag), same as the server image.
+    tag: ""
     pullPolicy: IfNotPresent
   # Upstream nginx proxies /api, /uploads and /socket.io here; defaults to the in-chart server Service.
   serverUrl: ""

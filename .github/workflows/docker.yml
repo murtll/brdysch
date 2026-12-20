@@ -8,8 +8,16 @@ on:
     branches: [main]
 
 permissions:
-  contents: read
+  contents: write
   packages: write
+
+# One run per ref: a newer push to main cancels the previous run. Safe because the version is
+# derived from existing v* tags at the start and the git tag is pushed last: a cancelled run
+# leaves either no tag (the next run reuses that version and overwrites its images/chart) or a
+# tag (the next run bumps past it).
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
 
 jobs:
   test:
@@ -58,8 +66,40 @@ jobs:
       - run: pnpm run typecheck
       - run: pnpm test
 
-  docker:
+  version:
+    # Release version for images, the Helm chart and the git tag:
+    #   - tag push vX.Y.Z  -> X.Y.Z (manual release, e.g. a minor/major bump)
+    #   - push to main     -> next patch of the highest existing vX.Y.Z tag (fails if there are none)
+    #   - pull request     -> empty (nothing is published)
     needs: test
+    runs-on: ubuntu-latest
+    outputs:
+      version: ${{ steps.version.outputs.version }}
+    steps:
+      - uses: actions/checkout@v4
+        if: github.event_name != 'pull_request'
+        with:
+          fetch-depth: 0
+      - id: version
+        run: |
+          if [ "${GITHUB_EVENT_NAME}" = "pull_request" ]; then
+            version=""
+          elif [ "${GITHUB_REF_TYPE}" = "tag" ]; then
+            version="${GITHUB_REF_NAME#v}"
+          else
+            latest="$(git tag -l 'v*' --sort=-version:refname | grep -E '^v[0-9]+\.[0-9]+\.[0-9]+$' | head -n 1 || true)"
+            if [ -z "${latest}" ]; then
+              echo "::error::No vX.Y.Z git tag found; push the initial version tag first (e.g. git tag v0.1.0 && git push origin v0.1.0)."
+              exit 1
+            fi
+            IFS=. read -r major minor patch <<< "${latest#v}"
+            version="${major}.${minor}.$((patch + 1))"
+          fi
+          echo "version=${version}" >> "$GITHUB_OUTPUT"
+          echo "Release version: ${version:-<none>}"
+
+  docker:
+    needs: [test, version]
     runs-on: ubuntu-latest
     strategy:
       matrix:
@@ -84,7 +124,7 @@ jobs:
           tags: |
             type=ref,event=branch
             type=ref,event=pr
-            type=semver,pattern={{version}}
+            type=raw,value=${{ needs.version.outputs.version }},enable=${{ needs.version.outputs.version != '' }}
             type=sha
       - uses: docker/build-push-action@v6
         with:
@@ -95,3 +135,42 @@ jobs:
           labels: ${{ steps.meta.outputs.labels }}
           cache-from: type=gha
           cache-to: type=gha,mode=max
+
+  chart:
+    # Publish the chart only after both images for the release version are in GHCR.
+    needs: [test, docker, version]
+    if: github.event_name != 'pull_request'
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: azure/setup-helm@v4
+      - uses: docker/login-action@v3
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+      - name: Package and push Helm chart
+        env:
+          VERSION: ${{ needs.version.outputs.version }}
+        run: |
+          helm package deploy/helm/brdysch --destination dist/chart --version "${VERSION}" --app-version "${VERSION}"
+          helm push "dist/chart/brdysch-${VERSION}.tgz" "oci://ghcr.io/${{ github.repository_owner }}/charts"
+
+  tag:
+    # Main only: tag the commit once images and chart are published. Tags pushed with GITHUB_TOKEN
+    # do not trigger another workflow run, so this cannot loop.
+    needs: [docker, chart, version]
+    if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - name: Create and push release tag
+        env:
+          VERSION: ${{ needs.version.outputs.version }}
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git tag "v${VERSION}"
+          git push origin "v${VERSION}"

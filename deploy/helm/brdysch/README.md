@@ -22,8 +22,13 @@ helm upgrade --install brdysch deploy/helm/brdysch \
   --set database.existingSecretKey=DATABASE_URL
 ```
 
-For pinning images, CI publishes `main`, `sha-<commit>` and `v*` tags to
-`ghcr.io/murtll/brdysch-server` and `ghcr.io/murtll/brdysch-client`.
+On every push to `main` CI derives the next patch version from existing `vX.Y.Z` git tags (the
+first tag must be pushed by hand; the job fails if there are none) or uses a pushed `vX.Y.Z` tag
+as-is, publishes image tags `X.Y.Z` to
+`ghcr.io/murtll/brdysch-server` and `ghcr.io/murtll/brdysch-client`, packages this chart as OCI
+`oci://ghcr.io/murtll/charts/brdysch` with version and appVersion `X.Y.Z`, and pushes the git tag.
+Leaving `server.image.tag` / `client.image.tag` empty makes the pods use the chart's appVersion,
+so the infra repository's `OCIRepository` (semver range) upgrades the whole release automatically.
 If the packages are private, create a pull secret and pass it via `imagePullSecrets`.
 
 ## Database

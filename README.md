@@ -229,7 +229,12 @@ The live GitOps setup lives in **[murtll/brdysch-infra](https://github.com/murtl
 Flux CD v2, Traefik, cert-manager, local-path-provisioner, PostgreSQL, RustFS and the brdysch
 HelmRelease (chart pulled from this repository at `deploy/helm/brdysch`). Secrets there are sops/age
 encrypted dotenv files; SMTP, S3 and database credentials are injected through the chart's
-`server.extraEnv` / `server.extraEnvFrom`.
+`server.extraEnv` / `server.extraEnvFrom`. Every push to `main` releases automatically: CI computes the next patch tag from the existing
+`vX.Y.Z` tags (it fails if there are none — push the initial tag once, e.g. `v0.1.0`), publishes
+image tags `X.Y.Z` and the chart as `oci://ghcr.io/murtll/charts/brdysch` version `X.Y.Z`, then
+pushes the `vX.Y.Z` git tag; the infra repository's `OCIRepository` tracks the highest semver chart
+tag and rolls it out automatically. Pushing a `vX.Y.Z` tag by hand builds that exact version
+(useful for the initial release or a minor/major bump).
 
 The client image renders its nginx config from `deploy/nginx.conf` at start, substituting
 `BRDYSCH_SERVER_URL` (default `http://server:3000`, the chart sets it to the in-cluster server Service).

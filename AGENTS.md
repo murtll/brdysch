@@ -20,7 +20,7 @@ pnpm run uploads:migrate  # copy legacy data/uploads blobs into S3-compatible st
 - **`tsx` CLI does not work in the build sandbox** (its IPC needs a unix socket). Run TS through `node --import tsx <file>`, which the package scripts already do.
 - **No TCP binds in the sandbox**: never start the server or `vite` there. Verify with `tsc`, `vitest`, `vite build`, and fastify `app.inject()`.
 - `.env` is optional and loaded with `node --env-file-if-exists=.env`; keep that flag when adding scripts.
-- Production infra (Flux CD, Traefik, cert-manager, PostgreSQL, RustFS, HelmRelease) lives in **murtll/brdysch-infra**; this repo only carries the app and the `deploy/helm/brdysch` chart.
+- Production infra (Flux CD, Traefik, cert-manager, PostgreSQL, RustFS, HelmRelease) lives in **murtll/brdysch-infra**; this repo only carries the app and the `deploy/helm/brdysch` chart. Pushes to `main` auto-release: CI bumps the patch `vX.Y.Z` tag, publishes images `X.Y.Z` and the OCI chart, and the infra `OCIRepository` (semver range) rolls it out.
 - Uploads live in S3-compatible object storage (RustFS, `S3_*` env). `pnpm test` needs a reachable store (default `http://localhost:9000`, `rustfsadmin`/`rustfsadmin`); tests isolate themselves with per-file buckets via `createTestBucket`/`dropTestBucket` in `server/db/testHelpers.ts`.
 - `DATABASE_URL` is read at import time — set it *before* importing `server/app.ts` or `server/db/index.ts` (tests use `createTestSchema` in `server/db/testHelpers.ts`, which sets a per-file schema and rewrites `DATABASE_URL` before a dynamic import inside `beforeAll`).
 
