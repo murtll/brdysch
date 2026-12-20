@@ -402,10 +402,11 @@ export function usePointerInteraction(
           const top = Math.min(startWorld.y, current.y);
           const relative = [startWorld.x - left, startWorld.y - top, current.x - left, current.y - top];
           const store = useBoardStore.getState();
+          const ui = useUiStore.getState();
           const id = store.createElementAt(
             "arrow",
             { x: left, y: top },
-            { points: roundPoints(relative), stroke: useUiStore.getState().drawColor },
+            { points: roundPoints(relative), stroke: ui.drawColor, arrowhead: ui.arrowKind },
           );
           if (id !== "") store.setSelection([id]);
         },
