@@ -1,0 +1,124 @@
+# Default values for the brdysch application chart.
+# PostgreSQL and S3-compatible storage (RustFS) are deployed separately; point the app at them
+# through the `database` and `server.extraEnv` blocks below.
+
+nameOverride: ""
+fullnameOverride: ""
+imagePullSecrets: []
+
+serviceAccount:
+  create: true
+  name: ""
+  annotations: {}
+
+server:
+  # One replica on purpose: Socket.IO rooms, presence and the auth rate limiter are in-process,
+  # and the uploads PVC is ReadWriteOnce.
+  replicas: 1
+  image:
+    repository: ghcr.io/murtll/brdysch-server
+    # CI publishes `main`, `sha-<commit>` and `v*` tags; pin the sha tag for production.
+    tag: main
+    pullPolicy: IfNotPresent
+  # Session cookie is Secure by default (NODE_ENV=production); set false only for plain HTTP.
+  cookieSecure: true
+  sessionTtlDays: 30
+  # Extra env vars (for example object storage settings from the S3 branch).
+  extraEnv: []
+  # extraEnv:
+  #   - name: S3_ENDPOINT
+  #     value: http://rustfs-svc.storage.svc.cluster.local:9000
+  #   - name: S3_SECRET_KEY
+  #     valueFrom:
+  #       secretKeyRef:
+  #         name: rustfs-secret
+  #         key: RUSTFS_SECRET_KEY
+  extraEnvFrom: []
+  podAnnotations: {}
+  podSecurityContext:
+    runAsNonRoot: true
+    runAsUser: 1000
+    runAsGroup: 1000
+    fsGroup: 1000
+    fsGroupChangePolicy: OnRootMismatch
+    seccompProfile:
+      type: RuntimeDefault
+  securityContext:
+    allowPrivilegeEscalation: false
+    readOnlyRootFilesystem: true
+    capabilities:
+      drop: ["ALL"]
+  resources:
+    requests:
+      cpu: 100m
+      memory: 256Mi
+    limits:
+      cpu: "1"
+      memory: 512Mi
+  nodeSelector: {}
+  tolerations: []
+  affinity: {}
+
+client:
+  replicas: 2
+  image:
+    repository: ghcr.io/murtll/brdysch-client
+    tag: main
+    pullPolicy: IfNotPresent
+  # Upstream nginx proxies /api, /uploads and /socket.io here; defaults to the in-chart server Service.
+  serverUrl: ""
+  podAnnotations: {}
+  podSecurityContext:
+    seccompProfile:
+      type: RuntimeDefault
+  # The stock nginx image starts as root (binds :80, renders the config template, drops to nginx workers),
+  # so capabilities stay default here.
+  securityContext:
+    allowPrivilegeEscalation: false
+  resources:
+    requests:
+      cpu: 50m
+      memory: 32Mi
+    limits:
+      cpu: 250m
+      memory: 128Mi
+  nodeSelector: {}
+  tolerations: []
+  affinity: {}
+
+database:
+  # Highest priority: a Secret holding the full connection string.
+  existingSecret: ""
+  existingSecretKey: DATABASE_URL
+  # Alternative: the full URL as a value (it will be visible in the Pod spec).
+  url: ""
+  # Otherwise the URL is composed as postgres://USER:PASSWORD@HOST:PORT/NAME[?sslmode=...].
+  host: postgresql.default.svc.cluster.local
+  port: 5432
+  name: brdysch
+  user: brdysch
+  # Provide one of: inline password (rendered into a chart-managed Secret), or an existing Secret.
+  password: ""
+  passwordSecret: ""
+  passwordKey: password
+  sslMode: ""
+
+persistence:
+  enabled: true
+  existingClaim: ""
+  size: 10Gi
+  accessModes:
+    - ReadWriteOnce
+  storageClassName: ""
+
+ingress:
+  enabled: true
+  className: traefik
+  host: brdysch.example.com
+  # cert-manager ClusterIssuer name; adds cert-manager.io/cluster-issuer.
+  clusterIssuer: letsencrypt
+  annotations: {}
+  tls:
+    enabled: true
+    # Defaults to <fullname>-tls.
+    secretName: ""
