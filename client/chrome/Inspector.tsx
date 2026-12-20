@@ -1,4 +1,12 @@
-import { SHAPE_FILLS, STICKY_COLORS, STROKE_COLORS, TEXT_COLORS } from "@shared/constants";
+import {
+  FLASHCARD_BACK_COLOR,
+  FLASHCARD_COLORS,
+  FLASHCARD_FRONT_COLOR,
+  SHAPE_FILLS,
+  STICKY_COLORS,
+  STROKE_COLORS,
+  TEXT_COLORS,
+} from "@shared/constants";
 import { isElementLocked } from "@shared/elements";
 import { can } from "@shared/permissions";
 import type {
@@ -876,6 +884,23 @@ function FlashcardsEditor({
         >
           Add card
         </Button>
+      </div>
+      <Section>Card colours</Section>
+      <div className="flex flex-col gap-2">
+        <Swatches
+          label="Front colour"
+          colors={FLASHCARD_COLORS}
+          value={element.data.frontColor ?? FLASHCARD_FRONT_COLOR}
+          disabled={controlDisabled}
+          onChange={(frontColor) => patch({ data: { frontColor } })}
+        />
+        <Swatches
+          label="Back colour"
+          colors={FLASHCARD_COLORS}
+          value={element.data.backColor ?? FLASHCARD_BACK_COLOR}
+          disabled={controlDisabled}
+          onChange={(backColor) => patch({ data: { backColor } })}
+        />
       </div>
       <ControlRow element={element} disabled={controlDisabled} />
     </>

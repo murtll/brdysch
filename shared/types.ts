@@ -223,6 +223,9 @@ export interface FlashcardsData {
   order: number[];
   index: number;
   flipped: boolean;
+  /** Widget-wide side colours; absent on older elements and resolved to the defaults. */
+  frontColor?: string;
+  backColor?: string;
 }
 
 export interface WheelData {

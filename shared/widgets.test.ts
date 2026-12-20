@@ -188,6 +188,14 @@ describe("flashcards navigation", () => {
     expect(back.data.index).toBe(2);
     expect(back.data.order).toEqual([2, 0, 1]);
   });
+
+  it("accepts optional widget-wide side colours and rejects non-hex ones", () => {
+    expect(validateWidgetData("flashcards", { ...deck, frontColor: "#fde68a", backColor: "#bbf7d0" })).toBeNull();
+    // Older elements have no colour fields and must stay valid.
+    expect(validateWidgetData("flashcards", deck)).toBeNull();
+    expect(validateWidgetData("flashcards", { ...deck, frontColor: "yellow" })).not.toBeNull();
+    expect(validateWidgetData("flashcards", { ...deck, backColor: 42 })).not.toBeNull();
+  });
 });
 
 describe("quiz control guards", () => {

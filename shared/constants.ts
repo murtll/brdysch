@@ -24,6 +24,10 @@ export const SHAPE_FILLS = ["#ffffff", "#fde68a", "#bbf7d0", "#bfdbfe", "#fbcfe8
 export const STROKE_COLORS = ["#111827", "#dc2626", "#2563eb", "#16a34a", "#f59e0b", "#7c3aed"];
 export const TEXT_COLORS = ["#111827", "#374151", "#dc2626", "#ea580c", "#f59e0b", "#16a34a", "#0891b2", "#2563eb", "#7c3aed", "#db2777"];
 
+export const FLASHCARD_FRONT_COLOR = "#f5f5f5";
+export const FLASHCARD_BACK_COLOR = "#bfdbfe";
+export const FLASHCARD_COLORS = ["#f5f5f5", "#fde68a", "#bbf7d0", "#bfdbfe", "#fbcfe8", "#ddd6fe"];
+
 export const PRESENCE_COLORS = [
   "#e11d48",
   "#9333ea",

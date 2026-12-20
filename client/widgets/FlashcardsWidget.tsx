@@ -1,5 +1,6 @@
 import { useEffect, useState } from "react";
 
+import { FLASHCARD_BACK_COLOR, FLASHCARD_FRONT_COLOR } from "@shared/constants";
 import { can } from "@shared/permissions";
 import type { FlashcardsElement } from "@shared/types";
 
@@ -12,17 +13,25 @@ interface CardFaceProps {
   text: string;
   visible: boolean;
   caption: string;
+  color: string;
+  /** The back face starts rotated away so the deck reads front-first. */
+  back?: boolean;
 }
 
-function CardFace({ text, visible, caption }: CardFaceProps) {
+function CardFace({ text, visible, caption, color, back = false }: CardFaceProps) {
   return (
     <div
-      className="pointer-events-none absolute inset-0 flex flex-col items-center justify-center gap-2 rounded-md border border-neutral-200 bg-neutral-50 px-4 text-center"
-      style={{ opacity: visible ? 1 : 0, transition: "opacity 250ms ease-in-out" }}
+      className="pointer-events-none absolute inset-0 flex flex-col items-center justify-center gap-2 rounded-md border border-neutral-300 px-4 text-center"
+      style={{
+        backgroundColor: color,
+        backfaceVisibility: "hidden",
+        WebkitBackfaceVisibility: "hidden",
+        transform: back ? "rotateY(180deg)" : undefined,
+      }}
       aria-hidden={!visible}
     >
       <span className="text-2xl leading-snug text-neutral-900">{text}</span>
-      <span className="text-[10px] uppercase tracking-wider text-neutral-400">{caption}</span>
+      <span className="text-[10px] uppercase tracking-wider text-neutral-500">{caption}</span>
     </div>
   );
 }
@@ -73,9 +82,30 @@ export function FlashcardsWidget({ element }: { element: FlashcardsElement }) {
                 "relative min-h-[60%] flex-1 rounded-md text-left transition-shadow",
                 canFlip && connection === "online" ? "cursor-pointer hover:shadow-sm" : "cursor-default",
               ].join(" ")}
+              style={{ perspective: "1200px" }}
             >
-              <CardFace text={card.front} visible={!data.flipped} caption="Front" />
-              <CardFace text={card.back} visible={data.flipped} caption="Back" />
+              <div
+                className="absolute inset-0"
+                style={{
+                  transformStyle: "preserve-3d",
+                  transform: data.flipped ? "rotateY(180deg)" : "rotateY(0deg)",
+                  transition: "transform 450ms cubic-bezier(0.4, 0, 0.2, 1)",
+                }}
+              >
+                <CardFace
+                  text={card.front}
+                  visible={!data.flipped}
+                  caption="Front"
+                  color={data.frontColor ?? FLASHCARD_FRONT_COLOR}
+                />
+                <CardFace
+                  text={card.back}
+                  visible={data.flipped}
+                  caption="Back"
+                  color={data.backColor ?? FLASHCARD_BACK_COLOR}
+                  back
+                />
+              </div>
             </button>
             <p className="shrink-0 text-center text-[11px] text-neutral-400">
               Card {position + 1}/{count} · click to flip

@@ -1,7 +1,8 @@
 // Pure widget state machine, scoring and geometry helpers. Shared by server (authoritative
 // actions/scoring) and client (rendering, local scoring previews). No Date.now(): callers inject `now`.
 
-import { WHEEL_DURATION_MS } from "./constants";
+import { FLASHCARD_BACK_COLOR, FLASHCARD_FRONT_COLOR, WHEEL_DURATION_MS } from "./constants";
+import { isHexColor } from "./richtext";
 import type {
   ClozeData,
   FlashcardsData,
@@ -53,7 +54,15 @@ export class WidgetActionError extends Error {
 // Factories, not shared literals: every widget element owns its data arrays.
 const WIDGET_DEFAULTS: { [K in WidgetKind]: () => WidgetDataMap[K] } = {
   quiz: () => ({ title: "Quiz", questions: [], phase: "idle", currentIndex: 0 }),
-  flashcards: () => ({ title: "Flashcards", cards: [], order: [], index: 0, flipped: false }),
+  flashcards: () => ({
+    title: "Flashcards",
+    cards: [],
+    order: [],
+    index: 0,
+    flipped: false,
+    frontColor: FLASHCARD_FRONT_COLOR,
+    backColor: FLASHCARD_BACK_COLOR,
+  }),
   wheel: () => ({
     title: "Wheel",
     segments: ["1", "2", "3", "4", "5", "6"],
@@ -591,6 +600,12 @@ function checkFlashcardsData(data: Fields): string | null {
   const orderError = checkOrder(data["order"], "order", cards.length);
   if (orderError !== null) return orderError;
   if (typeof data["flipped"] !== "boolean") return "flipped must be a boolean";
+  for (const field of ["frontColor", "backColor"] as const) {
+    const color = data[field];
+    if (color !== undefined && (typeof color !== "string" || !isHexColor(color))) {
+      return `${field} must be a hex colour`;
+    }
+  }
   const order = data["order"] as unknown[];
   return checkPosition(data["index"], "index", order.length > 0 ? order.length : cards.length);
 }
