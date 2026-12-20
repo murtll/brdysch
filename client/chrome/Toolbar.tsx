@@ -24,6 +24,7 @@ import {
 } from "lucide-react";
 import { useState, type ReactNode } from "react";
 import { AlphaSlider } from "@/components/AlphaSlider";
+import { ColorSwatch } from "@/components/ColorSwatch";
 import { useBoardStore } from "@/store/boardStore";
 import { useColorHistory } from "@/store/colorHistory";
 import { useUiStore, type ShapeKind } from "@/store/uiStore";
@@ -191,11 +192,12 @@ export function Toolbar() {
                 aria-pressed={drawColor === color}
                 onClick={() => pickDrawColor(color)}
                 className={clsx(
-                  "h-5 w-5 cursor-pointer rounded-xs border",
+                  "h-5 w-5 cursor-pointer overflow-hidden rounded-xs border",
                   drawColor === color ? "border-ink ring-2 ring-accent" : "border-line",
                 )}
-                style={{ backgroundColor: color }}
-              />
+              >
+                <ColorSwatch color={color} className="h-full w-full" />
+              </button>
             ))}
           </div>
         </>

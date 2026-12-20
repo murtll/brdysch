@@ -9,6 +9,7 @@ import { isElementLocked } from "@shared/elements";
 import { can } from "@shared/permissions";
 import type { StickyElement, TextElement } from "@shared/types";
 import { useBoardStore } from "@/store/boardStore";
+import { ColorSwatch } from "@/components/ColorSwatch";
 import { useColorHistory } from "@/store/colorHistory";
 
 const LIVE_PATCH_MS = 120;
@@ -363,9 +364,10 @@ export function TextEditor({ element }: { element: StickyElement | TextElement }
                       aria-label={`Recent colour ${color}`}
                       onMouseDown={(event) => event.preventDefault()}
                       onClick={() => applyColor(color)}
-                      className="h-5 w-5 cursor-pointer rounded-xs border border-line"
-                      style={{ backgroundColor: color }}
-                    />
+                      className="h-5 w-5 cursor-pointer overflow-hidden rounded-xs border border-line"
+                    >
+                      <ColorSwatch color={color} className="h-full w-full" />
+                    </button>
                   ))
                 )}
               </div>

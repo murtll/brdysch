@@ -46,6 +46,7 @@ import {
 } from "lucide-react";
 import { useEffect, useRef, useState, type ReactNode } from "react";
 import { AlphaSlider } from "@/components/AlphaSlider";
+import { ColorSwatch } from "@/components/ColorSwatch";
 import { Button } from "@/components/Button";
 import { Field, Input, Select, TextArea } from "@/components/Field";
 import { emitWidgetControl } from "@/realtime/socket";
@@ -182,13 +183,13 @@ function Swatches({
                 onChange(color);
               }}
               className={clsx(
-                "relative h-5 w-5 cursor-pointer overflow-hidden rounded-xs border",
+                "h-5 w-5 cursor-pointer overflow-hidden rounded-xs border",
                 value === color ? "border-ink ring-2 ring-accent" : "border-line",
                 disabled && "cursor-not-allowed opacity-50",
               )}
               title={color}
             >
-              <span className="absolute inset-0" style={{ backgroundColor: color }} />
+              <ColorSwatch color={color} className="h-full w-full" />
             </button>
           ))}
         </div>
