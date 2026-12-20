@@ -1,4 +1,4 @@
-# Default values for the brdysch application chart.
+# Default values for the Brdysch application chart.
 # PostgreSQL and S3-compatible storage (RustFS) are deployed separately; point the app at them
 # through the `database` and `server.extraEnv` blocks below. Uploads are stored in the object
 # storage bucket, so the server needs no persistent volume.

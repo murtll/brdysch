@@ -1,6 +1,6 @@
 apiVersion: v2
 name: brdysch
-description: brdysch collaborative whiteboard — Fastify/Socket.IO server and nginx web client
+description: Brdysch collaborative whiteboard — Fastify/Socket.IO server and nginx web client
 type: application
 version: 0.1.0
 appVersion: "0.1.0"

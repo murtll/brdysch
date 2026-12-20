@@ -1,5 +1,6 @@
 import { clsx } from "clsx";
 import { Loader2 } from "lucide-react";
+import { BrandCorner } from "@/components/Brand";
 
 export interface SpinnerProps {
   size?: number;
@@ -17,7 +18,8 @@ export function Spinner({ size = 16, className, label }: SpinnerProps) {
 
 export function FullPageSpinner({ label = "Loading" }: { label?: string }) {
   return (
-    <div className="flex h-full w-full flex-col items-center justify-center gap-3 bg-surface-sunken">
+    <div className="relative flex h-full w-full flex-col items-center justify-center gap-3 bg-surface-sunken">
+      <BrandCorner />
       <Spinner size={28} label={label} />
       <p className="text-[13px] text-ink-muted">{label}</p>
     </div>

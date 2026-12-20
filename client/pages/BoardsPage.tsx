@@ -5,6 +5,7 @@ import { Link, useNavigate } from "react-router-dom";
 import { listBoards, createBoard } from "@/api/boards";
 import { describeApiError } from "@/api/client";
 import { Avatar } from "@/components/Avatar";
+import { Brand } from "@/components/Brand";
 import { Button } from "@/components/Button";
 import { Field, Input } from "@/components/Field";
 import { Modal } from "@/components/Modal";
@@ -67,7 +68,11 @@ export function BoardsPage() {
     <main className="min-h-full bg-surface-sunken">
       <header className="border-b border-line bg-surface">
         <div className="mx-auto flex h-14 w-full max-w-5xl items-center justify-between gap-4 px-5">
-          <h1 className="text-[15px] font-semibold text-ink">Your boards</h1>
+          <div className="flex items-center gap-3">
+            <Brand />
+            <span className="h-5 w-px bg-line" aria-hidden="true" />
+            <h1 className="text-[15px] font-semibold text-ink">Your boards</h1>
+          </div>
           <div className="flex items-center gap-3">
             {user ? (
               <span className="flex items-center gap-2 text-[13px] text-ink-soft">

@@ -1,9 +1,9 @@
 import { can } from "@shared/permissions";
-import { ArrowLeft, Share2 } from "lucide-react";
+import { Share2 } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
-import { Link } from "react-router-dom";
 import { renameBoard } from "@/api/boards";
 import { describeApiError } from "@/api/client";
+import { Brand } from "@/components/Brand";
 import { Button } from "@/components/Button";
 import { useBoardStore } from "@/store/boardStore";
 import { useUiStore } from "@/store/uiStore";
@@ -65,13 +65,8 @@ export function TopBar() {
 
   return (
     <header className="relative z-20 flex h-12 shrink-0 items-center gap-3 border-b border-line bg-surface px-3">
-      <Link
-        to="/boards"
-        aria-label="Back to boards"
-        className="flex h-8 w-8 items-center justify-center rounded-sm text-ink-soft hover:bg-surface-muted"
-      >
-        <ArrowLeft size={16} />
-      </Link>
+      <Brand />
+      <span className="h-5 w-px bg-line" aria-hidden="true" />
 
       {can(role, "board:rename") && editing ? (
         <input

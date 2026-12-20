@@ -1,10 +1,19 @@
 import { createTransport, type SentMessageInfo, type Transporter } from "nodemailer";
 import { config } from "./config";
 
+export interface MailAttachment {
+  filename: string;
+  content: Buffer;
+  contentType: string;
+  cid: string;
+}
+
 export interface MailMessage {
   to: string;
   subject: string;
   text: string;
+  html?: string;
+  attachments?: MailAttachment[];
 }
 
 export function isMailConfigured(): boolean {

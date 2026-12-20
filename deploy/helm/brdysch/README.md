@@ -1,12 +1,12 @@
-# brdysch Helm chart
+# Brdysch Helm chart
 
-Deploys the brdysch application only: the Fastify/Socket.IO server and the nginx web client.
+Deploys the Brdysch application only: the Fastify/Socket.IO server and the nginx web client.
 PostgreSQL and S3-compatible storage (RustFS) are installed separately; the chart is wired to
 external services through `database.*` and `server.extraEnv`.
 
 The production GitOps setup using this chart lives in
 [`murtll/brdysch-infra`](https://github.com/murtll/brdysch-infra) (Flux CD v2: Traefik,
-cert-manager, PostgreSQL, RustFS and the brdysch HelmRelease; secrets are sops/age encrypted).
+cert-manager, PostgreSQL, RustFS and the Brdysch HelmRelease; secrets are sops/age encrypted).
 
 ## Install
 
@@ -100,7 +100,7 @@ server:
           name: brdysch-smtp
           key: SMTP_PASS
     - name: SMTP_FROM
-      value: "brdysch <no-reply@example.com>"
+      value: "Brdysch <no-reply@example.com>"
 ```
 
 `SMTP_FROM` must be a sender verified with the SMTP provider. In production (`NODE_ENV=production`

@@ -44,7 +44,7 @@ export const config = {
     secure: readSmtpSecure(smtpPort),
     user: process.env.SMTP_USER?.trim() || "",
     pass: process.env.SMTP_PASS ?? "",
-    from: process.env.SMTP_FROM?.trim() || "brdysch <no-reply@brdysch.local>",
+    from: process.env.SMTP_FROM?.trim() || "Brdysch <no-reply@brdysch.local>",
     requireTls: readBool("SMTP_REQUIRE_TLS", true),
   },
   /** Google OAuth code flow; an empty client id hides the Google button (GET /auth/providers). */

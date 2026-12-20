@@ -1,7 +1,7 @@
 import { useState, type FormEvent } from "react";
 import { Link, Navigate, useNavigate, useSearchParams } from "react-router-dom";
 import { describeApiError, errorCodeOf, errorText } from "@/api/client";
-import { Button } from "@/components/Button";
+import { BrandCorner } from "@/components/Brand";import { Button } from "@/components/Button";
 import { GoogleButton } from "@/components/GoogleButton";
 import { EmailVerification } from "@/components/EmailVerification";
 import { Field, Input } from "@/components/Field";
@@ -47,7 +47,8 @@ export function LoginPage() {
   };
 
   return (
-    <main className="flex min-h-full items-center justify-center bg-surface-sunken px-4 py-10">
+    <main className="relative flex min-h-full items-center justify-center bg-surface-sunken px-4 py-10">
+      <BrandCorner />
       <div className="w-full max-w-sm rounded-md border border-line bg-surface p-6 shadow-sm">
         {pendingEmail !== null ? (
           <EmailVerification
@@ -61,7 +62,7 @@ export function LoginPage() {
         ) : (
           <>
             <h1 className="text-lg font-semibold text-ink">Sign in</h1>
-            <p className="mt-1 text-[13px] text-ink-muted">Collaborative whiteboard for English lessons.</p>
+            <p className="mt-1 text-[13px] text-ink-muted">Collaborative whiteboard.</p>
 
             <div className="mt-5">
               <GoogleButton next={next} />
