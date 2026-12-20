@@ -7,7 +7,7 @@ metadata:
     app.kubernetes.io/component: server
 spec:
   # Realtime state (Socket.IO rooms, presence, auth rate limiter) lives in process memory,
-  # so the server runs as a single replica.
+  # so the server runs as a single replica; Recreate avoids two pods overlapping during a rollout.
   replicas: {{ .Values.server.replicas }}
   strategy:
     type: Recreate
@@ -51,8 +51,6 @@ spec:
               value: production
             - name: PORT
               value: "3000"
-            - name: DATA_DIR
-              value: /app/data
             - name: COOKIE_SECURE
               value: {{ .Values.server.cookieSecure | quote }}
             - name: SESSION_TTL_DAYS
@@ -105,18 +103,10 @@ spec:
           resources:
             {{- toYaml .Values.server.resources | nindent 12 }}
           volumeMounts:
-            - name: uploads
-              mountPath: /app/data/uploads
+            # Uploads live in object storage (S3/RustFS); only a scratch dir for esbuild/tsx is needed.
             - name: tmp
               mountPath: /tmp
       volumes:
-        - name: uploads
-          {{- if .Values.persistence.enabled }}
-          persistentVolumeClaim:
-            claimName: {{ include "brdysch.uploadsClaimName" . }}
-          {{- else }}
-          emptyDir: {}
-          {{- end }}
         - name: tmp
           emptyDir: {}
       {{- with .Values.server.nodeSelector }}

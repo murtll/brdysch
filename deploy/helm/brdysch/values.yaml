@@ -1,6 +1,7 @@
 # Default values for the brdysch application chart.
 # PostgreSQL and S3-compatible storage (RustFS) are deployed separately; point the app at them
-# through the `database` and `server.extraEnv` blocks below.
+# through the `database` and `server.extraEnv` blocks below. Uploads are stored in the object
+# storage bucket, so the server needs no persistent volume.
 
 nameOverride: ""
 fullnameOverride: ""
@@ -12,8 +13,8 @@ serviceAccount:
   annotations: {}
 
 server:
-  # One replica on purpose: Socket.IO rooms, presence and the auth rate limiter are in-process,
-  # and the uploads PVC is ReadWriteOnce.
+  # One replica on purpose: Socket.IO rooms, presence and the auth rate limiter are in-process.
+  # Uploads are stored in S3-compatible object storage (RustFS), so the server is stateless.
   replicas: 1
   image:
     repository: ghcr.io/murtll/brdysch-server
@@ -102,14 +103,6 @@ database:
   passwordSecret: ""
   passwordKey: password
   sslMode: ""
-
-persistence:
-  enabled: true
-  existingClaim: ""
-  size: 10Gi
-  accessModes:
-    - ReadWriteOnce
-  storageClassName: ""
 
 ingress:
   enabled: true

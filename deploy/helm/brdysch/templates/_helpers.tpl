@@ -49,10 +49,6 @@ app.kubernetes.io/instance: {{ .Release.Name }}
 {{- end }}
 {{- end }}
 
-{{- define "brdysch.uploadsClaimName" -}}
-{{- default (printf "%s-uploads" (include "brdysch.fullname" .)) .Values.persistence.existingClaim }}
-{{- end }}
-
 {{/* Chart-managed password Secret is rendered only for the parts-based DATABASE_URL with an inline password. */}}
 {{- define "brdysch.managedDbSecret" -}}
 {{- if and (not .Values.database.url) (not .Values.database.existingSecret) (not .Values.database.passwordSecret) .Values.database.password }}true{{- end }}

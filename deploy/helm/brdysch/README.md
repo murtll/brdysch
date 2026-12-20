@@ -50,12 +50,14 @@ Set `server.cookieSecure=false` only when running without TLS.
 
 ## Uploads and scaling
 
-The server keeps Socket.IO rooms, presence and the auth rate limiter in process memory and mounts
-the uploads PVC `ReadWriteOnce`, so it runs as a single replica with the `Recreate` strategy.
+Uploads are stored in S3-compatible object storage (see `server.extraEnv` for `S3_*`), so the server
+needs no persistent volume. It still keeps Socket.IO rooms, presence and the auth rate limiter in
+process memory, so it runs as a single replica with the `Recreate` strategy.
 
-## Wiring object storage (S3 branch)
+## Object storage
 
-Put object storage settings into `server.extraEnv` / `server.extraEnvFrom`, for example:
+Uploads require S3-compatible object storage; put the settings into
+`server.extraEnv` / `server.extraEnvFrom`, for example:
 
 ```yaml
 server:
@@ -63,7 +65,7 @@ server:
     - name: S3_ENDPOINT
       value: http://rustfs-svc.storage.svc.cluster.local:9000
     - name: S3_BUCKET
-      value: brdysch
+      value: brdysch-uploads
   extraEnvFrom:
     - secretRef:
         name: brdysch-s3
