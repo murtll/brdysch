@@ -36,4 +36,16 @@ describe("verification codes", () => {
     expect(mail.text).toContain("Ms. Rivera");
     expect(mail.text).toContain("654321");
   });
+
+  it("sends an HTML version with the code, an inlined logo and escaped name", () => {
+    const mail = verificationEmail('<Rivera & "Co">', "654321");
+    expect(mail.html).toContain("654321");
+    expect(mail.html).toContain("&lt;Rivera &amp; &quot;Co&quot;&gt;");
+    expect(mail.html).not.toContain('<Rivera');
+    const logo = mail.attachments?.find((attachment) => attachment.cid === "brdysch-logo");
+    expect(logo?.contentType).toBe("image/png");
+    expect(mail.html).toContain(`cid:${logo?.cid}`);
+    expect(mail.html).not.toContain("../assets/mail-logo.png");
+    expect(mail.html).not.toMatch(/\{\{\w+\}\}/);
+  });
 });

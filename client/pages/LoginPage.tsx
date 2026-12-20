@@ -57,7 +57,7 @@ export function LoginPage() {
         ) : (
           <>
             <h1 className="text-lg font-semibold text-ink">Sign in</h1>
-            <p className="mt-1 text-[13px] text-ink-muted">Collaborative whiteboard for English lessons.</p>
+            <p className="mt-1 text-[13px] text-ink-muted">Collaborative whiteboard.</p>
 
             <form className="mt-5 flex flex-col gap-4" onSubmit={submit} noValidate>
               {error ? (

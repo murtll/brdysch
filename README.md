@@ -1,13 +1,13 @@
-# brdysch — collaborative whiteboard for English lessons
+# Brdysch — collaborative whiteboard
 
-Miro-style infinite board, TypeScript end-to-end, self-hosted single process. Built for tutoring: teacher drives, students join by invite link, board doubles as lesson material (audio/video + interactive widgets).
+Miro-style infinite board, TypeScript end-to-end, self-hosted single process. Share a board by invite link, work together live and run interactive widgets right on the canvas.
 
 ## What it does
 
 - **Infinite canvas** — pan/zoom 10 %–400 % (wheel, ctrl+wheel, `+`/`-`/`0`, Fit), 8 px snap with `Alt` override, marquee/shift select, multi-move, 8-handle resize, z-order, copy/paste/duplicate.
 - **Elements** — sticky, text, rect/ellipse/triangle/diamond, arrow, freehand, image, audio, video.
 - **Audio/video** — upload (≤200 MB) or record in-browser (mic / webcam). Native controls; starting one media element pauses the rest.
-- **Teaching widgets** — multiple-choice quiz, flashcards, spinning wheel, matching pairs, word scramble / gap-fill, countdown timer. Teacher controls run server-side, so every participant sees the same state; students answer in a private answer sheet and the board shows aggregates.
+- **Interactive widgets** — multiple-choice quiz, flashcards, spinning wheel, matching pairs, word scramble / gap-fill, countdown timer. Teacher controls run server-side, so every participant sees the same state; students answer in a private answer sheet and the board shows aggregates.
 - **Sharing** — the teacher invites by email (account must exist) or by link with role + expiry; roles `teacher` / `student` (everyone edits the board; quiz/activity markup and controls stay teacher-only); live role change and instant revocation; email+password login (OAuth hook is one `user_identities` table away).
 - **Live collaboration** — element changes, cursors, selections, presence, reconnect resync from the board `rev`. Server-authoritative last-write-wins.
 
@@ -40,7 +40,7 @@ Production: `pnpm run build && pnpm start` → single process on `:3000` serving
 | `pnpm run build` | Vite build → `dist/client` |
 | `pnpm start` | production server (serves `dist/client`) |
 | `pnpm run seed` | idempotent demo data |
-| `pnpm test` | vitest (238 tests) |
+| `pnpm test` | vitest (239 tests) |
 | `pnpm run typecheck` | `tsc` for client and server projects |
 | `pnpm run db:reset` | drop and recreate the schema in the current database |
 | `pnpm run uploads:migrate` | copy legacy `data/uploads` blobs into object storage, then remove the local copies |
@@ -64,7 +64,7 @@ Copy `.env.example` → `.env`.
 | `SMTP_PORT` | `587` | SMTP port (Brevo: 587, Gmail: 587 or 465) |
 | `SMTP_SECURE` | `true` only for port 465 | implicit TLS (`false` = STARTTLS) |
 | `SMTP_USER` / `SMTP_PASS` | empty | SMTP login and password/key (Brevo: SMTP login + SMTP key) |
-| `SMTP_FROM` | `brdysch <no-reply@brdysch.local>` | sender address; must be verified with the SMTP provider |
+| `SMTP_FROM` | `Brdysch <no-reply@brdysch.local>` | sender address; must be verified with the SMTP provider |
 | `SMTP_REQUIRE_TLS` | `true` | STARTTLS required on non-secure ports; `false` only for a local mail catcher |
 | `COOKIE_SECURE` | `true` in production, else `false` | session cookie `Secure` flag |
 | `SESSION_TTL_DAYS` | `30` | sliding renewal when <15 days remain |
@@ -197,9 +197,9 @@ Not hardened for hostile internet exposure as-is: no TLS termination (put it beh
 ## Verification status
 
 - `pnpm run typecheck` clean (client + server projects).
-- `pnpm test` — 238 tests across 19 files: canvas math, element helpers, permissions matrix, invite rules, widget state machine/scoring/validation, board store (optimistic + rollback + rev), socket handlers (join/delta/LWW/forbidden/revocation), REST integration via `app.inject()` (auth, boards, members, invites, uploads gating, rate limiting, widget responses).
-- `pnpm run build` produces `dist/client` (~468 kB JS, ~31 kB CSS).
-- **Not exercised in a browser**: the build sandbox forbids TCP binds, so the UI was never clicked through. Run `pnpm run dev` and walk the feature list before trusting it in a lesson.
+- `pnpm test` — 239 tests across 19 files: canvas math, element helpers, permissions matrix, invite rules, widget state machine/scoring/validation, board store (optimistic + rollback + rev), socket handlers (join/delta/LWW/forbidden/revocation), REST integration via `app.inject()` (auth, boards, members, invites, uploads gating, rate limiting, widget responses).
+- `pnpm run build` produces `dist/client` (~508 kB JS, ~36 kB CSS).
+- **Not exercised in a browser**: the build sandbox forbids TCP binds, so the UI was never clicked through. Run `pnpm run dev` and walk the feature list before relying on it.
 
 ## Known limitations / next steps
 
@@ -226,7 +226,7 @@ with cert-manager). PostgreSQL and S3-compatible storage (RustFS) are installed 
 in through `database.*` and `server.extraEnv`; see `deploy/helm/brdysch/README.md`.
 
 The live GitOps setup lives in **[murtll/brdysch-infra](https://github.com/murtll/brdysch-infra)**:
-Flux CD v2, Traefik, cert-manager, local-path-provisioner, PostgreSQL, RustFS and the brdysch
+Flux CD v2, Traefik, cert-manager, local-path-provisioner, PostgreSQL, RustFS and the Brdysch
 HelmRelease (chart pulled from this repository at `deploy/helm/brdysch`). Secrets there are sops/age
 encrypted dotenv files; SMTP, S3 and database credentials are injected through the chart's
 `server.extraEnv` / `server.extraEnvFrom`.

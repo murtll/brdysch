@@ -1,4 +1,6 @@
 import { createHash, randomInt, timingSafeEqual } from "node:crypto";
+import { mailLogoAttachment, renderEmailHtml } from "../lib/emailTemplate";
+import type { MailMessage } from "../lib/mailer";
 
 export const VERIFICATION_CODE_TTL_MS = 15 * 60 * 1000;
 export const VERIFICATION_RESEND_COOLDOWN_MS = 60 * 1000;
@@ -25,16 +27,20 @@ export function verificationCodesMatch(expectedHash: string, userId: string, cod
   return actual.length === expected.length && timingSafeEqual(actual, expected);
 }
 
-export function verificationEmail(name: string, code: string): { subject: string; text: string } {
+const VERIFICATION_TEMPLATE = new URL("../emails/verification.html", import.meta.url);
+
+export function verificationEmail(name: string, code: string): Omit<MailMessage, "to"> {
   return {
-    subject: `Your brdysch confirmation code: ${code}`,
+    subject: `Your Brdysch confirmation code: ${code}`,
     text: [
       `Hi ${name},`,
       "",
       `Your email confirmation code is ${code}.`,
       "It expires in 15 minutes.",
       "",
-      "If you did not create a brdysch account, you can ignore this email.",
+      "If you did not create a Brdysch account, you can ignore this email.",
     ].join("\n"),
+    html: renderEmailHtml(VERIFICATION_TEMPLATE, { name, code }),
+    attachments: [mailLogoAttachment],
   };
 }

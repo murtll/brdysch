@@ -1,4 +1,4 @@
-# Miro-like Whiteboard for English Lessons — Architecture Spec
+# Miro-like Collaborative Whiteboard — Architecture Spec
 
 Single package, TypeScript end-to-end. Server is the source of truth for element state; client renders a hand-rolled infinite canvas. Every decision below is final: parallel slices implement against it without coordination.
 ## 0. Decisions log
@@ -56,7 +56,8 @@ shared/:   types.ts socket.ts constants.ts permissions.ts(+test) invite.ts(+test
            canvas.ts(+test) elements.ts(+test)                                         [C]
            widgets.ts(+test)                                                           [D]
 scripts/:  seed.ts   .env.example (root)                                          [A]
-server/:   index.ts app.ts  lib/{config,errors,ids,rateLimit,objectStore(+test),uploadStore(+test)}.ts     [A]
+server/:   index.ts app.ts  lib/{config,errors,ids,rateLimit,objectStore(+test),uploadStore(+test),mailer,emailTemplate}.ts
+           emails/*.html  assets/mail-logo.png                                         [A]
            db/{index,migrations(+test),users,sessions,boards,members,invites,elements,uploads,widgetResponses}.ts [A]
            auth/{password(+test),session}.ts                                            [A]
            services/{boards,elements,members,invites,uploads,widgets}.ts                [A]

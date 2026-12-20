@@ -1,6 +1,6 @@
 # AGENTS.md
 
-Conventions and traps for anyone (human or agent) changing brdysch. Read `architecture.md` for the full design; this file is the working rulebook.
+Conventions and traps for anyone (human or agent) changing Brdysch. Read `architecture.md` for the full design; this file is the working rulebook.
 
 ## Commands
 
@@ -56,7 +56,7 @@ pnpm run uploads:migrate  # copy legacy data/uploads blobs into S3-compatible st
 12. **Canvas coordinates come from the surface rect**, not the window: `viewportStore.setSurface()`/`surfaceOrigin()`/`viewportSize()`. `BoardCanvas` measures and registers it; everything else (fit, paste-at-cursor, create-at-centre) reads it.
 13. **Zoom API semantics**: `shared/canvas.zoomAt(v, anchor, nextK)` takes an absolute zoom; `zoomBy(v, anchor, factor)` takes a factor. `viewportStore.zoomAt` accepts a factor, `zoomTo` an absolute zoom.
 14. **`shared/elements.applyPatch` applies `x/y/w/h/z`** and clamps to `MIN_SIZE`; never re-implement patches in a store.
-14b. **Email confirmation is part of sign-up**: `POST /auth/register` creates an unverified user and emails a 6-digit code; login returns `email_not_verified` until `POST /auth/verify-email` succeeds. Codes are stored hashed (`server/db/verificationCodes.ts`), expire in 15 min with 5 attempts and a 60 s resend cooldown. Mail goes through `server/lib/mailer.ts` (SMTP from `SMTP_*`; with no `SMTP_HOST`, dev/test logs the message, production throws). `insertUser` needs `emailVerified: true` for seed/test accounts that should skip verification.
+14b. **Email confirmation is part of sign-up**: `POST /auth/register` creates an unverified user and emails a 6-digit code; login returns `email_not_verified` until `POST /auth/verify-email` succeeds. Codes are stored hashed (`server/db/verificationCodes.ts`), expire in 15 min with 5 attempts and a 60 s resend cooldown. Mail goes through `server/lib/mailer.ts` (SMTP from `SMTP_*`; with no `SMTP_HOST`, dev/test logs the message, production throws). HTML bodies are standalone templates in `server/emails/` (rendered by `server/lib/emailTemplate.ts`, logo inlined from `server/assets/mail-logo.png`). `insertUser` needs `emailVerified: true` for seed/test accounts that should skip verification.
 15. **Optimistic writes must roll back** on `{ok:false}` acks and toast the mapped error; no phantom elements.
 
 ## Adding an element kind

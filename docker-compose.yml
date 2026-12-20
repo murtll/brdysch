@@ -58,7 +58,7 @@ services:
       SMTP_SECURE: ${SMTP_SECURE:-false}
       SMTP_USER: ${SMTP_USER:-}
       SMTP_PASS: ${SMTP_PASS:-}
-      SMTP_FROM: ${SMTP_FROM:-brdysch <no-reply@brdysch.local>}
+      SMTP_FROM: ${SMTP_FROM:-Brdysch <no-reply@brdysch.local>}
     expose:
       - "3000"
 
