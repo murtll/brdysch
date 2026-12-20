@@ -1,4 +1,4 @@
-import { strokeDashArray } from "@shared/stroke";
+import { strokePaintStyle } from "@shared/stroke";
 import type { ShapeElement } from "@shared/types";
 
 export function ShapeView({ element }: { element: ShapeElement }) {
@@ -13,7 +13,7 @@ export function ShapeView({ element }: { element: ShapeElement }) {
     stroke: strokeWidth > 0 ? stroke : "none",
     strokeWidth,
     strokeLinejoin: "round" as const,
-    strokeDasharray: strokeDashArray(strokeDash, strokeWidth),
+    ...strokePaintStyle(strokeDash, strokeWidth),
   };
 
   return (

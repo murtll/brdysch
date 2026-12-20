@@ -1,4 +1,4 @@
-import { strokeDashArray } from "@shared/stroke";
+import { strokePaintStyle } from "@shared/stroke";
 import { useViewportStore } from "@/store/viewportStore";
 import type { FreehandElement } from "@shared/types";
 
@@ -36,9 +36,8 @@ export function FreehandView({ element }: { element: FreehandElement }) {
         fill="none"
         stroke={stroke}
         strokeWidth={strokeWidth}
-        strokeLinecap={strokeDash === "dotted" ? "round" : "butt"}
+        {...strokePaintStyle(strokeDash, strokeWidth)}
         strokeLinejoin="round"
-        strokeDasharray={strokeDashArray(strokeDash, strokeWidth)}
         pointerEvents="visibleStroke"
       />
     </svg>

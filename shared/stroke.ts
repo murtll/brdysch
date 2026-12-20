@@ -14,11 +14,22 @@ export function isStrokeDash(value: unknown): value is StrokeDash {
 export function strokeDashArray(dash: StrokeDash | undefined, strokeWidth: number): string | undefined {
   const width = Math.max(0.5, Number.isFinite(strokeWidth) ? strokeWidth : 1);
   if (dash === "dashed") return `${width * 3} ${width * 2}`;
-  if (dash === "dotted") return `${width * 0.01} ${width * 2}`;
+  // A near-zero dash with a round cap and a gap wider than the stroke renders as round dots.
+  if (dash === "dotted") return `0 ${width * 2}`;
   return undefined;
 }
 
 /** Dotted strokes need round caps to render as dots; every other pattern keeps the given cap. */
 export function strokeLineCap(dash: StrokeDash | undefined): "round" | "butt" {
-  return dash === "dotted" ? "round" : "round";
+  return dash === "dotted" ? "round" : "butt";
+}
+
+/** Dotted strokes follow the round-cap rule for every painted segment, whatever the element shape. */
+export function strokePaintStyle(dash: StrokeDash | undefined, strokeWidth: number): { strokeDasharray?: string; strokeLinecap: "round" | "butt" } {
+  const cap = strokeLineCap(dash);
+  const dasharray = strokeDashArray(dash, strokeWidth);
+  return {
+    strokeLinecap: cap,
+    ...(dasharray === undefined ? {} : { strokeDasharray: dasharray }),
+  };
 }

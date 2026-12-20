@@ -1,4 +1,4 @@
-import { strokeDashArray } from "@shared/stroke";
+import { strokePaintStyle } from "@shared/stroke";
 import { useViewportStore } from "@/store/viewportStore";
 import type { ArrowElement } from "@shared/types";
 
@@ -50,8 +50,7 @@ export function ArrowView({ element }: { element: ArrowElement }) {
         y2={y2}
         stroke={stroke}
         strokeWidth={strokeWidth}
-        strokeLinecap={strokeDash === "dotted" ? "round" : "butt"}
-        strokeDasharray={strokeDashArray(strokeDash, strokeWidth)}
+        {...strokePaintStyle(strokeDash, strokeWidth)}
         markerEnd={endMarker}
         markerStart={startMarker}
         pointerEvents="visibleStroke"
