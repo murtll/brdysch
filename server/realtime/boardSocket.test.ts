@@ -135,6 +135,11 @@ async function joinSocket(sock: FakeSocket, sinceRev?: number): Promise<JoinOk> 
   return ack as JoinOk;
 }
 
+async function boardRev(): Promise<number> {
+  const rows = await store.query<{ rev: number }>("SELECT rev FROM boards WHERE id = $1", [BOARD]);
+  return Number(rows[0]?.rev ?? 0);
+}
+
 async function createSticky(sock: FakeSocket, id: Id, x = 0, y = 0): Promise<MutOk> {
   const [ack] = await sock.send("element.create", { element: sticky(id, sock.data.user.id, x, y) });
   expect(ack).toMatchObject({ ok: true });
@@ -614,6 +619,62 @@ describe("element.delete", () => {
     await createSticky(studentSock, "el-5");
     const [ack] = await student2Sock.send("element.delete", { id: "el-5" });
     expect(ack).toMatchObject({ ok: true });
+  });
+});
+
+describe("mutation hot path", () => {
+  it("rejects a duplicate id in a batch with conflict without bumping rev or broadcasting", async () => {
+    await joinSocket(teacherSock);
+    await joinSocket(studentSock);
+    await createSticky(studentSock, "el-dup");
+    const revBefore = await boardRev();
+
+    const [again] = await studentSock.send("element.create", { element: sticky("el-dup", STUDENT.id) });
+    expect(again).toEqual({ ok: false, error: "conflict" });
+    expect(await boardRev()).toBe(revBefore);
+    expect(studentSock.payloads("element.created", "emitted")).toHaveLength(1);
+  });
+
+  it("returns not_found for a deleted tombstone without bumping rev", async () => {
+    await joinSocket(teacherSock);
+    await joinSocket(studentSock);
+    await createSticky(studentSock, "el-tomb");
+    await studentSock.send("element.delete", { id: "el-tomb" });
+    const revBefore = await boardRev();
+
+    const [update] = await studentSock.send("element.update", { id: "el-tomb", patch: { x: 10 }, baseVersion: 2 });
+    expect(update).toEqual({ ok: false, error: "not_found" });
+    const [remove] = await studentSock.send("element.delete", { id: "el-tomb" });
+    expect(remove).toEqual({ ok: false, error: "not_found" });
+    expect(await boardRev()).toBe(revBefore);
+  });
+
+  it("keeps the socket in one role room and moves it on a re-join with a new role", async () => {
+    await joinSocket(studentSock);
+    expect(studentSock.rooms.has(`board:${BOARD}:role:student`)).toBe(true);
+    expect(studentSock.rooms.has(`board:${BOARD}:role:teacher`)).toBe(false);
+
+    await store.query("UPDATE board_members SET role = 'teacher' WHERE board_id = $1 AND user_id = $2", [BOARD, STUDENT.id]);
+    const promoted = await joinSocket(studentSock);
+    expect(promoted.role).toBe("teacher");
+    expect(studentSock.rooms.has(`board:${BOARD}:role:teacher`)).toBe(true);
+    expect(studentSock.rooms.has(`board:${BOARD}:role:student`)).toBe(false);
+
+    await studentSock.send("board.leave", {});
+    expect(studentSock.rooms.size).toBe(0);
+  });
+
+  it("delivers an element update to the sender and to every peer in the board", async () => {
+    await joinSocket(teacherSock);
+    await joinSocket(studentSock);
+    await joinSocket(student2Sock);
+    await createSticky(studentSock, "el-fanout");
+    const [ack] = await studentSock.send("element.update", { id: "el-fanout", patch: { x: 24 }, baseVersion: 1 });
+    expect(ack).toMatchObject({ ok: true, rev: 2 });
+    expect(teacherSock.payloads("element.updated")).toHaveLength(1);
+    expect(student2Sock.payloads("element.updated")).toHaveLength(1);
+    expect(studentSock.payloads("element.updated", "emitted")).toHaveLength(1);
+    expect(studentSock.payloads("element.updated", "received")).toHaveLength(0);
   });
 });
 

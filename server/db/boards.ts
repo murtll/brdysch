@@ -26,6 +26,24 @@ export async function findBoard(id: string, db: Queryable = pool): Promise<Board
   return row ? rowToBoard(row) : null;
 }
 
+/** Board and the caller's role on it in one query; role is null for non-members, null result when the board is gone. */
+export async function findBoardAccess(
+  boardId: string,
+  userId: string,
+  db: Queryable = pool,
+): Promise<{ board: Board; role: Role | null } | null> {
+  const row = await queryOne<BoardRow & { member_role: Role | null }>(
+    `SELECT b.id, b.title, b.owner_id, b.rev, b.created_at, b.updated_at, m.role AS member_role
+       FROM boards b
+       LEFT JOIN board_members m ON m.board_id = b.id AND m.user_id = $2
+      WHERE b.id = $1`,
+    [boardId, userId],
+    db,
+  );
+  if (!row) return null;
+  return { board: rowToBoard(row), role: row.member_role };
+}
+
 export async function insertBoard(
   input: { id: string; title: string; ownerId: string; createdAt: number },
   db: Queryable = pool,

@@ -1,6 +1,6 @@
 import { can } from "../../shared/permissions";
 import type { Board, BoardSummary, Element, MemberSummary, Role } from "../../shared/types";
-import { deleteBoardRecord, findBoard, insertBoard, listBoardSummaries, renameBoardRecord } from "../db/boards";
+import { deleteBoardRecord, findBoard, findBoardAccess, insertBoard, listBoardSummaries, renameBoardRecord } from "../db/boards";
 import { listLiveElements } from "../db/elements";
 import { listElementsSince, withTransaction } from "../db/index";
 import { getMemberRole, insertMember, listMembers } from "../db/members";
@@ -27,11 +27,10 @@ export async function getBoardSnapshot(input: {
   boardId: string;
   sinceRev?: number;
 }): Promise<BoardSnapshotResult> {
-  const board = await findBoard(input.boardId);
-  if (!board) return fail("not_found");
-  const role = await getMemberRole(input.boardId, input.userId);
-  if (role === null) return fail("forbidden");
-  if (!can(role, "board:read")) return fail("forbidden");
+  const access = await findBoardAccess(input.boardId, input.userId);
+  if (!access) return fail("not_found");
+  const { board, role } = access;
+  if (role === null || !can(role, "board:read")) return fail("forbidden");
   const { sinceRev } = input;
   const elements =
     sinceRev === undefined || sinceRev > board.rev
