@@ -1,6 +1,9 @@
 import { can } from "@shared/permissions";
 import { Share2 } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
+import { Link } from "react-router-dom";
+import { Avatar } from "@/components/Avatar";
+import { useAuthStore } from "@/store/authStore";
 import { renameBoard } from "@/api/boards";
 import { describeApiError } from "@/api/client";
 import { Brand } from "@/components/Brand";
@@ -17,6 +20,7 @@ const CONNECTION_PILL = {
 
 export function TopBar() {
   const board = useBoardStore((s) => s.board);
+  const self = useAuthStore((s) => s.user);
   const role = useBoardStore((s) => s.role);
   const connection = useBoardStore((s) => s.connection);
   const pushToast = useUiStore((s) => s.pushToast);
@@ -103,6 +107,9 @@ export function TopBar() {
       )}
 
       <div className="ml-auto flex items-center gap-2">
+        <Link to="/account" title="Account settings" className="rounded-pill hover:opacity-80">
+          {self ? <Avatar name={self.name} src={self.avatarUrl} colorKey={self.id} size="xs" /> : null}
+        </Link>
         <PresenceAvatars max={3} />
         <span
           role="status"

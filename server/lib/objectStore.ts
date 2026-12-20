@@ -22,6 +22,15 @@ export function boardObjectPrefix(boardId: string): string {
   return `boards/${boardId}/`;
 }
 
+/** Avatars live under a per-user prefix so a replacement or account deletion can drop them. */
+export function avatarObjectKey(userId: string, id: string, ext: string): string {
+  return `avatars/${userId}/${id}.${ext}`;
+}
+
+export function avatarObjectPrefix(userId: string): string {
+  return `avatars/${userId}/`;
+}
+
 export class UploadTooLargeError extends Error {
   constructor() {
     super("Upload exceeds the size limit");

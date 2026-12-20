@@ -28,6 +28,7 @@ export function verificationCodesMatch(expectedHash: string, userId: string, cod
 }
 
 const VERIFICATION_TEMPLATE = new URL("../emails/verification.html", import.meta.url);
+const EMAIL_CHANGE_TEMPLATE = new URL("../emails/email-change.html", import.meta.url);
 
 export function verificationEmail(name: string, code: string): Omit<MailMessage, "to"> {
   return {
@@ -41,6 +42,23 @@ export function verificationEmail(name: string, code: string): Omit<MailMessage,
       "If you did not create a Brdysch account, you can ignore this email.",
     ].join("\n"),
     html: renderEmailHtml(VERIFICATION_TEMPLATE, { name, code }),
+    attachments: [mailLogoAttachment],
+  };
+}
+
+/** Code sent to the NEW address; only after entering it does the account switch emails. */
+export function emailChangeEmail(name: string, code: string, newEmail: string): Omit<MailMessage, "to"> {
+  return {
+    subject: `Confirm your new Brdysch email address: ${code}`,
+    text: [
+      `Hi ${name},`,
+      "",
+      `Use code ${code} to confirm ${newEmail} as the new email address for your Brdysch account.`,
+      "It expires in 15 minutes.",
+      "",
+      "If you did not ask for this change, ignore this email and your address stays the same.",
+    ].join("\n"),
+    html: renderEmailHtml(EMAIL_CHANGE_TEMPLATE, { name, code, email: newEmail }),
     attachments: [mailLogoAttachment],
   };
 }

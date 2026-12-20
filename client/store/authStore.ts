@@ -18,11 +18,13 @@ export interface AuthStore {
   verifyEmail(email: string, code: string): Promise<void>;
   resendVerification(email: string): Promise<void>;
   logout(): Promise<void>;
+  setUser(user: UserPublic): void;
 }
 
 export const useAuthStore = create<AuthStore>((set) => ({
   user: null,
   status: "unknown",
+  setUser: (user) => set({ user }),
   me: async () => {
     try {
       const user = await fetchMe();

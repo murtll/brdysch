@@ -1,7 +1,7 @@
 import { useCallback, useEffect, type RefObject } from "react";
 import { ZOOM_STEP } from "@shared/constants";
 import { selectSortedElements, useBoardStore } from "@/store/boardStore";
-import { useViewportStore } from "@/store/viewportStore";
+import { surfaceOrigin, useViewportStore } from "@/store/viewportStore";
 
 // Trackpad pinch arrives as ctrl+wheel; the exponential keeps zoom smooth per tick.
 const WHEEL_ZOOM_SENSITIVITY = 0.0015;
@@ -50,9 +50,9 @@ export function useViewportControls(surfaceRef: RefObject<HTMLDivElement | null>
       event.preventDefault();
       const viewport = useViewportStore.getState();
       if (event.ctrlKey || event.metaKey) {
-        const rect = el.getBoundingClientRect();
+        const origin = surfaceOrigin();
         const factor = Math.exp(-event.deltaY * WHEEL_ZOOM_SENSITIVITY);
-        viewport.zoomAt({ x: event.clientX - rect.left, y: event.clientY - rect.top }, factor);
+        viewport.zoomAt({ x: event.clientX - origin.x, y: event.clientY - origin.y }, factor);
         return;
       }
       let dx = event.deltaX;

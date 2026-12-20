@@ -25,22 +25,20 @@ import type { Element, ElementKind, ElementPatch, Id } from "@shared/types";
 import { selectSortedElements, setGestureIds, useBoardStore } from "@/store/boardStore";
 import { useGestureStore } from "@/store/gestureStore";
 import { useUiStore } from "@/store/uiStore";
-import { useViewportStore } from "@/store/viewportStore";
+import { surfaceOrigin, useViewportStore } from "@/store/viewportStore";
+import { nextPreview, useDrawingStore, type DrawPreview } from "@/store/drawingStore";
+import { dragOffsets } from "./dragOffsets";
+import { sampleStroke, strokeEventSamples } from "./strokeSampling";
 
 const INTERACTIVE_SELECTOR =
   "input, textarea, select, button, a, label, audio, video, [contenteditable='true'], [data-interactive]";
 const CLICK_SLOP_PX = 3;
-const DRAW_SAMPLE_PX = 2;
 const MIN_ARROW_PX = 8;
 
-export interface DrawPreview {
-  kind: "freehand" | "arrow";
-  points: number[];
-}
+export type { DrawPreview };
 
 export interface PointerInteraction {
   marquee: Rect | null;
-  drawing: DrawPreview | null;
   panning: boolean;
   spaceHeld: boolean;
   layerRef: RefObject<HTMLDivElement | null>;
@@ -61,7 +59,6 @@ export function usePointerInteraction(
   surfaceRef: RefObject<HTMLDivElement | null>,
 ): PointerInteraction {
   const [marquee, setMarquee] = useState<Rect | null>(null);
-  const [drawing, setDrawing] = useState<DrawPreview | null>(null);
   const [panning, setPanning] = useState(false);
   const [spaceHeld, setSpaceHeld] = useState(false);
 
@@ -110,13 +107,12 @@ export function usePointerInteraction(
     };
   }, []);
 
-  const localPoint = useCallback(
-    (event: { clientX: number; clientY: number }): Vec2 => {
-      const rect = surfaceRef.current?.getBoundingClientRect();
-      return { x: event.clientX - (rect?.left ?? 0), y: event.clientY - (rect?.top ?? 0) };
-    },
-    [surfaceRef],
-  );
+  // Reads the surface origin cached by BoardCanvas (ResizeObserver + resize), never the DOM, so a
+  // pointermove never forces a layout read.
+  const localPoint = useCallback((event: { clientX: number; clientY: number }): Vec2 => {
+    const origin = surfaceOrigin();
+    return { x: event.clientX - origin.x, y: event.clientY - origin.y };
+  }, []);
 
   const worldPoint = useCallback(
     (event: { clientX: number; clientY: number }): Vec2 => {
@@ -230,53 +226,41 @@ export function usePointerInteraction(
         .map((element) => ({ id: element.id, x: element.x, y: element.y, w: element.w, h: element.h, snapshot: element }));
       if (origin.length === 0) return;
       setGestureIds(origin.map((item) => item.id));
-      const nodes = new Map<Id, HTMLElement | null>();
-      for (const item of origin) nodes.set(item.id, nodeFor(item.id));
+      const nodes = origin.map((item) => ({ id: item.id, w: item.w, h: item.h, node: nodeFor(item.id) }));
+      const byId = new Map(nodes.map((entry) => [entry.id, entry]));
       let moved = false;
       let latest: { world: Vec2; noSnap: boolean } = { world: startWorld, noSnap: false };
 
-      const offsetsAt = (world: Vec2, noSnap: boolean) => {
-        const dx = world.x - startWorld.x;
-        const dy = world.y - startWorld.y;
-        return origin.map((item) => {
-          const x = noSnap ? item.x + dx : snap(item.x + dx, GRID_SIZE);
-          const y = noSnap ? item.y + dy : snap(item.y + dy, GRID_SIZE);
-          return { id: item.id, dx: x - item.x, dy: y - item.y, x, y };
-        });
-      };
-
       const applyDom = (world: Vec2, noSnap: boolean): { id: Id; patch: ElementPatch }[] => {
-        const offsets = offsetsAt(world, noSnap);
+        const offsets = dragOffsets(origin, startWorld, world, noSnap);
         for (const entry of offsets) {
-          const node = nodes.get(entry.id);
-          if (node) {
-            node.style.willChange = "transform";
-            node.style.transform = `translate(${entry.dx}px, ${entry.dy}px)`;
+          const target = byId.get(entry.id);
+          if (target?.node) {
+            target.node.style.willChange = "transform";
+            target.node.style.transform = `translate(${entry.dx}px, ${entry.dy}px)`;
           }
         }
         useGestureStore.getState().update(
           offsets.map((entry) => {
-            const item = origin.find((candidate) => candidate.id === entry.id);
-            return { id: entry.id, x: entry.x, y: entry.y, w: item?.w ?? 0, h: item?.h ?? 0 };
+            const target = byId.get(entry.id);
+            return { id: entry.id, x: entry.x, y: entry.y, w: target?.w ?? 0, h: target?.h ?? 0 };
           }),
         );
         return offsets.map((entry) => ({ id: entry.id, patch: { x: entry.x, y: entry.y } }));
       };
 
       const clearDom = (final?: { id: Id; patch: ElementPatch }[]) => {
-        for (const item of origin) {
-          const node = nodes.get(item.id);
-          if (!node) continue;
-          if (final) {
-            const patch = final.find((entry) => entry.id === item.id)?.patch;
-            if (patch && patch.x !== undefined && patch.y !== undefined) {
-              // Write the final position straight to the node so React's later render is a no-op.
-              node.style.left = `${patch.x}px`;
-              node.style.top = `${patch.y}px`;
-            }
+        const finalById = new Map((final ?? []).map((entry) => [entry.id, entry.patch]));
+        for (const item of nodes) {
+          if (!item.node) continue;
+          const patch = finalById.get(item.id);
+          if (patch && patch.x !== undefined && patch.y !== undefined) {
+            // Write the final position straight to the node so React's later render is a no-op.
+            item.node.style.left = `${patch.x}px`;
+            item.node.style.top = `${patch.y}px`;
           }
-          node.style.transform = "";
-          node.style.willChange = "";
+          item.node.style.transform = "";
+          item.node.style.willChange = "";
         }
       };
 
@@ -301,7 +285,9 @@ export function usePointerInteraction(
           }
           sendThrottled(() => {
             const store = useBoardStore.getState();
-            for (const entry of offsetsAt(latest.world, latest.noSnap)) store.gestureUpdate(entry.id, { x: entry.x, y: entry.y });
+            for (const entry of dragOffsets(origin, startWorld, latest.world, latest.noSnap)) {
+              store.gestureUpdate(entry.id, { x: entry.x, y: entry.y });
+            }
           });
         },
         (event) => {
@@ -316,8 +302,9 @@ export function usePointerInteraction(
           useGestureStore.getState().end();
           clearDom(patches);
           const store = useBoardStore.getState();
+          const patchById = new Map(patches.map((entry) => [entry.id, entry.patch]));
           for (const item of origin) {
-            const patch = patches.find((entry) => entry.id === item.id)?.patch;
+            const patch = patchById.get(item.id);
             if (patch) store.commitGesture(item.id, patch, item.snapshot);
           }
           setGestureIds([]);
@@ -367,18 +354,19 @@ export function usePointerInteraction(
   const startDraw = useCallback(
     (startWorld: Vec2) => {
       const points: number[] = [startWorld.x, startWorld.y];
-      setDrawing({ kind: "freehand", points: [...points] });
+      useDrawingStore.getState().setPreview(nextPreview("freehand", points));
+      const viewport = useViewportStore.getState();
+      const surface = surfaceOrigin();
+      const toWorld = (sample: { clientX: number; clientY: number }): Vec2 =>
+        screenToWorld(viewport, sample.clientX - surface.x, sample.clientY - surface.y);
       attach(
         (event) => {
-          const world = worldPoint(event);
-          const lastX = points[points.length - 2] ?? world.x;
-          const lastY = points[points.length - 1] ?? world.y;
-          if (Math.hypot(world.x - lastX, world.y - lastY) < DRAW_SAMPLE_PX) return;
-          points.push(world.x, world.y);
-          setDrawing({ kind: "freehand", points: [...points] });
+          // Coalesced samples keep fast strokes smooth; the preview only re-renders the polyline.
+          const added = sampleStroke(points, strokeEventSamples(event), toWorld, viewport.k);
+          if (added > 0) useDrawingStore.getState().setPreview(nextPreview("freehand", points));
         },
         () => {
-          setDrawing(null);
+          useDrawingStore.getState().setPreview(null);
           if (points.length < 4) return;
           const normalized = normalizePoints(points);
           const store = useBoardStore.getState();
@@ -389,35 +377,39 @@ export function usePointerInteraction(
           );
           if (id !== "") store.setSelection([id]);
         },
-        () => setDrawing(null),
+        () => useDrawingStore.getState().setPreview(null),
       );
     },
-    [attach, worldPoint],
+    [attach],
   );
 
   const startArrow = useCallback(
     (startWorld: Vec2) => {
       let current: Vec2 = { ...startWorld };
+      const points: number[] = [startWorld.x, startWorld.y, current.x, current.y];
+      useDrawingStore.getState().setPreview(nextPreview("arrow", points));
       attach(
         (event) => {
           current = worldPoint(event);
-          setDrawing({ kind: "arrow", points: [startWorld.x, startWorld.y, current.x, current.y] });
+          points[2] = current.x;
+          points[3] = current.y;
+          useDrawingStore.getState().setPreview(nextPreview("arrow", points));
         },
         () => {
-          setDrawing(null);
+          useDrawingStore.getState().setPreview(null);
           if (Math.hypot(current.x - startWorld.x, current.y - startWorld.y) < MIN_ARROW_PX) return;
           const left = Math.min(startWorld.x, current.x);
           const top = Math.min(startWorld.y, current.y);
-          const points = [startWorld.x - left, startWorld.y - top, current.x - left, current.y - top];
+          const relative = [startWorld.x - left, startWorld.y - top, current.x - left, current.y - top];
           const store = useBoardStore.getState();
           const id = store.createElementAt(
             "arrow",
             { x: left, y: top },
-            { points: roundPoints(points), stroke: useUiStore.getState().drawColor },
+            { points: roundPoints(relative), stroke: useUiStore.getState().drawColor },
           );
           if (id !== "") store.setSelection([id]);
         },
-        () => setDrawing(null),
+        () => useDrawingStore.getState().setPreview(null),
       );
     },
     [attach, worldPoint],
@@ -594,5 +586,5 @@ export function usePointerInteraction(
     [localPoint, spaceHeld, startArrow, startDraw, startMarquee, startMove, startPan],
   );
 
-  return { marquee, drawing, panning, spaceHeld, layerRef, onPointerDown, startResize };
+  return { marquee, panning, spaceHeld, layerRef, onPointerDown, startResize };
 }

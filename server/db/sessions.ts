@@ -32,6 +32,23 @@ export async function deleteSession(tokenHash: string, db: Queryable = pool): Pr
   await db.query("DELETE FROM sessions WHERE token_hash = $1", [tokenHash]);
 }
 
+/** Signs the user out everywhere except the session that performed the change. */
+export async function deleteOtherSessions(
+  userId: string,
+  keepTokenHash: string,
+  db: Queryable = pool,
+): Promise<number> {
+  const result = await db.query("DELETE FROM sessions WHERE user_id = $1 AND token_hash <> $2", [
+    userId,
+    keepTokenHash,
+  ]);
+  return Number(result.rowCount ?? 0);
+}
+
+export async function deleteUserSessions(userId: string, db: Queryable = pool): Promise<void> {
+  await db.query("DELETE FROM sessions WHERE user_id = $1", [userId]);
+}
+
 /** Reclaims rows that resolveSession would already refuse; returns the number of rows dropped. */
 export async function deleteExpiredSessions(now = Date.now(), db: Queryable = pool): Promise<number> {
   const result = await db.query("DELETE FROM sessions WHERE expires_at < $1", [now]);

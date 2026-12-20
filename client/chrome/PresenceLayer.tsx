@@ -79,9 +79,9 @@ export function PresenceAvatars({ max = 5 }: { max?: number }) {
       aria-label={`${total} participant${total === 1 ? "" : "s"} online`}
       className="flex cursor-pointer items-center gap-1 rounded-pill border border-line bg-surface px-1.5 py-1 shadow-xs hover:bg-surface-muted"
     >
-      {self ? <Avatar name={self.name} colorKey={self.id} size="xs" /> : null}
+      {self ? <Avatar name={self.name} src={self.avatarUrl} colorKey={self.id} size="xs" /> : null}
       {shown.map((peer) => (
-        <Avatar key={peer.userId} name={peer.name} colorKey={peer.userId} size="xs" />
+        <Avatar key={peer.userId} name={peer.name} src={peer.avatarUrl} colorKey={peer.userId} size="xs" />
       ))}
       {overflow > 0 ? <span className="px-1 text-[11px] text-ink-muted">+{overflow}</span> : null}
       {total === 0 ? <span className="px-1 text-[11px] text-ink-muted">No one</span> : null}

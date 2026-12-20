@@ -11,6 +11,7 @@ import { applyMigrations } from "./db/index";
 import { CLIENT_DIST_DIR, config, isProduction } from "./lib/config";
 import { ApiError } from "./lib/errors";
 import { ensureBucket } from "./lib/objectStore";
+import { accountRoutes, avatarAssetRoutes } from "./routes/account";
 import { authRoutes } from "./routes/auth";
 import { boardRoutes } from "./routes/boards";
 import { inviteRoutes } from "./routes/invites";
@@ -90,6 +91,7 @@ export async function buildApp(): Promise<FastifyInstance> {
     const reserved =
       request.url.startsWith("/api") ||
       request.url.startsWith("/uploads") ||
+      request.url.startsWith("/avatars") ||
       request.url.startsWith("/socket.io");
     if (wantsDocument && !reserved && indexHtml !== null) {
       return reply.type("text/html; charset=utf-8").send(indexHtml);
@@ -102,6 +104,7 @@ export async function buildApp(): Promise<FastifyInstance> {
   await app.register(
     async (api) => {
       await api.register(authRoutes);
+      await api.register(accountRoutes);
       await api.register(boardRoutes);
       await api.register(memberRoutes);
       await api.register(inviteRoutes);
@@ -112,6 +115,7 @@ export async function buildApp(): Promise<FastifyInstance> {
   );
 
   await app.register(uploadAssetRoutes);
+  await app.register(avatarAssetRoutes);
 
   return app;
 }

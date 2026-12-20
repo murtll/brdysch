@@ -10,6 +10,7 @@ Miro-style infinite board, TypeScript end-to-end, self-hosted single process. Sh
 - **Interactive widgets** — multiple-choice quiz, flashcards, spinning wheel, matching pairs, word scramble / gap-fill, countdown timer. Teacher controls run server-side, so every participant sees the same state; students answer in a private answer sheet and the board shows aggregates.
 - **Sharing** — the teacher invites by email (account must exist) or by link with role + expiry; roles `teacher` / `student` (everyone edits the board; quiz/activity markup and controls stay teacher-only); live role change and instant revocation; email+password login and Google sign-in (OAuth2 code flow with PKCE, identities in `user_identities`).
 - **Live collaboration** — element changes, cursors, selections, presence, reconnect resync from the board `rev`. Server-authoritative last-write-wins.
+- **Account settings** — change avatar (stored in RustFS, visible only to board peers), display name, email (confirmed by a code sent to the new address), password (signs out other sessions) or delete the account (owned boards and their uploads are removed).
 
 ## Quick start
 
@@ -112,7 +113,7 @@ architecture.md    full design spec (decisions, schemas, protocols, acceptance c
 
 ## Data model
 
-`users`, `sessions`, `boards`, `board_members`, `invites`, `elements`, `uploads`, `widget_responses`.
+`users`, `sessions`, `boards`, `board_members`, `invites`, `elements`, `uploads`, `widget_responses`, `email_verification_codes`, `email_change_codes`, `user_identities`.
 
 - `boards.rev` is a monotonic per-board counter; every accepted mutation bumps it and stamps the row.
 - Deletes are **tombstones** (`elements.deleted = 1`) so reconnect deltas include them; live reads filter them out.
@@ -136,6 +137,10 @@ Base `/api`. Errors: `{ error: { code, message } }` with `ApiErrorCode` from `sh
 | `GET /invites/:token`, `POST /invites/:token/accept` | public preview + accept |
 | `POST /boards/:id/uploads` | multipart `file` + `kind` + optional `durationMs` |
 | `GET /uploads/:filename` | membership-gated blob (Range supported, immutable cache) |
+| `PATCH /account`, `POST/DELETE /account/avatar` | display name; avatar (multipart image ≤5 MB, stored in object storage) |
+| `POST /account/email`, `POST /account/email/confirm` | request a code for a new address, then confirm it |
+| `POST /account/password`, `DELETE /account` | password change (revokes other sessions), account deletion |
+| `GET /avatars/:userId` | avatar bytes, visible to the owner and users sharing a board |
 | `GET/POST /boards/:id/widgets/:elementId/responses` | private answers + aggregate |
 
 Status codes follow the spec: `401/403/404/409/410/413/415/429`. Invite failures distinguish `invite_invalid` (404) from `invite_expired|revoked|exhausted` (410).
@@ -191,7 +196,8 @@ Widget state lives in `element.data` and is mutated only on the server (`applyWi
 - CSRF: `SameSite=Lax` + JSON-only bodies + `Origin` must equal the request `Host` (no proxy headers trusted).
 - Rate limiting: 10 failures / 15 min per email + socket address (proxy headers are not trusted, so `X-Forwarded-For` rotation does not bypass it).
 - Uploads: mime allowlist drives the stored extension (never the client filename), 200 MB cap enforced while streaming to S3-compatible storage (RustFS) under `boards/<boardId>/<filename>`. The server authorizes every read against the board membership (cookie session, non-members get 404), forwards Range for video seeking, and removes every object under the board prefix when the board is deleted. Blobs are private to the bucket: nothing is publicly accessible. The frontend uses the cookie-authenticated `/uploads/:filename` route (a proxied rewrite of the bucket path would break auth and Range).
-- Authz: every route and socket handler resolves the role from the DB; cross-board ids return `404`; element ids are charset-validated.
+- Authz: every route and socket handler resolves the role from the DB; cross-board ids return `404`; element ids are charset-validated. Avatars are stored under `avatars/<userId>/` and served only to the owner and users who share a board with them.
+- Account deletion removes owned boards (with their objects) and the user's avatar; boards the user only joined stay, with content reassigned to each board owner.
 - Error responses never leak internals (`internal_error` → "Something went wrong").
 
 Not hardened for hostile internet exposure as-is: no TLS termination (put it behind a reverse proxy), no password reset, no account lockout beyond the IP/email rate limit.

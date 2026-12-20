@@ -1,6 +1,7 @@
 import type { ReactNode } from "react";
 import { Navigate, Route, Routes, useLocation } from "react-router-dom";
 import { FullPageSpinner } from "@/components/Spinner";
+import { AccountPage } from "@/pages/AccountPage";
 import { BoardPage } from "@/pages/BoardPage";
 import { BoardsPage } from "@/pages/BoardsPage";
 import { InvitePage } from "@/pages/InvitePage";
@@ -32,6 +33,14 @@ export function AppRoutes() {
         element={
           <RequireAuth>
             <BoardsPage />
+          </RequireAuth>
+        }
+      />
+      <Route
+        path="/account"
+        element={
+          <RequireAuth>
+            <AccountPage />
           </RequireAuth>
         }
       />

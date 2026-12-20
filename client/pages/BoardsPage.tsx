@@ -75,10 +75,14 @@ export function BoardsPage() {
           </div>
           <div className="flex items-center gap-3">
             {user ? (
-              <span className="flex items-center gap-2 text-[13px] text-ink-soft">
-                <Avatar name={user.name} colorKey={user.id} size="sm" />
+              <Link
+                to="/account"
+                className="flex items-center gap-2 rounded-sm px-1.5 py-1 text-[13px] text-ink-soft hover:bg-surface-muted"
+                title="Account settings"
+              >
+                <Avatar name={user.name} src={user.avatarUrl} colorKey={user.id} size="sm" />
                 {user.name}
-              </span>
+              </Link>
             ) : null}
             <Button variant="ghost" size="sm" icon={<LogOut size={14} />} onClick={signOut}>
               Sign out

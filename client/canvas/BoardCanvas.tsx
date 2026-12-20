@@ -9,7 +9,7 @@ import { TextEditor } from "@/elements/TextEditor";
 import { emitCursorMove, emitSelectionSet } from "@/realtime/socket";
 import { selectSortedElements, useBoardStore } from "@/store/boardStore";
 import { useUiStore } from "@/store/uiStore";
-import { setSurface, useViewportStore } from "@/store/viewportStore";
+import { setSurface, surfaceOrigin, useViewportStore } from "@/store/viewportStore";
 import { DrawingPreview } from "./DrawingPreview";
 import { MarqueeRect } from "./MarqueeRect";
 import { SelectionOverlay } from "./SelectionOverlay";
@@ -83,11 +83,12 @@ export function BoardCanvas() {
 
   const onPointerMove = (event: ReactPointerEvent<HTMLDivElement>) => {
     if (useBoardStore.getState().connection !== "online") return;
-    const rect = surfaceRef.current?.getBoundingClientRect();
+    // Cached surface origin (ResizeObserver-driven); no layout read on the pointer hot path.
+    const origin = surfaceOrigin();
     const world = screenToWorld(
       useViewportStore.getState(),
-      event.clientX - (rect?.left ?? 0),
-      event.clientY - (rect?.top ?? 0),
+      event.clientX - origin.x,
+      event.clientY - origin.y,
     );
     const cursor = cursorRef.current;
     const now = performance.now();
@@ -154,7 +155,7 @@ export function BoardCanvas() {
           <ElementView key={element.id} element={element} editing={element.id === editingId} />
         ))}
         {textEditing ? <TextEditor key={textEditing.id} element={textEditing} /> : null}
-        <DrawingPreview preview={interaction.drawing} />
+        <DrawingPreview />
       </div>
 
       <SelectionOverlay

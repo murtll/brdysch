@@ -94,6 +94,7 @@ export function useBoardSocket(boardId: Id | null): void {
       connectionId: string;
       userId: Id;
       name: string;
+      avatarUrl: string | null;
       color: string;
     }) => {
       presence().join(payload);

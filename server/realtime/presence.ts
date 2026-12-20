@@ -8,6 +8,7 @@ export interface PresenceEntry {
   userId: Id;
   boardId: Id;
   name: string;
+  avatarUrl: string | null;
   color: string;
   x: number | null;
   y: number | null;
@@ -20,6 +21,7 @@ export interface PresenceInput {
   userId: Id;
   boardId: Id;
   name: string;
+  avatarUrl?: string | null;
 }
 
 export class PresenceRegistry {
@@ -28,6 +30,7 @@ export class PresenceRegistry {
   add(input: PresenceInput): PresenceEntry {
     const entry: PresenceEntry = {
       ...input,
+      avatarUrl: input.avatarUrl ?? null,
       color: presenceColor(input.userId),
       x: null,
       y: null,

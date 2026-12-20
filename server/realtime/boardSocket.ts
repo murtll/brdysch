@@ -214,6 +214,7 @@ async function handleJoin(sock: SocketLike, deps: Deps, rawPayload: unknown, raw
       userId: sock.data.user.id,
       boardId,
       name: sock.data.user.name,
+      avatarUrl: sock.data.user.avatarUrl,
     });
     for (const peer of deps.presence.list(boardId)) {
       if (peer.connectionId === sock.id) continue;
@@ -221,6 +222,7 @@ async function handleJoin(sock: SocketLike, deps: Deps, rawPayload: unknown, raw
         connectionId: peer.connectionId,
         userId: peer.userId,
         name: peer.name,
+        avatarUrl: peer.avatarUrl,
         color: peer.color,
       });
     }
@@ -228,6 +230,7 @@ async function handleJoin(sock: SocketLike, deps: Deps, rawPayload: unknown, raw
       connectionId: self.connectionId,
       userId: self.userId,
       name: self.name,
+      avatarUrl: self.avatarUrl,
       color: self.color,
     });
   }

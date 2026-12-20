@@ -5,6 +5,7 @@ export interface Peer {
   connectionId: string;
   userId: Id;
   name: string;
+  avatarUrl: string | null;
   color: string;
   x: number | null;
   y: number | null;

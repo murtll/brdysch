@@ -1,12 +1,14 @@
+import { pointsAttr } from "./strokeSampling";
+import { useDrawingStore } from "@/store/drawingStore";
 import { useUiStore } from "@/store/uiStore";
-import type { DrawPreview } from "./usePointerInteraction";
 
 const STROKE_WIDTH = 2;
 
 // Rendered inside the transformed layer, so world coordinates map straight through.
-export function DrawingPreview({ preview }: { preview: DrawPreview | null }) {
+export function DrawingPreview() {
   // Preview the colour the stroke will actually be created with (the toolbar's draw colour).
   const stroke = useUiStore((s) => s.drawColor);
+  const preview = useDrawingStore((s) => s.preview);
   if (preview === null || preview.points.length < 2) return null;
 
   if (preview.kind === "arrow") {
@@ -30,17 +32,13 @@ export function DrawingPreview({ preview }: { preview: DrawPreview | null }) {
     );
   }
 
-  const pairs: string[] = [];
-  for (let i = 0; i + 1 < preview.points.length; i += 2) {
-    pairs.push(`${preview.points[i]},${preview.points[i + 1]}`);
-  }
   return (
     <svg
       className="pointer-events-none absolute overflow-visible"
       style={{ left: 0, top: 0, width: 1, height: 1 }}
     >
       <polyline
-        points={pairs.join(" ")}
+        points={pointsAttr(preview.points)}
         fill="none"
         stroke={stroke}
         strokeWidth={STROKE_WIDTH}

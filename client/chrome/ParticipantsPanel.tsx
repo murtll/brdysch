@@ -50,7 +50,7 @@ export function ParticipantsPanel() {
       <ul className="max-h-80 overflow-y-auto py-1">
         {self ? (
           <li className="flex items-center gap-2 px-3 py-1.5">
-            <Avatar name={self.name} colorKey={self.id} size="xs" />
+            <Avatar name={self.name} src={self.avatarUrl} colorKey={self.id} size="xs" />
             <span className="min-w-0 flex-1 truncate text-[13px] text-ink">{self.name}</span>
             <span className="rounded-pill bg-surface-muted px-1.5 py-0.5 text-[10px] font-medium uppercase text-ink-muted">
               you
@@ -61,7 +61,7 @@ export function ParticipantsPanel() {
           const isSelf = peer.connectionId === selfConnectionId;
           return (
             <li key={peer.connectionId} className="flex items-center gap-2 px-3 py-1.5">
-              <Avatar name={peer.name} colorKey={peer.userId} size="xs" />
+              <Avatar name={peer.name} src={peer.avatarUrl} colorKey={peer.userId} size="xs" />
               <span className="min-w-0 flex-1 truncate text-[13px] text-ink">{peer.name}</span>
               <span
                 aria-hidden="true"

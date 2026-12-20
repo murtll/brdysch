@@ -184,7 +184,7 @@ export function ShareDialog() {
           <ul className="flex flex-col divide-y divide-line">
             {members.map((member) => (
               <li key={member.userId} className="flex items-center gap-2 py-2">
-                <Avatar name={member.name} colorKey={member.userId} size="sm" />
+                <Avatar name={member.name} src={member.avatarUrl} colorKey={member.userId} size="sm" />
                 <div className="min-w-0 flex-1">
                   <p className="truncate text-[13px] font-medium text-ink">{member.name}</p>
                   <p className="truncate text-[12px] text-ink-muted">{member.email}</p>

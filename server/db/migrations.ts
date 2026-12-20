@@ -23,6 +23,27 @@ BEGIN
   END IF;
 END $$;
 
+DO $$
+BEGIN
+  IF NOT EXISTS (
+    SELECT 1 FROM information_schema.columns
+     WHERE table_schema = current_schema() AND table_name = 'users' AND column_name = 'avatar_key'
+  ) THEN
+    ALTER TABLE users ADD COLUMN avatar_key TEXT;
+    ALTER TABLE users ADD COLUMN avatar_updated_at BIGINT;
+  END IF;
+END $$;
+
+-- Pending email change: the code is sent to the NEW address, so ownership is proven before the switch.
+CREATE TABLE IF NOT EXISTS email_change_codes (
+  user_id TEXT PRIMARY KEY REFERENCES users(id) ON DELETE CASCADE,
+  new_email TEXT NOT NULL,
+  code_hash TEXT NOT NULL,
+  expires_at BIGINT NOT NULL,
+  attempts INTEGER NOT NULL DEFAULT 0,
+  sent_at BIGINT NOT NULL
+);
+
 CREATE TABLE IF NOT EXISTS email_verification_codes (
   user_id TEXT PRIMARY KEY REFERENCES users(id) ON DELETE CASCADE,
   code_hash TEXT NOT NULL,

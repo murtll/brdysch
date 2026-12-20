@@ -1,5 +1,6 @@
 import type { InviteRole, MemberSummary, Membership, Role } from "../../shared/types";
 import { pool, query, queryOne, type Queryable } from "./index";
+import { avatarUrlFor } from "./users";
 
 export async function getMemberRole(boardId: string, userId: string, db: Queryable = pool): Promise<Role | null> {
   const row = await queryOne<{ role: Role }>(
@@ -46,9 +47,12 @@ export async function findMembership(boardId: string, userId: string, db: Querya
     u_id: string;
     u_email: string;
     u_name: string;
+    u_avatar_key: string | null;
+    u_avatar_updated_at: string | number | null;
     u_created_at: string | number;
   }>(
     `SELECT m.board_id, m.user_id, m.role, m.created_at, u.id AS u_id, u.email AS u_email, u.name AS u_name,
+            u.avatar_key AS u_avatar_key, u.avatar_updated_at AS u_avatar_updated_at,
             u.created_at AS u_created_at
        FROM board_members m JOIN users u ON u.id = m.user_id
       WHERE m.board_id = $1 AND m.user_id = $2`,
@@ -61,20 +65,47 @@ export async function findMembership(boardId: string, userId: string, db: Querya
     userId: row.user_id,
     role: row.role,
     createdAt: Number(row.created_at),
-    user: { id: row.u_id, email: row.u_email, name: row.u_name, createdAt: Number(row.u_created_at) },
+    user: {
+      id: row.u_id,
+      email: row.u_email,
+      name: row.u_name,
+      avatarUrl: avatarUrlFor({
+        id: row.u_id,
+        avatar_key: row.u_avatar_key,
+        avatar_updated_at: row.u_avatar_updated_at,
+      }),
+      createdAt: Number(row.u_created_at),
+    },
   };
 }
 
 export async function listMembers(boardId: string, db: Queryable = pool): Promise<MemberSummary[]> {
-  const rows = await query<{ user_id: string; role: Role; name: string; email: string }>(
-    `SELECT m.user_id, m.role, u.name, u.email
+  const rows = await query<{
+    user_id: string;
+    role: Role;
+    name: string;
+    email: string;
+    avatar_key: string | null;
+    avatar_updated_at: string | number | null;
+  }>(
+    `SELECT m.user_id, m.role, u.name, u.email, u.avatar_key, u.avatar_updated_at
        FROM board_members m JOIN users u ON u.id = m.user_id
       WHERE m.board_id = $1
       ORDER BY CASE m.role WHEN 'teacher' THEN 0 ELSE 1 END, m.created_at ASC, u.name ASC`,
     [boardId],
     db,
   );
-  return rows.map((row) => ({ userId: row.user_id, role: row.role, name: row.name, email: row.email }));
+  return rows.map((row) => ({
+    userId: row.user_id,
+    role: row.role,
+    name: row.name,
+    email: row.email,
+    avatarUrl: avatarUrlFor({
+      id: row.user_id,
+      avatar_key: row.avatar_key,
+      avatar_updated_at: row.avatar_updated_at,
+    }),
+  }));
 }
 
 /** `expected` in widget aggregates (§16): students on the board. */
@@ -85,4 +116,17 @@ export async function countStudents(boardId: string, db: Queryable = pool): Prom
     db,
   );
   return Number(row?.total ?? 0);
+}
+
+/** True when the two users share at least one board (used to gate avatar visibility). */
+export async function sharesBoard(viewerId: string, targetId: string, db: Queryable = pool): Promise<boolean> {
+  const row = await queryOne<{ found: number }>(
+    `SELECT 1 AS found
+       FROM board_members a JOIN board_members b ON b.board_id = a.board_id
+      WHERE a.user_id = $1 AND b.user_id = $2
+      LIMIT 1`,
+    [viewerId, targetId],
+    db,
+  );
+  return row !== null;
 }

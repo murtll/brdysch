@@ -54,6 +54,7 @@ export interface PresenceJoinPayload {
   userId: Id;
   name: string;
   color: string;
+  avatarUrl: string | null;
 }
 
 export interface PresenceCursorPayload {

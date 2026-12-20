@@ -14,6 +14,7 @@ export interface UserPublic {
   id: Id;
   email: string;
   name: string;
+  avatarUrl: string | null;
   createdAt: number;
 }
 
@@ -43,7 +44,11 @@ export interface Membership {
   user: UserPublic;
 }
 
-export type MemberSummary = Pick<Membership, "userId" | "role"> & { name: string; email: string };
+export type MemberSummary = Pick<Membership, "userId" | "role"> & {
+  name: string;
+  email: string;
+  avatarUrl: string | null;
+};
 
 export interface Invite {
   id: Id;

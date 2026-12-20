@@ -14,10 +14,10 @@ type JoinOk = Extract<JoinAck, { ok: true }>;
 type MutOk = Extract<MutAck, { ok: true }>;
 
 const BOARD = "board-realtime";
-const TEACHER: UserPublic = { id: "user-teacher", email: "teacher@example.com", name: "Ms. Rivera", createdAt: 1 };
-const STUDENT: UserPublic = { id: "user-student", email: "student@example.com", name: "Alex Chen", createdAt: 2 };
-const STUDENT2: UserPublic = { id: "user-student2", email: "student2@example.com", name: "Mia Park", createdAt: 3 };
-const OUTSIDER: UserPublic = { id: "user-outsider", email: "outsider@example.com", name: "Sam Lee", createdAt: 4 };
+const TEACHER: UserPublic = { id: "user-teacher", email: "teacher@example.com", avatarUrl: null, name: "Ms. Rivera", createdAt: 1 };
+const STUDENT: UserPublic = { id: "user-student", email: "student@example.com", avatarUrl: null, name: "Alex Chen", createdAt: 2 };
+const STUDENT2: UserPublic = { id: "user-student2", email: "student2@example.com", avatarUrl: null, name: "Mia Park", createdAt: 3 };
+const OUTSIDER: UserPublic = { id: "user-outsider", email: "outsider@example.com", avatarUrl: null, name: "Sam Lee", createdAt: 4 };
 
 // Every fake socket registers here so a room emit reaches the other members of that room.
 const sockets = new Set<FakeSocket>();
@@ -864,10 +864,10 @@ describe("presence", () => {
 
     // The joiner learns about existing peers through a self emit.
     expect(studentSock.payloads("presence.join", "emitted")).toEqual([
-      { connectionId: teacherSock.id, userId: TEACHER.id, name: TEACHER.name, color: expect.any(String) },
+      { connectionId: teacherSock.id, userId: TEACHER.id, name: TEACHER.name, avatarUrl: null, color: expect.any(String) },
     ]);
     expect(teacherSock.payloads("presence.join")).toEqual([
-      { connectionId: studentSock.id, userId: STUDENT.id, name: STUDENT.name, color: expect.any(String) },
+      { connectionId: studentSock.id, userId: STUDENT.id, name: STUDENT.name, avatarUrl: null, color: expect.any(String) },
     ]);
     expect(presence.list(BOARD).map((entry) => entry.connectionId)).toEqual([teacherSock.id, studentSock.id]);
   });
