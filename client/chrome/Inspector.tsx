@@ -62,9 +62,9 @@ const ALIGN_OPTIONS = [
   { value: "right", label: "Right" },
 ] as const;
 const ARROWHEAD_OPTIONS = [
-  { value: "end", label: "End" },
-  { value: "both", label: "Both" },
-  { value: "none", label: "None" },
+  { value: "end", label: "Arrow" },
+  { value: "both", label: "Double" },
+  { value: "none", label: "Line" },
 ] as const;
 const TIMER_MODE_OPTIONS = [
   { value: "timer", label: "Timer" },
@@ -592,7 +592,7 @@ function ArrowEditor({ element, disabled, patch }: EditorProps<ArrowElement>) {
           onCommit={(strokeWidth) => patch({ data: { strokeWidth } }, true)}
         />
         <Segmented
-          label="Arrowhead"
+          label="Arrow type"
           value={element.data.arrowhead}
           options={ARROWHEAD_OPTIONS}
           disabled={disabled}

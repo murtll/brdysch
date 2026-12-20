@@ -7,6 +7,7 @@ import {
   ArrowUpRight,
   Circle,
   Diamond,
+  Minus,
   Hand,
   Image as ImageIcon,
   Mic,
@@ -27,7 +28,7 @@ import { AlphaSlider } from "@/components/AlphaSlider";
 import { ColorSwatch } from "@/components/ColorSwatch";
 import { useBoardStore } from "@/store/boardStore";
 import { useColorHistory } from "@/store/colorHistory";
-import { useUiStore, type ShapeKind } from "@/store/uiStore";
+import { useUiStore, type ArrowKind, type ShapeKind } from "@/store/uiStore";
 
 type MenuKey = "shape" | "audio" | "video" | "arrow" | "pencil" | null;
 
@@ -41,6 +42,12 @@ const DRAW_TOOLS: { tool: Tool; icon: LucideIcon; label: string; shortcut: strin
 const LINE_TOOLS: { tool: "arrow" | "pencil"; icon: LucideIcon; label: string; shortcut: string }[] = [
   { tool: "arrow", icon: ArrowUpRight, label: "Arrow", shortcut: "A" },
   { tool: "pencil", icon: Pencil, label: "Freehand", shortcut: "P" },
+];
+
+const ARROW_KINDS: { kind: ArrowKind; icon: LucideIcon; label: string }[] = [
+  { kind: "end", icon: ArrowUpRight, label: "Arrow" },
+  { kind: "both", icon: ArrowUpRight, label: "Double arrow" },
+  { kind: "none", icon: Minus, label: "Line" },
 ];
 
 const SHAPES: { kind: ShapeKind; icon: LucideIcon; label: string }[] = [
@@ -113,6 +120,8 @@ export function Toolbar() {
   const setTool = useUiStore((s) => s.setTool);
   const shapeKind = useUiStore((s) => s.shapeKind);
   const setShapeKind = useUiStore((s) => s.setShapeKind);
+  const arrowKind = useUiStore((s) => s.arrowKind);
+  const setArrowKind = useUiStore((s) => s.setArrowKind);
   const openMediaDialog = useUiStore((s) => s.openMediaDialog);
   const drawColor = useUiStore((s) => s.drawColor);
   const setDrawColor = useUiStore((s) => s.setDrawColor);
@@ -128,6 +137,7 @@ export function Toolbar() {
   const canUpload = can(role, "upload:create") && !offline;
   const canAddWidget = can(role, "widget:control") && !offline;
   const ShapeIcon = SHAPES.find((shape) => shape.kind === shapeKind)?.icon ?? Square;
+  const ArrowIcon = ARROW_KINDS.find((kind) => kind.kind === arrowKind)?.icon ?? ArrowUpRight;
 
   const renderTool = ({ tool: itemTool, icon, label, shortcut }: (typeof DRAW_TOOLS)[number]) => {
     // Select and pan are read-only actions: reconnecting users still need them.
@@ -156,8 +166,8 @@ export function Toolbar() {
   const setDrawAlpha = (color: string) => setDrawColor(color);
   const commitDrawAlpha = (color: string) => rememberColor(color);
 
-  const colorMenu = (
-    <Menu onClose={() => setMenu(null)}>
+  const colorSwatches = (
+    <>
       <div className="px-2 pb-1 pt-1 text-[10px] font-semibold uppercase tracking-wide text-ink-muted">Line colour</div>
       <div className="flex flex-wrap gap-1 px-2 pb-2">
         {STROKE_COLORS.map((color) => (
@@ -202,8 +212,10 @@ export function Toolbar() {
           </div>
         </>
       ) : null}
-    </Menu>
+    </>
   );
+
+  const colorMenu = <Menu onClose={() => setMenu(null)}>{colorSwatches}</Menu>;
 
   return (
     <aside className="relative z-20 flex w-12 shrink-0 flex-col items-center gap-1 border-r border-line bg-surface py-2">
@@ -241,8 +253,12 @@ export function Toolbar() {
       {LINE_TOOLS.map((item) => (
         <div key={item.tool} className="relative">
           <ToolButton
-            icon={item.icon}
-            label={`${item.label} (${item.shortcut})`}
+            icon={item.tool === "arrow" ? ArrowIcon : item.icon}
+            label={
+              item.tool === "arrow"
+                ? `${ARROW_KINDS.find((kind) => kind.kind === arrowKind)?.label ?? item.label} (${item.shortcut})`
+                : `${item.label} (${item.shortcut})`
+            }
             active={tool === item.tool}
             disabled={!canDraw}
             onClick={() => {
@@ -250,7 +266,29 @@ export function Toolbar() {
               setMenu(tool === item.tool && menu === item.tool ? null : item.tool);
             }}
           />
-          {menu === item.tool ? colorMenu : null}
+          {menu === item.tool ? (
+            item.tool === "arrow" ? (
+              <Menu onClose={() => setMenu(null)}>
+                <div className="px-2 pb-1 pt-1 text-[10px] font-semibold uppercase tracking-wide text-ink-muted">
+                  Arrow type
+                </div>
+                {ARROW_KINDS.map((kind) => (
+                  <MenuItem
+                    key={kind.kind}
+                    icon={kind.icon}
+                    label={kind.kind === arrowKind ? `${kind.label} ✓` : kind.label}
+                    onClick={() => {
+                      setArrowKind(kind.kind);
+                      setMenu(null);
+                    }}
+                  />
+                ))}
+                {colorSwatches}
+              </Menu>
+            ) : (
+              colorMenu
+            )
+          ) : null}
         </div>
       ))}
 
