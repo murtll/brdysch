@@ -1,4 +1,5 @@
 import { STROKE_COLORS } from "@shared/constants";
+import { STROKE_DASHES, type StrokeDash } from "@shared/stroke";
 import { can } from "@shared/permissions";
 import type { Tool } from "@shared/types";
 import { clsx } from "clsx";
@@ -6,6 +7,7 @@ import {
   ArrowUpRight,
   Circle,
   Diamond,
+  Minus,
   Hand,
   Image as ImageIcon,
   Mic,
@@ -22,9 +24,11 @@ import {
   type LucideIcon,
 } from "lucide-react";
 import { useState, type ReactNode } from "react";
+import { AlphaSlider } from "@/components/AlphaSlider";
+import { ColorSwatch } from "@/components/ColorSwatch";
 import { useBoardStore } from "@/store/boardStore";
 import { useColorHistory } from "@/store/colorHistory";
-import { useUiStore, type ShapeKind } from "@/store/uiStore";
+import { useUiStore, type ArrowKind, type ShapeKind } from "@/store/uiStore";
 
 type MenuKey = "shape" | "audio" | "video" | "arrow" | "pencil" | null;
 
@@ -39,6 +43,15 @@ const LINE_TOOLS: { tool: "arrow" | "pencil"; icon: LucideIcon; label: string; s
   { tool: "arrow", icon: ArrowUpRight, label: "Arrow", shortcut: "A" },
   { tool: "pencil", icon: Pencil, label: "Freehand", shortcut: "P" },
 ];
+
+const ARROW_KINDS: { kind: ArrowKind; icon: LucideIcon; label: string }[] = [
+  { kind: "end", icon: ArrowUpRight, label: "Arrow" },
+  { kind: "both", icon: ArrowUpRight, label: "Double arrow" },
+  { kind: "none", icon: Minus, label: "Line" },
+];
+
+const DASH_LABELS: Record<StrokeDash, string> = { solid: "Solid", dashed: "Dashed", dotted: "Dotted" };
+const WIDTH_OPTIONS = [1, 2, 3, 4, 6, 8] as const;
 
 const SHAPES: { kind: ShapeKind; icon: LucideIcon; label: string }[] = [
   { kind: "rect", icon: Square, label: "Square" },
@@ -92,12 +105,26 @@ function Menu({ onClose, children }: { onClose: () => void; children: ReactNode 
   );
 }
 
-function MenuItem({ icon: Icon, label, onClick }: { icon: LucideIcon; label: string; onClick: () => void }) {
+function MenuItem({
+  icon: Icon,
+  label,
+  active = false,
+  onClick,
+}: {
+  icon: LucideIcon;
+  label: string;
+  active?: boolean;
+  onClick: () => void;
+}) {
   return (
     <button
       type="button"
+      aria-pressed={active}
       onClick={onClick}
-      className="flex w-full cursor-pointer items-center gap-2 rounded-xs px-2 py-1.5 text-left text-[13px] text-ink-soft hover:bg-surface-muted"
+      className={clsx(
+        "flex w-full cursor-pointer items-center gap-2 rounded-xs px-2 py-1.5 text-left text-[13px]",
+        active ? "bg-accent-soft text-accent-ink" : "text-ink-soft hover:bg-surface-muted",
+      )}
     >
       <Icon size={15} />
       {label}
@@ -110,9 +137,15 @@ export function Toolbar() {
   const setTool = useUiStore((s) => s.setTool);
   const shapeKind = useUiStore((s) => s.shapeKind);
   const setShapeKind = useUiStore((s) => s.setShapeKind);
+  const arrowKind = useUiStore((s) => s.arrowKind);
+  const setArrowKind = useUiStore((s) => s.setArrowKind);
   const openMediaDialog = useUiStore((s) => s.openMediaDialog);
   const drawColor = useUiStore((s) => s.drawColor);
   const setDrawColor = useUiStore((s) => s.setDrawColor);
+  const drawStrokeDash = useUiStore((s) => s.drawStrokeDash);
+  const setDrawStrokeDash = useUiStore((s) => s.setDrawStrokeDash);
+  const drawStrokeWidth = useUiStore((s) => s.drawStrokeWidth);
+  const setDrawStrokeWidth = useUiStore((s) => s.setDrawStrokeWidth);
   const recentColors = useColorHistory((s) => s.recent);
   const rememberColor = useColorHistory((s) => s.remember);
   const setWidgetPickerOpen = useUiStore((s) => s.setWidgetPickerOpen);
@@ -125,6 +158,7 @@ export function Toolbar() {
   const canUpload = can(role, "upload:create") && !offline;
   const canAddWidget = can(role, "widget:control") && !offline;
   const ShapeIcon = SHAPES.find((shape) => shape.kind === shapeKind)?.icon ?? Square;
+  const ArrowIcon = ARROW_KINDS.find((kind) => kind.kind === arrowKind)?.icon ?? ArrowUpRight;
 
   const renderTool = ({ tool: itemTool, icon, label, shortcut }: (typeof DRAW_TOOLS)[number]) => {
     // Select and pan are read-only actions: reconnecting users still need them.
@@ -144,14 +178,69 @@ export function Toolbar() {
     );
   };
 
+  // The tool menu stays open so type, width and colour can all be set before drawing.
   const pickDrawColor = (color: string) => {
     setDrawColor(color);
     rememberColor(color);
-    setMenu(null);
   };
+  const setDrawAlpha = (color: string) => setDrawColor(color);
+  const commitDrawAlpha = (color: string) => rememberColor(color);
 
-  const colorMenu = (
-    <Menu onClose={() => setMenu(null)}>
+  const sectionLabel = (text: string) => (
+    <div className="px-2 pb-1 pt-1 text-[10px] font-semibold uppercase tracking-wide text-ink-muted">{text}</div>
+  );
+
+  const dashRow = (
+    <div className="px-2 pb-2">
+      {sectionLabel("Style")}
+      <div role="group" aria-label="Stroke style" className="flex gap-1">
+        {STROKE_DASHES.map((dash) => (
+          <button
+            key={dash}
+            type="button"
+            aria-pressed={drawStrokeDash === dash}
+            onClick={() => setDrawStrokeDash(dash)}
+            className={clsx(
+              "flex-1 cursor-pointer rounded-xs border px-1.5 py-1 text-[11px]",
+              drawStrokeDash === dash
+                ? "border-accent bg-accent-soft text-accent-ink"
+                : "border-line text-ink-soft hover:bg-surface-muted",
+            )}
+          >
+            {DASH_LABELS[dash]}
+          </button>
+        ))}
+      </div>
+    </div>
+  );
+
+  const widthRow = (
+    <div className="px-2 pb-2">
+      {sectionLabel("Width")}
+      <div role="group" aria-label="Stroke width" className="flex gap-1">
+        {WIDTH_OPTIONS.map((width) => (
+          <button
+            key={width}
+            type="button"
+            aria-label={`Stroke width ${width}`}
+            aria-pressed={drawStrokeWidth === width}
+            onClick={() => setDrawStrokeWidth(width)}
+            className={clsx(
+              "flex h-6 w-6 cursor-pointer items-center justify-center rounded-xs border",
+              drawStrokeWidth === width
+                ? "border-accent bg-accent-soft text-accent-ink"
+                : "border-line text-ink-soft hover:bg-surface-muted",
+            )}
+          >
+            <span className="block rounded-full bg-current" style={{ width: 14, height: Math.min(6, width) }} />
+          </button>
+        ))}
+      </div>
+    </div>
+  );
+
+  const colorSwatches = (
+    <>
       <div className="px-2 pb-1 pt-1 text-[10px] font-semibold uppercase tracking-wide text-ink-muted">Line colour</div>
       <div className="flex flex-wrap gap-1 px-2 pb-2">
         {STROKE_COLORS.map((color) => (
@@ -170,6 +259,9 @@ export function Toolbar() {
           />
         ))}
       </div>
+      <div className="px-2 pb-2">
+        <AlphaSlider color={drawColor} onChange={setDrawAlpha} onCommit={commitDrawAlpha} />
+      </div>
       {recentColors.length > 0 ? (
         <>
           <div className="px-2 pb-1 text-[10px] font-semibold uppercase tracking-wide text-ink-muted">Recent</div>
@@ -183,15 +275,24 @@ export function Toolbar() {
                 aria-pressed={drawColor === color}
                 onClick={() => pickDrawColor(color)}
                 className={clsx(
-                  "h-5 w-5 cursor-pointer rounded-xs border",
+                  "h-5 w-5 cursor-pointer overflow-hidden rounded-xs border",
                   drawColor === color ? "border-ink ring-2 ring-accent" : "border-line",
                 )}
-                style={{ backgroundColor: color }}
-              />
+              >
+                <ColorSwatch color={color} className="h-full w-full" />
+              </button>
             ))}
           </div>
         </>
       ) : null}
+    </>
+  );
+
+  const drawMenu = (
+    <Menu onClose={() => setMenu(null)}>
+      {dashRow}
+      {widthRow}
+      {colorSwatches}
     </Menu>
   );
 
@@ -231,8 +332,12 @@ export function Toolbar() {
       {LINE_TOOLS.map((item) => (
         <div key={item.tool} className="relative">
           <ToolButton
-            icon={item.icon}
-            label={`${item.label} (${item.shortcut})`}
+            icon={item.tool === "arrow" ? ArrowIcon : item.icon}
+            label={
+              item.tool === "arrow"
+                ? `${ARROW_KINDS.find((kind) => kind.kind === arrowKind)?.label ?? item.label} (${item.shortcut})`
+                : `${item.label} (${item.shortcut})`
+            }
             active={tool === item.tool}
             disabled={!canDraw}
             onClick={() => {
@@ -240,7 +345,30 @@ export function Toolbar() {
               setMenu(tool === item.tool && menu === item.tool ? null : item.tool);
             }}
           />
-          {menu === item.tool ? colorMenu : null}
+          {menu === item.tool ? (
+            item.tool === "arrow" ? (
+              <Menu onClose={() => setMenu(null)}>
+                {sectionLabel("Arrow type")}
+                {ARROW_KINDS.map((kind) => (
+                  <MenuItem
+                    key={kind.kind}
+                    icon={kind.icon}
+                    label={kind.label}
+                    active={kind.kind === arrowKind}
+                    onClick={() => {
+                      setArrowKind(kind.kind);
+                      setTool("arrow");
+                    }}
+                  />
+                ))}
+                {dashRow}
+                {widthRow}
+                {colorSwatches}
+              </Menu>
+            ) : (
+              drawMenu
+            )
+          ) : null}
         </div>
       ))}
 

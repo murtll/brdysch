@@ -2,7 +2,9 @@ import { MAX_ELEMENTS_PER_BOARD } from "../../shared/constants";
 import { isElementLocked } from "../../shared/elements";
 import { can } from "../../shared/permissions";
 import type { Element, ElementKind, ElementPatch } from "../../shared/types";
+import { isColor } from "../../shared/color";
 import { isHexColor, normalizeMarks } from "../../shared/richtext";
+import { isStrokeDash } from "../../shared/stroke";
 import { isWidgetKind, validateWidgetData } from "../../shared/widgets";
 import { redactElementForRole as redactForRole } from "./elementView";
 import { findBoardAccess } from "../db/boards";
@@ -100,6 +102,43 @@ function validateTextData(kind: ElementKind, data: Record<string, unknown>): voi
   if (typeof data["textColor"] === "string" && !isHexColor(data["textColor"])) {
     throw new ApiError("validation_error", "text colour must be a hex colour");
   }
+  if (data["fill"] !== undefined) {
+    if (typeof data["fill"] !== "string" || !isColor(data["fill"])) {
+      throw new ApiError("validation_error", "sticky fill must be a hex colour");
+    }
+    data["fill"] = data["fill"].toLowerCase();
+  }
+}
+
+/** Shape, arrow and freehand colours travel as hex strings, alpha included. */
+function validatePaintData(kind: ElementKind, data: Record<string, unknown>): void {
+  if (kind !== "shape" && kind !== "arrow" && kind !== "freehand") return;
+  for (const field of kind === "shape" ? (["fill", "stroke"] as const) : (["stroke"] as const)) {
+    const value = data[field];
+    if (value === undefined) continue;
+    if (typeof value !== "string" || !isColor(value)) {
+      throw new ApiError("validation_error", `${field} must be a hex colour`);
+    }
+    data[field] = value.toLowerCase();
+  }
+}
+
+/** Shape fill/stroke can each be switched off; the flags are optional booleans. */
+function validateShapeData(kind: ElementKind, data: Record<string, unknown>): void {
+  if (kind !== "shape") return;
+  for (const field of ["fillEnabled", "strokeEnabled"] as const) {
+    if (data[field] !== undefined && typeof data[field] !== "boolean") {
+      throw new ApiError("validation_error", `${field} must be a boolean`);
+    }
+  }
+}
+
+/** Optional dash style for painted strokes; absent means solid. */
+function validateStrokeData(kind: ElementKind, data: Record<string, unknown>): void {
+  if (kind !== "shape" && kind !== "arrow" && kind !== "freehand") return;
+  if (data["strokeDash"] !== undefined && !isStrokeDash(data["strokeDash"])) {
+    throw new ApiError("validation_error", "strokeDash must be solid, dashed or dotted");
+  }
 }
 
 function assertElementId(value: unknown): asserts value is string {
@@ -128,6 +167,9 @@ async function toNewElement(
   const data = validateData(raw.data, "data");
   validateElementData(raw.kind, data);
   validateTextData(raw.kind, data);
+  validatePaintData(raw.kind, data);
+  validateShapeData(raw.kind, data);
+  validateStrokeData(raw.kind, data);
   if (!can(scope.role, "element:lock")) delete data["locked"];
   return {
     ...raw,
@@ -271,6 +313,9 @@ export async function updateElementAsUser(input: {
       // The shallow merge can break a widget's arrays, so the merged payload is validated as a whole.
       validateElementData(current.kind, validateData(merged, "data"));
       validateTextData(current.kind, merged);
+      validatePaintData(current.kind, merged);
+      validateShapeData(current.kind, merged);
+      validateStrokeData(current.kind, merged);
     } catch (error) {
       if (error instanceof ApiError) return fail(error.code);
       throw error;

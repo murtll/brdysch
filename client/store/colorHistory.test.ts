@@ -42,6 +42,15 @@ describe("colorHistory", () => {
     expect(useColorHistory.getState().recent).toEqual(["#111111", "#222222"]);
   });
 
+  it("keeps one entry per RGB, replacing it with the latest opacity", () => {
+    const { remember } = useColorHistory.getState();
+    remember("#112233");
+    remember("#11223380");
+    remember("#445566");
+    remember("#11223333");
+    expect(useColorHistory.getState().recent).toEqual(["#11223333", "#445566"]);
+  });
+
   it("ignores non-hex values", () => {
     const { remember } = useColorHistory.getState();
     remember("red");

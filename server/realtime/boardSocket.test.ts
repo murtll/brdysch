@@ -899,6 +899,44 @@ describe("presence", () => {
     expect(presence.get(student2Sock.id)).toMatchObject({ x: 120, y: -48 });
   });
 
+  it("relays a live drawing preview to peers and clears it when the drawer leaves", async () => {
+    await joinSocket(teacherSock);
+    await joinSocket(studentSock);
+
+    const stroke = {
+      kind: "freehand",
+      points: [0, 0, 10, 4, 20, 8],
+      stroke: "#111827",
+      strokeWidth: 2,
+      strokeDash: "dashed",
+    };
+    await teacherSock.send("draw.preview", stroke);
+    expect(studentSock.payloads("presence.draw")).toEqual([
+      { connectionId: teacherSock.id, userId: TEACHER.id, preview: stroke },
+    ]);
+    expect(teacherSock.payloads("presence.draw", "emitted")).toEqual([]);
+
+    expect((studentSock.payloads("presence.draw")[0] as { preview: { strokeDash: string } }).preview.strokeDash).toBe(
+      "dashed",
+    );
+
+    // A malformed preview does not reach peers or wipe their overlays.
+    await teacherSock.send("draw.preview", { kind: "freehand", points: ["x"], stroke: "#111827", strokeWidth: 2 });
+    expect(studentSock.payloads("presence.draw")).toHaveLength(1);
+
+    await teacherSock.send("draw.preview", null);
+    expect(studentSock.payloads("presence.draw").at(-1)).toEqual({
+      connectionId: teacherSock.id,
+      userId: TEACHER.id,
+      preview: null,
+    });
+
+    // Leaving the board clears any in-flight stroke as well.
+    await teacherSock.send("board.leave", {});
+    const cleared = studentSock.payloads("presence.draw").at(-1) as { preview: unknown };
+    expect(cleared.preview).toBeNull();
+  });
+
   it("relays selection.set with cleaned ids", async () => {
     await joinSocket(studentSock);
     await joinSocket(student2Sock);

@@ -10,9 +10,23 @@ export interface DrawPreview {
   version: number;
 }
 
+/** Another peer's in-flight stroke, rendered as an overlay until they finish or go quiet. */
+export interface PeerPreview {
+  kind: "freehand" | "arrow";
+  points: number[];
+  stroke: string;
+  strokeWidth: number;
+  arrowhead?: "end" | "both" | "none";
+  strokeDash?: "solid" | "dashed" | "dotted";
+}
+
 export interface DrawingStore {
   preview: DrawPreview | null;
   setPreview(preview: DrawPreview | null): void;
+  /** connectionId -> that peer's current stroke. */
+  peerPreviews: Record<string, PeerPreview>;
+  setPeerPreview(connectionId: string, preview: PeerPreview | null): void;
+  resetPeerPreviews(): void;
 }
 
 let version = 0;
@@ -25,4 +39,13 @@ export function nextPreview(kind: DrawPreview["kind"], points: number[]): DrawPr
 export const useDrawingStore = create<DrawingStore>((set) => ({
   preview: null,
   setPreview: (preview) => set({ preview }),
+  peerPreviews: {},
+  setPeerPreview: (connectionId, preview) =>
+    set((state) => {
+      const next = { ...state.peerPreviews };
+      if (preview === null) delete next[connectionId];
+      else next[connectionId] = preview;
+      return { peerPreviews: next };
+    }),
+  resetPeerPreviews: () => set({ peerPreviews: {} }),
 }));

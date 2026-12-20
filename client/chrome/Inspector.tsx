@@ -1,3 +1,4 @@
+import { normalizeColor } from "@shared/color";
 import {
   FLASHCARD_BACK_COLOR,
   FLASHCARD_COLORS,
@@ -35,6 +36,7 @@ import type {
   WidgetAction,
   WidgetElement,
 } from "@shared/types";
+import type { StrokeDash } from "@shared/stroke";
 import { clozeBlanks, formatDuration, timerModeOf, type TimerMode } from "@shared/widgets";
 import { clsx } from "clsx";
 import {
@@ -52,6 +54,8 @@ import {
   X,
 } from "lucide-react";
 import { useEffect, useRef, useState, type ReactNode } from "react";
+import { AlphaSlider } from "@/components/AlphaSlider";
+import { ColorSwatch } from "@/components/ColorSwatch";
 import { Button } from "@/components/Button";
 import { Field, Input, Select, TextArea } from "@/components/Field";
 import { emitWidgetControl } from "@/realtime/socket";
@@ -67,10 +71,15 @@ const ALIGN_OPTIONS = [
   { value: "right", label: "Right" },
 ] as const;
 const ARROWHEAD_OPTIONS = [
-  { value: "end", label: "End" },
-  { value: "both", label: "Both" },
-  { value: "none", label: "None" },
+  { value: "end", label: "Arrow" },
+  { value: "both", label: "Double" },
+  { value: "none", label: "Line" },
 ] as const;
+const STROKE_DASH_OPTIONS: readonly { value: StrokeDash; label: string }[] = [
+  { value: "solid", label: "Solid" },
+  { value: "dashed", label: "Dashed" },
+  { value: "dotted", label: "Dotted" },
+];
 const TIMER_MODE_OPTIONS = [
   { value: "timer", label: "Timer" },
   { value: "stopwatch", label: "Stopwatch" },
@@ -92,42 +101,90 @@ function Section({ children }: { children: ReactNode }) {
   );
 }
 
+function NoColorSwatch({
+  label,
+  selected,
+  disabled,
+  onClick,
+}: {
+  label: string;
+  selected: boolean;
+  disabled: boolean;
+  onClick: () => void;
+}) {
+  return (
+    <button
+      type="button"
+      aria-label={`${label} none`}
+      aria-pressed={selected}
+      title="No colour"
+      disabled={disabled}
+      onClick={onClick}
+      className={clsx(
+        "relative h-6 w-6 cursor-pointer overflow-hidden rounded-xs border bg-white",
+        selected ? "border-ink ring-2 ring-accent" : "border-line",
+        disabled && "cursor-not-allowed opacity-50",
+      )}
+    >
+      <span className="pointer-events-none absolute left-1/2 top-1/2 h-[1.5px] w-8 -translate-x-1/2 -translate-y-1/2 rotate-45 bg-red-500" />
+    </button>
+  );
+}
+
 function Swatches({
   label,
   colors,
   value,
   disabled,
   onChange,
+  allowNone = false,
+  noneSelected = false,
+  onSelectNone,
 }: {
   label: string;
   colors: readonly string[];
   value: string;
   disabled: boolean;
   onChange: (color: string) => void;
+  allowNone?: boolean;
+  noneSelected?: boolean;
+  onSelectNone?: () => void;
 }) {
   const recent = useColorHistory((s) => s.recent);
   const remember = useColorHistory((s) => s.remember);
   // A native colour picker streams `input` events while the cursor moves; only the final colour
   // (recorded when the picker closes / the input blurs) belongs in the recent-colours history.
   const pendingColor = useRef<string | null>(null);
+  // Picking a palette colour always starts fully opaque; opacity is then adjusted with the slider.
   const pick = (color: string) => {
-    remember(color);
     onChange(color);
+    remember(color);
   };
+  const setAlpha = (next: string) => onChange(next);
+  const rememberAlpha = (next: string) => remember(next);
+  const opaque = value.length === 9 ? value.slice(0, 7) : value;
   return (
     <div className="flex flex-col gap-1.5">
       <div role="group" aria-label={label} className="flex flex-wrap items-center gap-1.5">
+        {allowNone && onSelectNone ? (
+          <NoColorSwatch
+            label={label}
+            selected={noneSelected}
+            disabled={disabled}
+            onClick={onSelectNone}
+          />
+        ) : null}
         {colors.map((color) => (
           <button
             key={color}
             type="button"
             aria-label={`${label} ${color}`}
-            aria-pressed={value === color}
+            aria-pressed={!noneSelected && normalizeColor(value) === color}
             disabled={disabled}
             onClick={() => pick(color)}
             className={clsx(
               "h-6 w-6 cursor-pointer rounded-xs border",
-              value === color ? "border-ink ring-2 ring-accent" : "border-line",
+              !noneSelected && normalizeColor(value) === color ? "border-ink ring-2 ring-accent" : "border-line",
               disabled && "cursor-not-allowed opacity-50",
             )}
             style={{ backgroundColor: color }}
@@ -147,7 +204,7 @@ function Swatches({
             type="color"
             aria-label={`Custom ${label}`}
             disabled={disabled}
-            value={value}
+            value={opaque}
             onChange={(event) => {
               const next = event.target.value;
               pendingColor.current = next;
@@ -163,6 +220,9 @@ function Swatches({
           />
         </label>
       </div>
+      {normalizeColor(value) !== "" ? (
+        <AlphaSlider color={value} disabled={disabled} onChange={setAlpha} onCommit={rememberAlpha} />
+      ) : null}
       {recent.length > 0 ? (
         <div role="group" aria-label={`Recent ${label} colours`} className="flex items-center gap-1.5">
           <span className="text-[10px] uppercase tracking-wide text-ink-faint">Recent</span>
@@ -171,16 +231,21 @@ function Swatches({
               key={color}
               type="button"
               aria-label={`Recent ${label} ${color}`}
-              aria-pressed={value === color}
+              aria-pressed={!noneSelected && normalizeColor(value) === color}
               disabled={disabled}
-              onClick={() => pick(color)}
+              onClick={() => {
+                remember(color);
+                onChange(color);
+              }}
               className={clsx(
-                "h-5 w-5 cursor-pointer rounded-xs border",
-                value === color ? "border-ink ring-2 ring-accent" : "border-line",
+                "h-5 w-5 cursor-pointer overflow-hidden rounded-xs border",
+                !noneSelected && normalizeColor(value) === color ? "border-ink ring-2 ring-accent" : "border-line",
                 disabled && "cursor-not-allowed opacity-50",
               )}
-              style={{ backgroundColor: color }}
-            />
+              title={color}
+            >
+              <ColorSwatch color={color} className="h-full w-full" />
+            </button>
           ))}
         </div>
       ) : null}
@@ -248,16 +313,22 @@ interface NumberFieldProps {
   min: number;
   max: number;
   disabled: boolean;
+  /** Commit every valid keystroke so the board updates while typing, not only on blur. */
+  live?: boolean;
   onCommit: (value: number) => void;
 }
 
-function NumberField({ label, value, min, max, disabled, onCommit }: NumberFieldProps) {
+function NumberField({ label, value, min, max, disabled, live = false, onCommit }: NumberFieldProps) {
   const [draft, setDraft] = useState(String(Math.round(value)));
-  useEffect(() => setDraft(String(Math.round(value))), [value]);
+  const focused = useRef(false);
+  // Live commits echo back through `value`; skip that echo while the user is typing mid-number.
+  useEffect(() => {
+    if (!focused.current) setDraft(String(Math.round(value)));
+  }, [value]);
 
   const commit = () => {
     const parsed = Number(draft);
-    if (!Number.isFinite(parsed)) {
+    if (draft.trim() === "" || !Number.isFinite(parsed)) {
       setDraft(String(Math.round(value)));
       return;
     }
@@ -274,8 +345,22 @@ function NumberField({ label, value, min, max, disabled, onCommit }: NumberField
         min={min}
         max={max}
         disabled={disabled}
-        onChange={(event) => setDraft(event.target.value)}
-        onBlur={commit}
+        onFocus={() => {
+          focused.current = true;
+        }}
+        onChange={(event) => {
+          const next = event.target.value;
+          setDraft(next);
+          if (!live) return;
+          const parsed = Number(next);
+          if (next.trim() === "" || !Number.isFinite(parsed)) return;
+          const clamped = Math.min(max, Math.max(min, parsed));
+          if (clamped !== value) onCommit(clamped);
+        }}
+        onBlur={() => {
+          focused.current = false;
+          commit();
+        }}
         onKeyDown={(event) => {
           if (event.key === "Enter") {
             event.preventDefault();
@@ -349,33 +434,30 @@ function IconButton({
 interface EditorProps<T extends Element> {
   element: T;
   disabled: boolean;
-  patch: (patch: ElementPatch) => void;
+  /** `live` patches are intermediate keystroke updates; failures roll back silently. */
+  patch: (patch: ElementPatch, live?: boolean) => void;
 }
 
 // ---------- per-kind editors ----------
 
 function StickyEditor({ element, disabled, patch }: EditorProps<StickyElement>) {
+  const fill = element.data.fill ?? STICKY_COLORS[element.data.color];
   return (
     <>
       <Section>Colour</Section>
-      <div role="group" aria-label="Sticky colour" className="flex flex-wrap gap-1.5">
-        {STICKY_ORDER.map((color) => (
-          <button
-            key={color}
-            type="button"
-            aria-label={`Sticky colour ${color}`}
-            aria-pressed={element.data.color === color}
-            disabled={disabled}
-            onClick={() => patch({ data: { color } })}
-            className={clsx(
-              "h-6 w-6 cursor-pointer rounded-xs border",
-              element.data.color === color ? "border-ink ring-2 ring-accent" : "border-line",
-              disabled && "cursor-not-allowed opacity-50",
-            )}
-            style={{ backgroundColor: STICKY_COLORS[color] }}
-          />
-        ))}
-      </div>
+      <Swatches
+        label="Sticky colour"
+        colors={STICKY_ORDER.map((color) => STICKY_COLORS[color])}
+        value={fill}
+        disabled={disabled}
+        onChange={(next) => {
+          // A preset click keeps the named colour (its alpha included); a custom pick stores hex only.
+          const rgb = normalizeColor(next).slice(0, 7);
+          const preset = STICKY_ORDER.find((color) => normalizeColor(STICKY_COLORS[color]) === rgb);
+          if (preset !== undefined) patch({ data: { color: preset, fill: next } });
+          else patch({ data: { fill: next } });
+        }}
+      />
       <Section>Text</Section>
       <DraftTextArea
         value={element.data.text}
@@ -464,7 +546,10 @@ function ShapeEditor({ element, disabled, patch }: EditorProps<ShapeElement>) {
             colors={SHAPE_FILLS}
             value={element.data.fill}
             disabled={disabled}
-            onChange={(fill) => patch({ data: { fill } })}
+            allowNone
+            noneSelected={element.data.fillEnabled === false}
+            onSelectNone={() => patch({ data: { fillEnabled: false } })}
+            onChange={(fill) => patch({ data: { fill, fillEnabled: true } })}
           />
         </div>
         <div>
@@ -474,7 +559,10 @@ function ShapeEditor({ element, disabled, patch }: EditorProps<ShapeElement>) {
             colors={STROKE_COLORS}
             value={element.data.stroke}
             disabled={disabled}
-            onChange={(stroke) => patch({ data: { stroke } })}
+            allowNone
+            noneSelected={element.data.strokeEnabled === false}
+            onSelectNone={() => patch({ data: { strokeEnabled: false } })}
+            onChange={(stroke) => patch({ data: { stroke, strokeEnabled: true } })}
           />
         </div>
         <NumberField
@@ -483,7 +571,15 @@ function ShapeEditor({ element, disabled, patch }: EditorProps<ShapeElement>) {
           min={0}
           max={8}
           disabled={disabled}
-          onCommit={(strokeWidth) => patch({ data: { strokeWidth } })}
+          live
+          onCommit={(strokeWidth) => patch({ data: { strokeWidth } }, true)}
+        />
+        <Segmented
+          label="Stroke style"
+          value={element.data.strokeDash ?? "solid"}
+          options={STROKE_DASH_OPTIONS}
+          disabled={disabled}
+          onChange={(strokeDash) => patch({ data: { strokeDash } })}
         />
       </div>
     </>
@@ -508,14 +604,22 @@ function ArrowEditor({ element, disabled, patch }: EditorProps<ArrowElement>) {
           min={1}
           max={8}
           disabled={disabled}
-          onCommit={(strokeWidth) => patch({ data: { strokeWidth } })}
+          live
+          onCommit={(strokeWidth) => patch({ data: { strokeWidth } }, true)}
         />
         <Segmented
-          label="Arrowhead"
+          label="Arrow type"
           value={element.data.arrowhead}
           options={ARROWHEAD_OPTIONS}
           disabled={disabled}
           onChange={(arrowhead) => patch({ data: { arrowhead } })}
+        />
+        <Segmented
+          label="Stroke style"
+          value={element.data.strokeDash ?? "solid"}
+          options={STROKE_DASH_OPTIONS}
+          disabled={disabled}
+          onChange={(strokeDash) => patch({ data: { strokeDash } })}
         />
       </div>
     </>
@@ -540,7 +644,15 @@ function FreehandEditor({ element, disabled, patch }: EditorProps<FreehandElemen
           min={1}
           max={12}
           disabled={disabled}
-          onCommit={(strokeWidth) => patch({ data: { strokeWidth } })}
+          live
+          onCommit={(strokeWidth) => patch({ data: { strokeWidth } }, true)}
+        />
+        <Segmented
+          label="Stroke style"
+          value={element.data.strokeDash ?? "solid"}
+          options={STROKE_DASH_OPTIONS}
+          disabled={disabled}
+          onChange={(strokeDash) => patch({ data: { strokeDash } })}
         />
       </div>
     </>
@@ -1199,7 +1311,7 @@ function WidgetEditor({
   disabled,
   controlDisabled,
   patch,
-}: { element: Element; disabled: boolean; controlDisabled: boolean; patch: (p: ElementPatch) => void }) {
+}: { element: Element; disabled: boolean; controlDisabled: boolean; patch: (p: ElementPatch, live?: boolean) => void }) {
   switch (element.kind) {
     case "quiz":
       return <QuizEditor element={element} disabled={disabled} controlDisabled={controlDisabled} patch={patch} />;
@@ -1247,7 +1359,7 @@ function ElementEditor({
   disabled: boolean;
   controlDisabled: boolean;
   widgetsLocked: boolean;
-  patch: (p: ElementPatch) => void;
+  patch: (p: ElementPatch, live?: boolean) => void;
 }) {
   if (widgetsLocked && WIDGET_ONLY_RESPONDER[element.kind]) {
     return (
@@ -1349,7 +1461,7 @@ export function Inspector() {
                   disabled={!editable}
                   controlDisabled={controlDisabled}
                   widgetsLocked={!canControl}
-                  patch={(next) => patchElement(element.id, next)}
+                  patch={(next, live) => patchElement(element.id, next, live ? { live: true } : undefined)}
                 />
               </div>
             </>

@@ -115,6 +115,11 @@ export function useKeyboardShortcuts(): void {
         case "A":
           ui.setTool("arrow");
           return;
+        case "l":
+        case "L":
+          ui.setTool("arrow");
+          ui.setArrowKind("none");
+          return;
         case "p":
         case "P":
           ui.setTool("pencil");

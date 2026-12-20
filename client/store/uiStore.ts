@@ -1,8 +1,11 @@
+import type { StrokeDash } from "@shared/stroke";
 import type { Id, Tool, UploadKind } from "@shared/types";
 import { create } from "zustand";
 
 export type MediaDialogMode = "upload" | "record";
 export type ShapeKind = "rect" | "ellipse" | "triangle" | "diamond";
+/** Which arrowhead the arrow tool draws: a normal arrow, a double arrow, or a plain line. */
+export type ArrowKind = "end" | "both" | "none";
 
 export interface MediaDialogState {
   kind: UploadKind;
@@ -22,9 +25,16 @@ export interface UiStore {
   setTool(t: Tool): void;
   shapeKind: ShapeKind;
   setShapeKind(k: ShapeKind): void;
+  arrowKind: ArrowKind;
+  setArrowKind(k: ArrowKind): void;
   /** Stroke colour used for the next arrow/freehand drawn. */
   drawColor: string;
   setDrawColor(color: string): void;
+  /** Stroke style and width used for the next arrow/freehand drawn. */
+  drawStrokeDash: StrokeDash;
+  setDrawStrokeDash(dash: StrokeDash): void;
+  drawStrokeWidth: number;
+  setDrawStrokeWidth(width: number): void;
   mediaDialog: MediaDialogState | null;
   /** The optional `replaceId` makes the dialog patch that element instead of creating a new one. */
   openMediaDialog(kind: UploadKind, mode: MediaDialogMode, replaceId?: Id): void;
@@ -47,8 +57,14 @@ export const useUiStore = create<UiStore>((set) => ({
   setTool: (tool) => set({ tool }),
   shapeKind: "rect",
   setShapeKind: (shapeKind) => set({ shapeKind }),
+  arrowKind: "end",
+  setArrowKind: (arrowKind) => set({ arrowKind }),
   drawColor: "#111827",
   setDrawColor: (drawColor) => set({ drawColor }),
+  drawStrokeDash: "solid",
+  setDrawStrokeDash: (drawStrokeDash) => set({ drawStrokeDash }),
+  drawStrokeWidth: 2,
+  setDrawStrokeWidth: (drawStrokeWidth) => set({ drawStrokeWidth }),
   mediaDialog: null,
   openMediaDialog: (kind, mode, replaceId) =>
     set({

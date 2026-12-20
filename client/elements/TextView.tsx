@@ -1,3 +1,4 @@
+import { cssColor } from "@shared/color";
 import { parseRuns, readRichText } from "@shared/richtext";
 import type { TextElement } from "@shared/types";
 
@@ -22,7 +23,7 @@ export function RichText({
             textDecoration: [run.underline ? "underline" : "", run.strike ? "line-through" : ""]
               .filter((part) => part.length > 0)
               .join(" ") || undefined,
-            color: run.color ?? color ?? undefined,
+            color: run.color ?? (color ? cssColor(color, undefined) : undefined) ?? undefined,
           }}
         >
           {run.text}
@@ -40,7 +41,7 @@ export function TextView({ element, hideText }: { element: TextElement; hideText
       style={{
         fontSize,
         lineHeight: 1.35,
-        color,
+        color: cssColor(color, "#111827"),
         textAlign: align,
         visibility: hideText ? "hidden" : "visible",
       }}

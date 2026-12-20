@@ -4,8 +4,10 @@
 import { can, type BoardAction } from "../../shared/permissions";
 import type {
   ClientToServerEvents,
+  DrawPreviewPayload,
   JoinAck,
   MutAck,
+  PresenceDrawEvent,
   ServerToClientEvents,
   SocketData,
 } from "../../shared/socket";
@@ -23,6 +25,7 @@ import { getBoardSnapshot, getRole } from "../services/boards";
 import { redactElementForRole } from "../services/elementView";
 import { createElementAsUser, deleteElementAsUser, updateElementAsUser } from "../services/elements";
 import { applyWidgetControl, getWidgetResponses, submitWidgetResponse } from "../services/widgets";
+import { isStrokeDash } from "../../shared/stroke";
 import { PresenceRegistry, presence as presenceSingleton } from "./presence";
 
 export function boardRoom(boardId: Id): string {
@@ -145,6 +148,8 @@ async function leaveBoard(sock: SocketLike, deps: Deps): Promise<void> {
   if (boardId === undefined) return;
   const role = sock.data.role;
   deps.presence.remove(sock.id);
+  // Clear any in-flight stroke so it does not stay frozen on peers after the drawer leaves.
+  sock.to(boardRoom(boardId)).emit("presence.draw", { connectionId: sock.id, userId: sock.data.user.id, preview: null });
   sock.to(boardRoom(boardId)).emit("presence.leave", { connectionId: sock.id });
   sock.data.boardId = undefined;
   sock.data.role = undefined;
@@ -340,6 +345,39 @@ function relayCursor(sock: SocketLike, deps: Deps, rawPayload: unknown): void {
   sock.to(boardRoom(boardId)).emit("presence.cursor", { connectionId: sock.id, userId: sock.data.user.id, x, y });
 }
 
+const DRAW_KINDS = new Set(["freehand", "arrow"]);
+const ARROWHEADS = new Set(["end", "both", "none"]);
+const MAX_PREVIEW_POINTS = 4000;
+
+/** Sanitises a live stroke: points are bounded numbers, the colour is a plain string and the kind is known. */
+function cleanDrawPreview(raw: unknown): DrawPreviewPayload | null {
+  if (typeof raw !== "object" || raw === null) return null;
+  const { kind, points, stroke, strokeWidth, arrowhead, strokeDash } = raw as Record<string, unknown>;
+  if (typeof kind !== "string" || !DRAW_KINDS.has(kind)) return null;
+  if (!Array.isArray(points) || points.length < 4 || points.length > MAX_PREVIEW_POINTS) return null;
+  if (!points.every(isFiniteNumber)) return null;
+  if (typeof stroke !== "string" || stroke.length > 64) return null;
+  const width = isFiniteNumber(strokeWidth) ? Math.min(64, Math.max(0.5, strokeWidth)) : 2;
+  const dash = isStrokeDash(strokeDash) ? strokeDash : "solid";
+  const base: DrawPreviewPayload = { kind: kind as DrawPreviewPayload["kind"], points, stroke, strokeWidth: width, strokeDash: dash };
+  if (kind !== "arrow") return base;
+  const head = typeof arrowhead === "string" && ARROWHEADS.has(arrowhead) ? (arrowhead as DrawPreviewPayload["arrowhead"]) : "end";
+  return { ...base, arrowhead: head };
+}
+
+function relayDrawPreview(sock: SocketLike, rawPayload: unknown): void {
+  const boardId = sock.data.boardId;
+  if (boardId === undefined) return;
+  const event: PresenceDrawEvent = {
+    connectionId: sock.id,
+    userId: sock.data.user.id,
+    preview: rawPayload === null ? null : cleanDrawPreview(rawPayload),
+  };
+  // A malformed payload is dropped rather than clearing peers' overlays.
+  if (rawPayload !== null && event.preview === null) return;
+  sock.to(boardRoom(boardId)).emit("presence.draw", event);
+}
+
 function relaySelection(sock: SocketLike, deps: Deps, rawPayload: unknown): void {
   const boardId = sock.data.boardId;
   if (boardId === undefined) return;
@@ -473,6 +511,7 @@ export const attachHandlers: AttachHandlers = (sock, deps = defaultDeps) => {
   sock.on("element.update", (payload, ack) => handleUpdate(sock, deps, payload, ack));
   sock.on("element.delete", (payload, ack) => handleDelete(sock, deps, payload, ack));
   sock.on("cursor.move", (payload) => relayCursor(sock, deps, payload));
+  sock.on("draw.preview", (payload) => relayDrawPreview(sock, payload));
   sock.on("selection.set", (payload) => relaySelection(sock, deps, payload));
   sock.on("widget.control", (payload, ack) => handleWidgetControl(sock, deps, payload, ack));
   sock.on("widget.respond", (payload, ack) => handleWidgetRespond(sock, deps, payload, ack));
