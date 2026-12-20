@@ -2,6 +2,7 @@ import { useEffect, useState } from "react";
 import { Link, useNavigate, useParams } from "react-router-dom";
 import { acceptInvite, previewInvite } from "@/api/invites";
 import { describeApiError, errorCodeOf } from "@/api/client";
+import { BrandCorner } from "@/components/Brand";
 import { Button } from "@/components/Button";
 import { FullPageSpinner, Spinner } from "@/components/Spinner";
 import { formatDateTime, formatExpiry } from "@/lib/format";
@@ -39,7 +40,8 @@ export function InvitePage() {
 
   if (state === "invalid" || !preview) {
     return (
-      <main className="flex min-h-full items-center justify-center bg-surface-sunken px-4 py-10">
+      <main className="relative flex min-h-full items-center justify-center bg-surface-sunken px-4 py-10">
+        <BrandCorner />
         <div className="w-full max-w-sm rounded-md border border-line bg-surface p-6 text-center shadow-sm">
           <h1 className="text-[15px] font-semibold text-ink">This invite link is no longer valid</h1>
           <p className="mt-2 text-[13px] text-ink-muted">
@@ -76,7 +78,8 @@ export function InvitePage() {
   const next = encodeURIComponent(`/invite/${token}`);
 
   return (
-    <main className="flex min-h-full items-center justify-center bg-surface-sunken px-4 py-10">
+    <main className="relative flex min-h-full items-center justify-center bg-surface-sunken px-4 py-10">
+      <BrandCorner />
       <div className="w-full max-w-sm rounded-md border border-line bg-surface p-6 shadow-sm">
         <p className="text-[12px] font-medium uppercase tracking-wide text-ink-muted">Board invitation</p>
         <h1 className="mt-1 text-lg font-semibold text-ink">{preview.boardTitle}</h1>

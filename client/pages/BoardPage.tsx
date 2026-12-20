@@ -2,6 +2,7 @@ import { useEffect, useRef } from "react";
 import { Link, useParams } from "react-router-dom";
 import { BoardCanvas } from "@/canvas/BoardCanvas";
 import { FullPageSpinner } from "@/components/Spinner";
+import { BrandCorner } from "@/components/Brand";
 import { Button } from "@/components/Button";
 import { Inspector } from "@/chrome/Inspector";
 import { ParticipantsPanel } from "@/chrome/ParticipantsPanel";
@@ -43,7 +44,8 @@ export function BoardPage() {
   if (status === "error") {
     const lost = error === "not_found" || error === "forbidden";
     return (
-      <main className="flex h-full items-center justify-center bg-surface-sunken px-4">
+      <main className="relative flex h-full items-center justify-center bg-surface-sunken px-4">
+        <BrandCorner />
         <div className="w-full max-w-sm rounded-md border border-line bg-surface p-6 text-center shadow-sm">
           <h1 className="text-[15px] font-semibold text-ink">
             {lost ? "Board not found or you lost access" : "Could not open this board"}
