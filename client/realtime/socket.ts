@@ -1,4 +1,4 @@
-import type { ClientToServerEvents, MutAck, ServerToClientEvents } from "@shared/socket";
+import type { ClientToServerEvents, DrawPreviewPayload, MutAck, ServerToClientEvents } from "@shared/socket";
 import type { Element, ElementPatch, Id, WidgetAction, WidgetResponsePayload } from "@shared/types";
 import { io, type Socket } from "socket.io-client";
 
@@ -47,6 +47,12 @@ export function emitWidgetRespond(elementId: Id, response: WidgetResponsePayload
 export function emitCursorMove(x: number, y: number): void {
   if (!socket.connected) return;
   socket.emit("cursor.move", { x, y });
+}
+
+/** Live drawing preview; `null` clears the overlay on peers. The caller owns throttling. */
+export function emitDrawPreview(payload: DrawPreviewPayload | null): void {
+  if (!socket.connected) return;
+  socket.emit("draw.preview", payload);
 }
 
 export function emitSelectionSet(elementIds: Id[]): void {
