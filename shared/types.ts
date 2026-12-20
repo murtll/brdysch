@@ -162,7 +162,15 @@ export interface TextElement extends ElementBase {
 }
 export interface ShapeElement extends ElementBase {
   kind: "shape";
-  data: { shape: "rect" | "ellipse" | "triangle" | "diamond"; fill: string; stroke: string; strokeWidth: number };
+  data: {
+    shape: "rect" | "ellipse" | "triangle" | "diamond";
+    fill: string;
+    stroke: string;
+    strokeWidth: number;
+    /** Absent means enabled (older elements). */
+    fillEnabled?: boolean;
+    strokeEnabled?: boolean;
+  };
 }
 export interface ArrowElement extends ElementBase {
   kind: "arrow";

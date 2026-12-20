@@ -122,6 +122,16 @@ function validatePaintData(kind: ElementKind, data: Record<string, unknown>): vo
   }
 }
 
+/** Shape fill/stroke can each be switched off; the flags are optional booleans. */
+function validateShapeData(kind: ElementKind, data: Record<string, unknown>): void {
+  if (kind !== "shape") return;
+  for (const field of ["fillEnabled", "strokeEnabled"] as const) {
+    if (data[field] !== undefined && typeof data[field] !== "boolean") {
+      throw new ApiError("validation_error", `${field} must be a boolean`);
+    }
+  }
+}
+
 function assertElementId(value: unknown): asserts value is string {
   if (typeof value !== "string" || !ELEMENT_ID_RE.test(value)) {
     throw new ApiError("validation_error", "id must match [A-Za-z0-9_-]{1,64}");
@@ -149,6 +159,7 @@ async function toNewElement(
   validateElementData(raw.kind, data);
   validateTextData(raw.kind, data);
   validatePaintData(raw.kind, data);
+  validateShapeData(raw.kind, data);
   if (!can(scope.role, "element:lock")) delete data["locked"];
   return {
     ...raw,
@@ -293,6 +304,7 @@ export async function updateElementAsUser(input: {
       validateElementData(current.kind, validateData(merged, "data"));
       validateTextData(current.kind, merged);
       validatePaintData(current.kind, merged);
+      validateShapeData(current.kind, merged);
     } catch (error) {
       if (error instanceof ApiError) return fail(error.code);
       throw error;
