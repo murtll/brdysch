@@ -1,7 +1,8 @@
 import { useState, type FormEvent } from "react";
 import { Link, Navigate, useNavigate, useSearchParams } from "react-router-dom";
-import { describeApiError } from "@/api/client";
+import { describeApiError, errorText } from "@/api/client";
 import { Button } from "@/components/Button";
+import { GoogleButton } from "@/components/GoogleButton";
 import { EmailVerification } from "@/components/EmailVerification";
 import { Field, Input } from "@/components/Field";
 import { safeInternalPath } from "@/lib/format";
@@ -16,7 +17,10 @@ export function RegisterPage() {
   const [email, setEmail] = useState("");
   const [name, setName] = useState("");
   const [password, setPassword] = useState("");
-  const [error, setError] = useState<string | null>(null);
+  const oauthError = params.get("error");
+  const [error, setError] = useState<string | null>(
+    oauthError === "oauth_failed" || oauthError === "oauth_unavailable" ? errorText(oauthError) : null,
+  );
   const [busy, setBusy] = useState(false);
   const [pendingEmail, setPendingEmail] = useState<string | null>(null);
 
@@ -57,6 +61,10 @@ export function RegisterPage() {
           <>
             <h1 className="text-lg font-semibold text-ink">Create account</h1>
             <p className="mt-1 text-[13px] text-ink-muted">Start running interactive English lessons.</p>
+
+            <div className="mt-5">
+              <GoogleButton next={next} />
+            </div>
 
             <form className="mt-5 flex flex-col gap-4" onSubmit={submit} noValidate>
               {error ? (

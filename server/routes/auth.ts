@@ -1,8 +1,20 @@
 import type { FastifyInstance } from "fastify";
+import { timingSafeEqual } from "node:crypto";
+import {
+  OAUTH_STATE_TTL_MS,
+  buildAuthUrl,
+  createOAuthState,
+  exchangeGoogleCode,
+  googleConfig,
+  safeNextPath,
+  verifyGoogleIdToken,
+  type OAuthState,
+} from "../auth/google";
 import { MIN_PASSWORD_LENGTH, hashPassword, verifyPassword } from "../auth/password";
 import {
   clearSessionCookie,
   createSession,
+  parseCookie,
   destroySession,
   requireUser,
   sessionToken,
@@ -10,9 +22,11 @@ import {
 } from "../auth/session";
 import { isVerificationCode } from "../auth/verification";
 import { deleteUser, findCredentialByEmail, findUserByEmail, insertUser } from "../db/users";
+import { config } from "../lib/config";
 import { ApiError, requireString } from "../lib/errors";
 import { newId } from "../lib/ids";
 import { authRateLimiter, createRateLimiter } from "../lib/rateLimit";
+import { signInWithGoogle } from "../services/oauth";
 import { confirmEmail, requestVerificationResend, sendVerificationCode } from "../services/verification";
 
 const EMAIL_RE = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
@@ -32,6 +46,55 @@ function validateEmail(value: string): string {
 // Verification codes are tried and resent against a separate budget: 10 attempts / 15 min per email+IP,
 // so a wrong code cannot be brute-forced and resending cannot be used to spam an inbox.
 const verificationRateLimiter = createRateLimiter({ limit: 10, windowMs: 15 * 60 * 1000 });
+
+const OAUTH_STATE_COOKIE = "oauth_state";
+const OAUTH_COOKIE_PATH = "/api/auth/google";
+const HOST_RE = /^[A-Za-z0-9.-]+(?::\d{1,5})?$/;
+
+function oauthStateCookie(reply: Parameters<typeof clearSessionCookie>[0], value: string, maxAgeSec: number): void {
+  reply.setCookie(OAUTH_STATE_COOKIE, value, {
+    httpOnly: true,
+    sameSite: "lax",
+    secure: config.cookieSecure,
+    path: OAUTH_COOKIE_PATH,
+    maxAge: maxAgeSec,
+  });
+}
+
+function encodeState(payload: OAuthState): string {
+  return Buffer.from(JSON.stringify(payload)).toString("base64url");
+}
+
+function decodeState(raw: string): OAuthState | null {
+  try {
+    const parsed = JSON.parse(Buffer.from(raw, "base64url").toString("utf8")) as Partial<OAuthState>;
+    if (
+      typeof parsed.state !== "string" ||
+      typeof parsed.verifier !== "string" ||
+      typeof parsed.nonce !== "string" ||
+      typeof parsed.next !== "string"
+    ) {
+      return null;
+    }
+    return { state: parsed.state, verifier: parsed.verifier, nonce: parsed.nonce, next: parsed.next };
+  } catch {
+    return null;
+  }
+}
+
+/** Origin for Google's redirect_uri: the Host header (nginx passes the public host) and the cookie scheme. */
+function requestOrigin(request: { headers: Record<string, unknown> }): string | null {
+  const host = typeof request.headers["host"] === "string" ? request.headers["host"] : "";
+  if (!HOST_RE.test(host)) return null;
+  return `${config.cookieSecure ? "https" : "http"}://${host}`;
+}
+
+function redirectUriFor(request: { headers: Record<string, unknown> }): string | null {
+  const configured = config.google.redirectUri;
+  if (configured !== "") return configured;
+  const origin = requestOrigin(request);
+  return origin === null ? null : `${origin}/api/auth/google/callback`;
+}
 
 export async function authRoutes(app: FastifyInstance): Promise<void> {
   app.post("/auth/register", async (request, reply) => {
@@ -129,4 +192,65 @@ export async function authRoutes(app: FastifyInstance): Promise<void> {
   });
 
   app.get("/auth/me", async (request) => ({ user: await requireUser(request) }));
+
+  app.get("/auth/providers", async () => ({ google: googleConfig() !== null }));
+
+  app.get("/auth/google/start", async (request, reply) => {
+    const next = safeNextPath(typeof request.query === "object" && request.query !== null
+      ? (request.query as Record<string, unknown>)["next"] as string | undefined
+      : undefined);
+    const google = googleConfig();
+    const redirectUri = redirectUriFor(request);
+    if (google === null || redirectUri === null) {
+      return reply.redirect(`/login?error=oauth_unavailable&next=${encodeURIComponent(next)}`);
+    }
+    const state = createOAuthState(next);
+    oauthStateCookie(reply, encodeState(state), Math.floor(OAUTH_STATE_TTL_MS / 1000));
+    return reply.redirect(
+      buildAuthUrl({ clientId: google.clientId, redirectUri, state: state.state, nonce: state.nonce, verifier: state.verifier }),
+    );
+  });
+
+  app.get("/auth/google/callback", async (request, reply) => {
+    const query = (typeof request.query === "object" && request.query !== null ? request.query : {}) as Record<
+      string,
+      unknown
+    >;
+    const rawState = parseCookie(request.headers.cookie, OAUTH_STATE_COOKIE);
+    oauthStateCookie(reply, "", 0);
+    const saved = rawState === null ? null : decodeState(rawState);
+    const next = safeNextPath(saved?.next);
+    const failRedirect = () =>
+      reply.redirect(`/login?error=oauth_failed&next=${encodeURIComponent(next)}`);
+
+    const google = googleConfig();
+    const redirectUri = redirectUriFor(request);
+    const code = typeof query["code"] === "string" ? query["code"] : "";
+    const state = typeof query["state"] === "string" ? query["state"] : "";
+    if (google === null || redirectUri === null || saved === null || code === "" || state === "") return failRedirect();
+    const expected = Buffer.from(saved.state);
+    const actual = Buffer.from(state);
+    if (expected.length !== actual.length || !timingSafeEqual(expected, actual)) return failRedirect();
+    if (typeof query["error"] === "string") return failRedirect();
+
+    try {
+      const tokens = await exchangeGoogleCode({
+        code,
+        clientId: google.clientId,
+        clientSecret: google.clientSecret,
+        redirectUri,
+        verifier: saved.verifier,
+      });
+      if (tokens === null) return failRedirect();
+      const claims = await verifyGoogleIdToken(tokens.idToken, { clientId: google.clientId, nonce: saved.nonce });
+      if (claims === null) return failRedirect();
+      const user = await signInWithGoogle(claims);
+      const session = await createSession(user.id, request.headers["user-agent"] ?? null);
+      setSessionCookie(reply, session.token);
+      return reply.redirect(next);
+    } catch (error) {
+      request.log.error(error, "google oauth failed");
+      return failRedirect();
+    }
+  });
 }

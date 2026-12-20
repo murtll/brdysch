@@ -47,6 +47,13 @@ export const config = {
     from: process.env.SMTP_FROM?.trim() || "brdysch <no-reply@brdysch.local>",
     requireTls: readBool("SMTP_REQUIRE_TLS", true),
   },
+  /** Google OAuth code flow; an empty client id hides the Google button (GET /auth/providers). */
+  google: {
+    clientId: process.env.GOOGLE_CLIENT_ID?.trim() || "",
+    clientSecret: process.env.GOOGLE_CLIENT_SECRET?.trim() || "",
+    /** Callback override; empty derives it from the request Host and COOKIE_SECURE (https). */
+    redirectUri: process.env.GOOGLE_REDIRECT_URI?.trim() || "",
+  },
   cookieSecure: readBool("COOKIE_SECURE", nodeEnv === "production"),
   sessionTtlDays: readInt("SESSION_TTL_DAYS", 30),
   nodeEnv,

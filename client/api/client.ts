@@ -25,6 +25,8 @@ const FALLBACK_TEXT: Record<ApiErrorCode, string> = {
   email_not_verified: "Verify your email address to sign in.",
   verification_invalid: "That verification code is not valid.",
   verification_expired: "That verification code has expired. Request a new one.",
+  oauth_failed: "Google sign-in failed. Try again.",
+  oauth_unavailable: "Google sign-in is not configured.",
   too_many_attempts: "Too many attempts. Try again in a few minutes.",
   invite_invalid: "This invite link is no longer valid.",
   invite_expired: "This invite link has expired.",
@@ -55,6 +57,11 @@ export function toApiError(status: number, body: unknown): ApiClientError {
   }
   const code = codeForStatus(status);
   return new ApiClientError(status, code, FALLBACK_TEXT[code]);
+}
+
+/** Human-readable default text for an error code without an API call attached. */
+export function errorText(code: ApiErrorCode): string {
+  return FALLBACK_TEXT[code];
 }
 
 export function describeApiError(err: unknown): string {

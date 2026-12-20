@@ -57,6 +57,7 @@ pnpm run uploads:migrate  # copy legacy data/uploads blobs into S3-compatible st
 13. **Zoom API semantics**: `shared/canvas.zoomAt(v, anchor, nextK)` takes an absolute zoom; `zoomBy(v, anchor, factor)` takes a factor. `viewportStore.zoomAt` accepts a factor, `zoomTo` an absolute zoom.
 14. **`shared/elements.applyPatch` applies `x/y/w/h/z`** and clamps to `MIN_SIZE`; never re-implement patches in a store.
 14b. **Email confirmation is part of sign-up**: `POST /auth/register` creates an unverified user and emails a 6-digit code; login returns `email_not_verified` until `POST /auth/verify-email` succeeds. Codes are stored hashed (`server/db/verificationCodes.ts`), expire in 15 min with 5 attempts and a 60 s resend cooldown. Mail goes through `server/lib/mailer.ts` (SMTP from `SMTP_*`; with no `SMTP_HOST`, dev/test logs the message, production throws). `insertUser` needs `emailVerified: true` for seed/test accounts that should skip verification.
+14c. **Google sign-in is optional OAuth2 code flow with PKCE** (`server/auth/google.ts`, routes under `/api/auth/google/*`, identities in `user_identities`). State/verifier/nonce live in an `oauth_state` cookie (path `/api/auth/google`); ID tokens are verified against Google's JWKS (signature, `iss`, `aud`, `nonce`, `exp`). Unverified Google emails are refused; a matching local email is linked and marked verified.
 15. **Optimistic writes must roll back** on `{ok:false}` acks and toast the mapped error; no phantom elements.
 
 ## Adding an element kind

@@ -92,6 +92,8 @@ export type ApiErrorCode =
   | "email_not_verified"
   | "verification_invalid"
   | "verification_expired"
+  | "oauth_failed"
+  | "oauth_unavailable"
   | "too_many_attempts"
   | "invite_invalid"
   | "invite_expired"

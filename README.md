@@ -8,7 +8,7 @@ Miro-style infinite board, TypeScript end-to-end, self-hosted single process. Bu
 - **Elements** — sticky, text, rect/ellipse/triangle/diamond, arrow, freehand, image, audio, video.
 - **Audio/video** — upload (≤200 MB) or record in-browser (mic / webcam). Native controls; starting one media element pauses the rest.
 - **Teaching widgets** — multiple-choice quiz, flashcards, spinning wheel, matching pairs, word scramble / gap-fill, countdown timer. Teacher controls run server-side, so every participant sees the same state; students answer in a private answer sheet and the board shows aggregates.
-- **Sharing** — the teacher invites by email (account must exist) or by link with role + expiry; roles `teacher` / `student` (everyone edits the board; quiz/activity markup and controls stay teacher-only); live role change and instant revocation; email+password login (OAuth hook is one `user_identities` table away).
+- **Sharing** — the teacher invites by email (account must exist) or by link with role + expiry; roles `teacher` / `student` (everyone edits the board; quiz/activity markup and controls stay teacher-only); live role change and instant revocation; email+password login and Google sign-in (OAuth2 code flow with PKCE, identities in `user_identities`).
 - **Live collaboration** — element changes, cursors, selections, presence, reconnect resync from the board `rev`. Server-authoritative last-write-wins.
 
 ## Quick start
@@ -66,6 +66,8 @@ Copy `.env.example` → `.env`.
 | `SMTP_USER` / `SMTP_PASS` | empty | SMTP login and password/key (Brevo: SMTP login + SMTP key) |
 | `SMTP_FROM` | `brdysch <no-reply@brdysch.local>` | sender address; must be verified with the SMTP provider |
 | `SMTP_REQUIRE_TLS` | `true` | STARTTLS required on non-secure ports; `false` only for a local mail catcher |
+| `GOOGLE_CLIENT_ID` / `GOOGLE_CLIENT_SECRET` | empty | Google OAuth client; empty client id hides the Google button (`GET /api/auth/providers`) |
+| `GOOGLE_REDIRECT_URI` | derived | callback override; by default `<scheme>://<Host>/api/auth/google/callback` (scheme from `COOKIE_SECURE`) |
 | `COOKIE_SECURE` | `true` in production, else `false` | session cookie `Secure` flag |
 | `SESSION_TTL_DAYS` | `30` | sliding renewal when <15 days remain |
 | `NODE_ENV` | `development` | `production` also enables the SPA fallback |
