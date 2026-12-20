@@ -1,4 +1,4 @@
-import { colorAlpha, normalizeColor, withAlpha } from "@shared/color";
+import { normalizeColor } from "@shared/color";
 import { SHAPE_FILLS, STICKY_COLORS, STROKE_COLORS, TEXT_COLORS } from "@shared/constants";
 import { isElementLocked } from "@shared/elements";
 import { can } from "@shared/permissions";
@@ -141,13 +141,10 @@ function Swatches({
   // A native colour picker streams `input` events while the cursor moves; only the final colour
   // (recorded when the picker closes / the input blurs) belongs in the recent-colours history.
   const pendingColor = useRef<string | null>(null);
-  // Alpha travels inside the colour string, so picking a swatch keeps the current opacity.
-  const alpha = colorAlpha(value);
-  const withCurrentAlpha = (color: string) => withAlpha(color, alpha);
+  // Picking a palette colour always starts fully opaque; opacity is then adjusted with the slider.
   const pick = (color: string) => {
-    const next = withCurrentAlpha(color);
-    remember(next);
-    onChange(next);
+    onChange(color);
+    remember(color);
   };
   const setAlpha = (next: string) => onChange(next);
   const rememberAlpha = (next: string) => remember(next);
@@ -168,14 +165,12 @@ function Swatches({
             key={color}
             type="button"
             aria-label={`${label} ${color}`}
-            aria-pressed={!noneSelected && normalizeColor(value) === normalizeColor(withCurrentAlpha(color))}
+            aria-pressed={!noneSelected && normalizeColor(value) === color}
             disabled={disabled}
             onClick={() => pick(color)}
             className={clsx(
               "h-6 w-6 cursor-pointer rounded-xs border",
-              !noneSelected && normalizeColor(value) === normalizeColor(withCurrentAlpha(color))
-                ? "border-ink ring-2 ring-accent"
-                : "border-line",
+              !noneSelected && normalizeColor(value) === color ? "border-ink ring-2 ring-accent" : "border-line",
               disabled && "cursor-not-allowed opacity-50",
             )}
             style={{ backgroundColor: color }}
@@ -197,7 +192,7 @@ function Swatches({
             disabled={disabled}
             value={opaque}
             onChange={(event) => {
-              const next = withCurrentAlpha(event.target.value);
+              const next = event.target.value;
               pendingColor.current = next;
               onChange(next);
             }}

@@ -1,4 +1,3 @@
-import { colorAlpha, withAlpha } from "@shared/color";
 import { STROKE_COLORS } from "@shared/constants";
 import { can } from "@shared/permissions";
 import type { Tool } from "@shared/types";
@@ -162,7 +161,6 @@ export function Toolbar() {
     rememberColor(color);
     setMenu(null);
   };
-  // Picking a line colour keeps the current opacity; the slider edits it without closing the menu.
   const setDrawAlpha = (color: string) => setDrawColor(color);
   const commitDrawAlpha = (color: string) => rememberColor(color);
 
@@ -177,7 +175,7 @@ export function Toolbar() {
             title={color}
             aria-label={`Line colour ${color}`}
             aria-pressed={drawColor === color}
-            onClick={() => pickDrawColor(withAlpha(color, colorAlpha(drawColor)))}
+            onClick={() => pickDrawColor(color)}
             className={clsx(
               "h-5 w-5 cursor-pointer rounded-xs border",
               drawColor === color ? "border-ink ring-2 ring-accent" : "border-line",

@@ -41,10 +41,11 @@ export interface ColorHistoryStore {
 export const useColorHistory = create<ColorHistoryStore>((set, get) => ({
   recent: load(),
   remember: (color) => {
-    // Alpha is part of the colour identity: "#11223380" and "#112233" are separate history entries.
     const normalized = normalizeColor(color.trim());
     if (normalized === "") return;
-    const next = [normalized, ...get().recent.filter((entry) => entry !== normalized)].slice(0, MAX_RECENT_COLORS);
+    // One entry per RGB: a new opacity replaces the old one instead of adding a second swatch.
+    const rgb = normalized.slice(0, 7);
+    const next = [normalized, ...get().recent.filter((entry) => entry.slice(0, 7) !== rgb)].slice(0, MAX_RECENT_COLORS);
     persist(next);
     set({ recent: next });
   },
