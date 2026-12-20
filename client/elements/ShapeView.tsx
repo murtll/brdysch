@@ -1,7 +1,8 @@
+import { strokeDashArray } from "@shared/stroke";
 import type { ShapeElement } from "@shared/types";
 
 export function ShapeView({ element }: { element: ShapeElement }) {
-  const { shape, fill, stroke, strokeWidth } = element.data;
+  const { shape, fill, stroke, strokeWidth, strokeDash } = element.data;
   const w = Math.max(1, element.w);
   const h = Math.max(1, element.h);
   const inset = Math.min(strokeWidth / 2, Math.min(w, h) / 2);
@@ -12,6 +13,7 @@ export function ShapeView({ element }: { element: ShapeElement }) {
     stroke: strokeWidth > 0 ? stroke : "none",
     strokeWidth,
     strokeLinejoin: "round" as const,
+    strokeDasharray: strokeDashArray(strokeDash, strokeWidth),
   };
 
   return (

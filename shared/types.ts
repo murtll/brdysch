@@ -162,15 +162,28 @@ export interface TextElement extends ElementBase {
 }
 export interface ShapeElement extends ElementBase {
   kind: "shape";
-  data: { shape: "rect" | "ellipse" | "triangle" | "diamond"; fill: string; stroke: string; strokeWidth: number };
+  data: {
+    shape: "rect" | "ellipse" | "triangle" | "diamond";
+    fill: string;
+    stroke: string;
+    strokeWidth: number;
+    /** Absent means solid (older elements). */
+    strokeDash?: "solid" | "dashed" | "dotted";
+  };
 }
 export interface ArrowElement extends ElementBase {
   kind: "arrow";
-  data: { points: number[]; stroke: string; strokeWidth: number; arrowhead: "end" | "both" | "none" };
+  data: {
+    points: number[];
+    stroke: string;
+    strokeWidth: number;
+    arrowhead: "end" | "both" | "none";
+    strokeDash?: "solid" | "dashed" | "dotted";
+  };
 }
 export interface FreehandElement extends ElementBase {
   kind: "freehand";
-  data: { points: number[]; stroke: string; strokeWidth: number };
+  data: { points: number[]; stroke: string; strokeWidth: number; strokeDash?: "solid" | "dashed" | "dotted" };
 }
 
 export interface MediaPlayback {
