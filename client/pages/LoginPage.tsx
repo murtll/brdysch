@@ -1,7 +1,8 @@
 import { useState, type FormEvent } from "react";
 import { Link, Navigate, useNavigate, useSearchParams } from "react-router-dom";
 import { describeApiError, errorCodeOf, errorText } from "@/api/client";
-import { BrandCorner } from "@/components/Brand";import { Button } from "@/components/Button";
+import { Brand } from "@/components/Brand";
+import { Button } from "@/components/Button";
 import { GoogleButton } from "@/components/GoogleButton";
 import { EmailVerification } from "@/components/EmailVerification";
 import { Field, Input } from "@/components/Field";
@@ -47,8 +48,8 @@ export function LoginPage() {
   };
 
   return (
-    <main className="relative flex min-h-full items-center justify-center bg-surface-sunken px-4 py-10">
-      <BrandCorner />
+    <main className="relative flex min-h-full flex-col items-center justify-center gap-6 bg-surface-sunken px-4 py-10">
+      <Brand />
       <div className="w-full max-w-sm rounded-md border border-line bg-surface p-6 shadow-sm">
         {pendingEmail !== null ? (
           <EmailVerification

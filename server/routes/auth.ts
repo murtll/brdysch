@@ -184,7 +184,8 @@ export async function authRoutes(app: FastifyInstance): Promise<void> {
   });
 
   app.post("/auth/logout", async (request, reply) => {
-    await requireUser(request);
+    // Idempotent: revoke the session row if the cookie points at one and always clear the cookie,
+    // even when the session is already gone or expired (otherwise the stale cookie would stay).
     const token = sessionToken(request);
     if (token !== null) await destroySession(token);
     clearSessionCookie(reply);

@@ -30,5 +30,5 @@ export function resendVerification(email: string): Promise<void> {
 }
 
 export function logout(): Promise<void> {
-  return api.del("/auth/logout");
+  return api.post("/auth/logout");
 }

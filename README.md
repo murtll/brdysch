@@ -40,7 +40,7 @@ Production: `pnpm run build && pnpm start` → single process on `:3000` serving
 | `pnpm run build` | Vite build → `dist/client` |
 | `pnpm start` | production server (serves `dist/client`) |
 | `pnpm run seed` | idempotent demo data |
-| `pnpm test` | vitest (257 tests) |
+| `pnpm test` | vitest (258 tests) |
 | `pnpm run typecheck` | `tsc` for client and server projects |
 | `pnpm run db:reset` | drop and recreate the schema in the current database |
 | `pnpm run uploads:migrate` | copy legacy `data/uploads` blobs into object storage, then remove the local copies |
@@ -199,7 +199,7 @@ Not hardened for hostile internet exposure as-is: no TLS termination (put it beh
 ## Verification status
 
 - `pnpm run typecheck` clean (client + server projects).
-- `pnpm test` — 257 tests across 22 files: canvas math, element helpers, permissions matrix, invite rules, widget state machine/scoring/validation, board store (optimistic + rollback + rev), socket handlers (join/delta/LWW/forbidden/revocation), REST integration via `app.inject()` (auth, boards, members, invites, uploads gating, rate limiting, widget responses).
+- `pnpm test` — 258 tests across 22 files: canvas math, element helpers, permissions matrix, invite rules, widget state machine/scoring/validation, board store (optimistic + rollback + rev), socket handlers (join/delta/LWW/forbidden/revocation), REST integration via `app.inject()` (auth, boards, members, invites, uploads gating, rate limiting, widget responses).
 - `pnpm run build` produces `dist/client` (~508 kB JS, ~36 kB CSS).
 - **Not exercised in a browser**: the build sandbox forbids TCP binds, so the UI was never clicked through. Run `pnpm run dev` and walk the feature list before relying on it.
 

@@ -279,6 +279,32 @@ describe("server app", () => {
     expect((authenticated.json() as { user: { email: string } }).user.email).toBe("teacher@example.com");
   });
 
+  it("revokes the session and clears the cookie on logout, and is idempotent", async () => {
+    const session = await register("logout-test@example.com", "Logout Tester", "teach1234");
+    const me = await app.inject({ method: "GET", url: "/api/auth/me", headers: { cookie: session.cookie } });
+    expect(me.statusCode).toBe(200);
+
+    const loggedOut = await app.inject({
+      method: "POST",
+      url: "/api/auth/logout",
+      headers: { cookie: session.cookie },
+    });
+    expect(loggedOut.statusCode).toBe(204);
+    const cleared = String(loggedOut.headers["set-cookie"]);
+    expect(cleared).toContain("sid=");
+    expect(cleared.toLowerCase()).toContain("expires=thu, 01 jan 1970");
+
+    // The old session token no longer authenticates, even when replayed directly.
+    const after = await app.inject({ method: "GET", url: "/api/auth/me", headers: { cookie: session.cookie } });
+    expect(after.statusCode).toBe(401);
+    expect(after.json()).toMatchObject({ error: { code: "unauthenticated" } });
+
+    // Calling logout again without a valid session still succeeds and clears the cookie.
+    const again = await app.inject({ method: "POST", url: "/api/auth/logout" });
+    expect(again.statusCode).toBe(204);
+    expect(String(again.headers["set-cookie"])).toContain("sid=");
+  });
+
   it("creates a board and lists it for the owner", async () => {
     const created = await app.inject({
       method: "POST",

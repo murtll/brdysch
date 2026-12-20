@@ -1,7 +1,8 @@
 import { useState, type FormEvent } from "react";
 import { Link, Navigate, useNavigate, useSearchParams } from "react-router-dom";
 import { describeApiError, errorText } from "@/api/client";
-import { BrandCorner } from "@/components/Brand";import { Button } from "@/components/Button";
+import { BrandCorner } from "@/components/Brand";
+import { Button } from "@/components/Button";
 import { GoogleButton } from "@/components/GoogleButton";
 import { EmailVerification } from "@/components/EmailVerification";
 import { Field, Input } from "@/components/Field";

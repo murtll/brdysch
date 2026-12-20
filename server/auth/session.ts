@@ -72,7 +72,13 @@ export function setSessionCookie(reply: FastifyReply, token: string): void {
 }
 
 export function clearSessionCookie(reply: FastifyReply): void {
-  reply.clearCookie(SESSION_COOKIE, { path: "/" });
+  // Same attributes as setSessionCookie so the deletion matches the cookie in every browser.
+  reply.clearCookie(SESSION_COOKIE, {
+    httpOnly: true,
+    sameSite: "lax",
+    secure: config.cookieSecure,
+    path: "/",
+  });
 }
 
 /** Handshake-friendly entry point: raw `Cookie` header in, user out (§4.1). */
