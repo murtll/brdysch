@@ -116,22 +116,29 @@ describe("boardStore", () => {
   });
 
   it("advances rev to the join ack value and applies delta elements", () => {
-    useBoardStore.getState().applyJoin({
-      ok: true,
-      mode: "delta",
-      board: BOARD,
-      role: "student",
-      rev: 7,
-      elements: [sticky({ id: "e2", rev: 7, x: 64 })],
-      members: [],
-      self: SELF,
-      serverNow: 1_000,
-    });
+    // Freeze the clock: applyJoin and the assertion both read Date.now(), and a millisecond
+    // boundary between them used to make this test flaky.
+    const now = vi.spyOn(Date, "now").mockReturnValue(5_000);
+    try {
+      useBoardStore.getState().applyJoin({
+        ok: true,
+        mode: "delta",
+        board: BOARD,
+        role: "student",
+        rev: 7,
+        elements: [sticky({ id: "e2", rev: 7, x: 64 })],
+        members: [],
+        self: SELF,
+        serverNow: 1_000,
+      });
 
-    const state = useBoardStore.getState();
-    expect(state.rev).toBe(7);
-    expect(state.elements["e2"]?.x).toBe(64);
-    expect(state.clockOffsetMs).toBe(1_000 - Date.now());
+      const state = useBoardStore.getState();
+      expect(state.rev).toBe(7);
+      expect(state.elements["e2"]?.x).toBe(64);
+      expect(state.clockOffsetMs).toBe(1_000 - 5_000);
+    } finally {
+      now.mockRestore();
+    }
   });
 
   it("deleteSelected clears the selection and tombstones every selected element", () => {
