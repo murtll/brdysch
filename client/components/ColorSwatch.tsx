@@ -2,7 +2,7 @@
 // the colour on one half and a grey checkerboard (no background) on the other, so translucency
 // reads at a glance and the alpha value is never hidden by whatever sits under the swatch.
 
-import { colorAlpha, cssColor } from "@shared/color";
+import { colorAlpha, cssColor, normalizeColor } from "@shared/color";
 import { clsx } from "clsx";
 
 export interface ColorSwatchProps {
@@ -18,20 +18,21 @@ const CHECKER =
 
 export function ColorSwatch({ color, className, showAlpha = true }: ColorSwatchProps) {
   const translucent = showAlpha && colorAlpha(color) < 1;
-  if (!translucent) return <span className={clsx("block", className)} style={{ backgroundColor: cssColor(color, "transparent") }} />;
+  if (!translucent) {
+    return <span className={clsx("block", className)} style={{ backgroundColor: cssColor(color, "transparent") }} />;
+  }
+  // The coloured triangle uses the full-strength hue: laying the alpha over the checkerboard would
+  // hide both the colour and the split at low opacity.
+  const solid = normalizeColor(color).slice(0, 7);
   return (
-    <span
-      className={clsx("relative block overflow-hidden", className)}
-      style={{ backgroundColor: "#ffffff" }}
-    >
-      <span className="absolute inset-0" style={{ background: CHECKER }} />
-      {/* The colour covers only the top-left triangle; the checkerboard shows through the rest. */}
+    <span className={clsx("relative block overflow-hidden", className)} style={{ backgroundColor: "#ffffff" }}>
       <span
         className="absolute inset-0"
-        style={{
-          backgroundColor: cssColor(color, "transparent"),
-          clipPath: "polygon(0 0, 100% 0, 0 100%)",
-        }}
+        style={{ background: CHECKER, clipPath: "polygon(100% 0, 100% 100%, 0 100%)" }}
+      />
+      <span
+        className="absolute inset-0"
+        style={{ backgroundColor: solid, clipPath: "polygon(0 0, 100% 0, 0 100%)" }}
       />
     </span>
   );
