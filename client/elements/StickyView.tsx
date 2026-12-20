@@ -1,3 +1,4 @@
+import { cssColor } from "@shared/color";
 import { STICKY_COLORS } from "@shared/constants";
 import type { StickyElement } from "@shared/types";
 import { RichText } from "./TextView";
@@ -7,7 +8,7 @@ export function StickyView({ element, hideText }: { element: StickyElement; hide
     <div
       className="h-full w-full overflow-hidden rounded-[4px] shadow-md"
       style={{
-        backgroundColor: STICKY_COLORS[element.data.color],
+        backgroundColor: element.data.fill ? cssColor(element.data.fill, STICKY_COLORS[element.data.color]) : STICKY_COLORS[element.data.color],
         padding: 12,
         fontSize: 16,
         lineHeight: "22px",

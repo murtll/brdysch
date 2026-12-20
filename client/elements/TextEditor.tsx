@@ -1,6 +1,8 @@
 import { useEffect, useRef, useState, type CSSProperties, type ReactNode } from "react";
 import { createPortal } from "react-dom";
 import { Bold, Italic, Strikethrough, Underline } from "lucide-react";
+import { AlphaSlider } from "@/components/AlphaSlider";
+import { cssColor } from "@shared/color";
 import { STICKY_COLORS, TEXT_COLORS } from "@shared/constants";
 import { parseRuns, readRichText, type RichTextValue, type TextStyle } from "@shared/richtext";
 import { isElementLocked } from "@shared/elements";
@@ -73,12 +75,17 @@ function readDom(root: HTMLElement): RichTextValue {
   return { text, marks };
 }
 
+/** `rgb()`/`rgba()` from getComputedStyle → hex; a non-opaque alpha is kept as #rrggbbaa. */
 function rgbToHex(value: string): string | null {
-  const match = value.match(/^rgba?\((\d+),\s*(\d+),\s*(\d+)/);
+  const match = value.match(/^rgba?\((\d+),\s*(\d+),\s*(\d+)(?:,\s*([\d.]+))?\)/);
   if (!match) return null;
   const hex = (part: string | undefined): string =>
     Math.max(0, Math.min(255, Number(part ?? 0))).toString(16).padStart(2, "0");
-  return `#${hex(match[1])}${hex(match[2])}${hex(match[3])}`;
+  const alphaRaw = match[4] === undefined ? 1 : Number(match[4]);
+  const alpha = Number.isFinite(alphaRaw) ? Math.max(0, Math.min(1, alphaRaw)) : 1;
+  const rgb = `#${hex(match[1])}${hex(match[2])}${hex(match[3])}`;
+  if (alpha >= 1) return rgb;
+  return `${rgb}${Math.round(alpha * 255).toString(16).padStart(2, "0")}`;
 }
 
 export function TextEditor({ element }: { element: StickyElement | TextElement }) {
@@ -93,6 +100,7 @@ export function TextEditor({ element }: { element: StickyElement | TextElement }
   const recent = useColorHistory((s) => s.recent);
   const rememberColor = useColorHistory((s) => s.remember);
   const [palettePos, setPalettePos] = useState<{ left: number; top: number } | null>(null);
+  const [paletteColor, setPaletteColor] = useState("#111827");
   const paletteRef = useRef<HTMLDivElement | null>(null);
   const triggerRef = useRef<HTMLButtonElement | null>(null);
 
@@ -216,10 +224,11 @@ export function TextEditor({ element }: { element: StickyElement | TextElement }
     exec(command);
   };
 
-  const applyColor = (color: string) => {
+  const applyColor = (color: string, closePalette = true) => {
     exec("foreColor", color);
+    setPaletteColor(color);
     rememberColor(color);
-    setPalettePos(null);
+    if (closePalette) setPalettePos(null);
   };
 
   const togglePalette = () => {
@@ -235,7 +244,9 @@ export function TextEditor({ element }: { element: StickyElement | TextElement }
   let style: CSSProperties;
   if (element.kind === "sticky") {
     style = {
-      backgroundColor: STICKY_COLORS[element.data.color],
+      backgroundColor: element.data.fill
+        ? cssColor(element.data.fill, STICKY_COLORS[element.data.color])
+        : STICKY_COLORS[element.data.color],
       color: element.data.textColor ?? "#111827",
       padding: 12,
       fontSize: 16,
@@ -359,7 +370,7 @@ export function TextEditor({ element }: { element: StickyElement | TextElement }
                 )}
               </div>
               <p className="mb-1 text-[10px] font-semibold uppercase tracking-wide text-ink-muted">Palette</p>
-              <div className="flex flex-wrap gap-1">
+              <div className="mb-2 flex flex-wrap gap-1">
                 {TEXT_COLORS.map((color) => (
                   <button
                     key={color}
@@ -373,6 +384,15 @@ export function TextEditor({ element }: { element: StickyElement | TextElement }
                   />
                 ))}
               </div>
+              <AlphaSlider
+                label="Opacity"
+                color={paletteColor}
+                onChange={(color) => applyColor(color, false)}
+                onCommit={(color) => {
+                  rememberColor(color);
+                  setPaletteColor(color);
+                }}
+              />
             </div>,
             document.body,
           )

@@ -154,7 +154,7 @@ export interface ElementBase {
 
 export interface StickyElement extends ElementBase {
   kind: "sticky";
-  data: { text: string; color: StickyColor; textColor?: string; marks?: TextMark[] };
+  data: { text: string; color: StickyColor; /** Hex fill (with alpha); absent falls back to the `color` preset. */ fill?: string; textColor?: string; marks?: TextMark[] };
 }
 export interface TextElement extends ElementBase {
   kind: "text";

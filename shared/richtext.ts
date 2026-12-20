@@ -1,6 +1,8 @@
 // Rich text stored on the element: plain `text` plus style `marks` over character ranges.
 // Pure and DOM-free so the editor, the inspector and the canvas renderer agree on the same runs.
 
+import { isColor, normalizeColor } from "./color";
+
 export type TextStyle = "bold" | "italic" | "underline" | "strike";
 
 export interface TextMark {
@@ -27,11 +29,11 @@ export interface RichTextValue {
   marks: TextMark[];
 }
 
-const HEX_COLOR_RE = /^#(?:[0-9a-f]{3}|[0-9a-f]{6})$/i;
 const MAX_MARKS = 500;
 
+/** Hex colour, optionally with an alpha channel (#rrggbbaa). */
 export function isHexColor(value: string): boolean {
-  return HEX_COLOR_RE.test(value);
+  return isColor(value);
 }
 
 /** Clamps mark ranges to the text, drops empty/invalid ranges and non-hex colours. */
@@ -51,7 +53,7 @@ export function normalizeMarks(text: string, marks: unknown): TextMark[] {
     if (source.italic === true) mark.italic = true;
     if (source.underline === true) mark.underline = true;
     if (source.strike === true) mark.strike = true;
-    if (typeof source.color === "string" && HEX_COLOR_RE.test(source.color)) mark.color = source.color.toLowerCase();
+    if (typeof source.color === "string" && isColor(source.color)) mark.color = normalizeColor(source.color);
     if (mark.bold || mark.italic || mark.underline || mark.strike || mark.color) out.push(mark);
   }
   return out;

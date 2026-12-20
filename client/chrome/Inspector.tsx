@@ -1,3 +1,4 @@
+import { colorAlpha, normalizeColor, withAlpha } from "@shared/color";
 import { SHAPE_FILLS, STICKY_COLORS, STROKE_COLORS, TEXT_COLORS } from "@shared/constants";
 import { isElementLocked } from "@shared/elements";
 import { can } from "@shared/permissions";
@@ -44,6 +45,7 @@ import {
   X,
 } from "lucide-react";
 import { useEffect, useRef, useState, type ReactNode } from "react";
+import { AlphaSlider } from "@/components/AlphaSlider";
 import { Button } from "@/components/Button";
 import { Field, Input, Select, TextArea } from "@/components/Field";
 import { emitWidgetControl } from "@/realtime/socket";
@@ -102,10 +104,17 @@ function Swatches({
   // A native colour picker streams `input` events while the cursor moves; only the final colour
   // (recorded when the picker closes / the input blurs) belongs in the recent-colours history.
   const pendingColor = useRef<string | null>(null);
+  // Alpha travels inside the colour string, so picking a swatch keeps the current opacity.
+  const alpha = colorAlpha(value);
+  const withCurrentAlpha = (color: string) => withAlpha(color, alpha);
   const pick = (color: string) => {
-    remember(color);
-    onChange(color);
+    const next = withCurrentAlpha(color);
+    remember(next);
+    onChange(next);
   };
+  const setAlpha = (next: string) => onChange(next);
+  const rememberAlpha = (next: string) => remember(next);
+  const opaque = value.length === 9 ? value.slice(0, 7) : value;
   return (
     <div className="flex flex-col gap-1.5">
       <div role="group" aria-label={label} className="flex flex-wrap items-center gap-1.5">
@@ -114,12 +123,12 @@ function Swatches({
             key={color}
             type="button"
             aria-label={`${label} ${color}`}
-            aria-pressed={value === color}
+            aria-pressed={normalizeColor(value) === normalizeColor(withCurrentAlpha(color))}
             disabled={disabled}
             onClick={() => pick(color)}
             className={clsx(
               "h-6 w-6 cursor-pointer rounded-xs border",
-              value === color ? "border-ink ring-2 ring-accent" : "border-line",
+              normalizeColor(value) === normalizeColor(withCurrentAlpha(color)) ? "border-ink ring-2 ring-accent" : "border-line",
               disabled && "cursor-not-allowed opacity-50",
             )}
             style={{ backgroundColor: color }}
@@ -139,9 +148,9 @@ function Swatches({
             type="color"
             aria-label={`Custom ${label}`}
             disabled={disabled}
-            value={value}
+            value={opaque}
             onChange={(event) => {
-              const next = event.target.value;
+              const next = withCurrentAlpha(event.target.value);
               pendingColor.current = next;
               onChange(next);
             }}
@@ -155,6 +164,9 @@ function Swatches({
           />
         </label>
       </div>
+      {normalizeColor(value) !== "" ? (
+        <AlphaSlider color={value} disabled={disabled} onChange={setAlpha} onCommit={rememberAlpha} />
+      ) : null}
       {recent.length > 0 ? (
         <div role="group" aria-label={`Recent ${label} colours`} className="flex items-center gap-1.5">
           <span className="text-[10px] uppercase tracking-wide text-ink-faint">Recent</span>
@@ -163,16 +175,21 @@ function Swatches({
               key={color}
               type="button"
               aria-label={`Recent ${label} ${color}`}
-              aria-pressed={value === color}
+              aria-pressed={normalizeColor(value) === color}
               disabled={disabled}
-              onClick={() => pick(color)}
+              onClick={() => {
+                remember(color);
+                onChange(color);
+              }}
               className={clsx(
-                "h-5 w-5 cursor-pointer rounded-xs border",
+                "relative h-5 w-5 cursor-pointer overflow-hidden rounded-xs border",
                 value === color ? "border-ink ring-2 ring-accent" : "border-line",
                 disabled && "cursor-not-allowed opacity-50",
               )}
-              style={{ backgroundColor: color }}
-            />
+              title={color}
+            >
+              <span className="absolute inset-0" style={{ backgroundColor: color }} />
+            </button>
           ))}
         </div>
       ) : null}
@@ -347,27 +364,23 @@ interface EditorProps<T extends Element> {
 // ---------- per-kind editors ----------
 
 function StickyEditor({ element, disabled, patch }: EditorProps<StickyElement>) {
+  const fill = element.data.fill ?? STICKY_COLORS[element.data.color];
   return (
     <>
       <Section>Colour</Section>
-      <div role="group" aria-label="Sticky colour" className="flex flex-wrap gap-1.5">
-        {STICKY_ORDER.map((color) => (
-          <button
-            key={color}
-            type="button"
-            aria-label={`Sticky colour ${color}`}
-            aria-pressed={element.data.color === color}
-            disabled={disabled}
-            onClick={() => patch({ data: { color } })}
-            className={clsx(
-              "h-6 w-6 cursor-pointer rounded-xs border",
-              element.data.color === color ? "border-ink ring-2 ring-accent" : "border-line",
-              disabled && "cursor-not-allowed opacity-50",
-            )}
-            style={{ backgroundColor: STICKY_COLORS[color] }}
-          />
-        ))}
-      </div>
+      <Swatches
+        label="Sticky colour"
+        colors={STICKY_ORDER.map((color) => STICKY_COLORS[color])}
+        value={fill}
+        disabled={disabled}
+        onChange={(next) => {
+          // A preset click keeps the named colour (its alpha included); a custom pick stores hex only.
+          const rgb = normalizeColor(next).slice(0, 7);
+          const preset = STICKY_ORDER.find((color) => normalizeColor(STICKY_COLORS[color]) === rgb);
+          if (preset !== undefined) patch({ data: { color: preset, fill: next } });
+          else patch({ data: { fill: next } });
+        }}
+      />
       <Section>Text</Section>
       <DraftTextArea
         value={element.data.text}

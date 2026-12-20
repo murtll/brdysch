@@ -1,3 +1,4 @@
+import { colorAlpha, withAlpha } from "@shared/color";
 import { STROKE_COLORS } from "@shared/constants";
 import { can } from "@shared/permissions";
 import type { Tool } from "@shared/types";
@@ -22,6 +23,7 @@ import {
   type LucideIcon,
 } from "lucide-react";
 import { useState, type ReactNode } from "react";
+import { AlphaSlider } from "@/components/AlphaSlider";
 import { useBoardStore } from "@/store/boardStore";
 import { useColorHistory } from "@/store/colorHistory";
 import { useUiStore, type ShapeKind } from "@/store/uiStore";
@@ -149,6 +151,9 @@ export function Toolbar() {
     rememberColor(color);
     setMenu(null);
   };
+  // Picking a line colour keeps the current opacity; the slider edits it without closing the menu.
+  const setDrawAlpha = (color: string) => setDrawColor(color);
+  const commitDrawAlpha = (color: string) => rememberColor(color);
 
   const colorMenu = (
     <Menu onClose={() => setMenu(null)}>
@@ -161,7 +166,7 @@ export function Toolbar() {
             title={color}
             aria-label={`Line colour ${color}`}
             aria-pressed={drawColor === color}
-            onClick={() => pickDrawColor(color)}
+            onClick={() => pickDrawColor(withAlpha(color, colorAlpha(drawColor)))}
             className={clsx(
               "h-5 w-5 cursor-pointer rounded-xs border",
               drawColor === color ? "border-ink ring-2 ring-accent" : "border-line",
@@ -169,6 +174,9 @@ export function Toolbar() {
             style={{ backgroundColor: color }}
           />
         ))}
+      </div>
+      <div className="px-2 pb-2">
+        <AlphaSlider color={drawColor} onChange={setDrawAlpha} onCommit={commitDrawAlpha} />
       </div>
       {recentColors.length > 0 ? (
         <>

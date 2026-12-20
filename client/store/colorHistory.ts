@@ -1,7 +1,7 @@
 // Last colours picked anywhere in the board UI (text, fills, strokes, per-run text colour).
 // Persisted in localStorage so the swatch row survives reloads; never sent to the server.
 
-import { isHexColor } from "@shared/richtext";
+import { isColor, normalizeColor } from "@shared/color";
 import { create } from "zustand";
 
 export const MAX_RECENT_COLORS = 6;
@@ -14,7 +14,11 @@ function load(): string[] {
     if (!raw) return [];
     const parsed: unknown = JSON.parse(raw);
     if (!Array.isArray(parsed)) return [];
-    return parsed.filter((value): value is string => typeof value === "string" && isHexColor(value)).slice(0, MAX_RECENT_COLORS);
+    return parsed
+      .filter((value): value is string => typeof value === "string" && isColor(value))
+      .map(normalizeColor)
+      .filter((value) => value.length > 0)
+      .slice(0, MAX_RECENT_COLORS);
   } catch {
     return [];
   }
@@ -37,8 +41,9 @@ export interface ColorHistoryStore {
 export const useColorHistory = create<ColorHistoryStore>((set, get) => ({
   recent: load(),
   remember: (color) => {
-    const normalized = color.trim().toLowerCase();
-    if (!isHexColor(normalized)) return;
+    // Alpha is part of the colour identity: "#11223380" and "#112233" are separate history entries.
+    const normalized = normalizeColor(color.trim());
+    if (normalized === "") return;
     const next = [normalized, ...get().recent.filter((entry) => entry !== normalized)].slice(0, MAX_RECENT_COLORS);
     persist(next);
     set({ recent: next });
