@@ -3,6 +3,8 @@ import { create } from "zustand";
 
 export type MediaDialogMode = "upload" | "record";
 export type ShapeKind = "rect" | "ellipse" | "triangle" | "diamond";
+/** Which arrowhead the arrow tool draws: a normal arrow, a double arrow, or a plain line. */
+export type ArrowKind = "end" | "both" | "none";
 
 export interface MediaDialogState {
   kind: UploadKind;
@@ -22,6 +24,8 @@ export interface UiStore {
   setTool(t: Tool): void;
   shapeKind: ShapeKind;
   setShapeKind(k: ShapeKind): void;
+  arrowKind: ArrowKind;
+  setArrowKind(k: ArrowKind): void;
   /** Stroke colour used for the next arrow/freehand drawn. */
   drawColor: string;
   setDrawColor(color: string): void;
@@ -47,6 +51,8 @@ export const useUiStore = create<UiStore>((set) => ({
   setTool: (tool) => set({ tool }),
   shapeKind: "rect",
   setShapeKind: (shapeKind) => set({ shapeKind }),
+  arrowKind: "end",
+  setArrowKind: (arrowKind) => set({ arrowKind }),
   drawColor: "#111827",
   setDrawColor: (drawColor) => set({ drawColor }),
   mediaDialog: null,

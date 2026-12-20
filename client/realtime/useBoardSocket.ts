@@ -1,4 +1,4 @@
-import type { JoinAck } from "@shared/socket";
+import type { JoinAck, PresenceDrawEvent } from "@shared/socket";
 import type { Element, Id, Role, WidgetAggregate } from "@shared/types";
 import { useEffect } from "react";
 import { useNavigate } from "react-router-dom";
@@ -6,6 +6,7 @@ import { cacheWidgetAggregate } from "@/api/widgets";
 import { socket } from "@/realtime/socket";
 import { useBoardStore } from "@/store/boardStore";
 import { usePresenceStore } from "@/store/presenceStore";
+import { useDrawingStore } from "@/store/drawingStore";
 import { useUiStore } from "@/store/uiStore";
 
 /**
@@ -39,6 +40,7 @@ export function useBoardSocket(boardId: Id | null): void {
       board().setConnection("online");
       // A reconnect starts from a fresh peer list: the server re-announces presence after join.
       presence().reset();
+      useDrawingStore.getState().resetPeerPreviews();
       presence().setSelf(socket.id ?? null);
       // A rev only means something for the board that produced it; otherwise force a snapshot.
       const current = board();
@@ -60,6 +62,7 @@ export function useBoardSocket(boardId: Id | null): void {
     const onDisconnect = () => {
       if (disposed) return;
       presence().setSelf(null);
+      useDrawingStore.getState().resetPeerPreviews();
       board().setConnection("connecting");
     };
 
@@ -103,6 +106,7 @@ export function useBoardSocket(boardId: Id | null): void {
 
     const onPresenceLeave = (payload: { connectionId: string }) => {
       presence().leave(payload.connectionId);
+      useDrawingStore.getState().setPeerPreview(payload.connectionId, null);
     };
 
     const onPresenceCursor = (payload: { connectionId: string; userId: Id; x: number; y: number }) => {
@@ -111,6 +115,10 @@ export function useBoardSocket(boardId: Id | null): void {
 
     const onPresenceSelection = (payload: { connectionId: string; userId: Id; elementIds: Id[] }) => {
       presence().selection(payload.connectionId, payload.elementIds);
+    };
+
+    const onPresenceDraw = (payload: PresenceDrawEvent) => {
+      useDrawingStore.getState().setPeerPreview(payload.connectionId, payload.preview);
     };
 
     const onRoleChanged = (payload: { role: Role }) => {
@@ -140,6 +148,7 @@ export function useBoardSocket(boardId: Id | null): void {
     socket.on("presence.leave", onPresenceLeave);
     socket.on("presence.cursor", onPresenceCursor);
     socket.on("presence.selection", onPresenceSelection);
+    socket.on("presence.draw", onPresenceDraw);
     socket.on("board.role_changed", onRoleChanged);
     socket.on("board.access_revoked", onAccessRevoked);
     socket.on("board.renamed", onRenamed);
@@ -161,6 +170,7 @@ export function useBoardSocket(boardId: Id | null): void {
       socket.off("presence.leave", onPresenceLeave);
       socket.off("presence.cursor", onPresenceCursor);
       socket.off("presence.selection", onPresenceSelection);
+      socket.off("presence.draw", onPresenceDraw);
       socket.off("board.role_changed", onRoleChanged);
       socket.off("board.access_revoked", onAccessRevoked);
       socket.off("board.renamed", onRenamed);
