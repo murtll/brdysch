@@ -178,13 +178,19 @@ export function ShareDialog() {
           <div className="flex h-12 items-center gap-2 text-[13px] text-ink-muted">
             <Spinner size={14} /> Loading members…
           </div>
-        ) : members.length <= 1 ? (
+        ) : members.length === 0 ? (
           <p className="rounded-sm bg-surface-sunken px-3 py-2 text-[13px] text-ink-muted">Only you have access</p>
         ) : (
           <ul className="flex flex-col divide-y divide-line">
             {members.map((member) => (
               <li key={member.userId} className="flex items-center gap-2 py-2">
-                <Avatar name={member.name} src={member.avatarUrl} colorKey={member.userId} size="sm" />
+                <Avatar
+                  name={member.name}
+                  src={member.avatarUrl}
+                  colorKey={member.userId}
+                  size="sm"
+                  shape="rounded"
+                />
                 <div className="min-w-0 flex-1">
                   <p className="truncate text-[13px] font-medium text-ink">{member.name}</p>
                   <p className="truncate text-[12px] text-ink-muted">{member.email}</p>
