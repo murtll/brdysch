@@ -106,3 +106,22 @@ server:
 `SMTP_FROM` must be a sender verified with the SMTP provider. In production (`NODE_ENV=production`
 is set by the chart) an empty `SMTP_HOST` makes registration fail loudly instead of pretending to
 send mail; `SMTP_REQUIRE_TLS` defaults to `true` so STARTTLS is mandatory on port 587.
+
+## Google OAuth
+
+Google sign-in is optional and configured through `server.extraEnv` (keep the secret in a Secret):
+
+```yaml
+server:
+  extraEnv:
+    - name: GOOGLE_CLIENT_ID
+      value: "1234567890-abc.apps.googleusercontent.com"
+    - name: GOOGLE_CLIENT_SECRET
+      valueFrom:
+        secretKeyRef:
+          name: brdysch-google
+          key: GOOGLE_CLIENT_SECRET
+```
+
+The redirect URI defaults to `https://<ingress.host>/api/auth/google/callback` (derived from the Host
+header and `cookieSecure`); set `GOOGLE_REDIRECT_URI` only when the public origin differs.

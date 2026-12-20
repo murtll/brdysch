@@ -10,6 +10,7 @@ const TABLE_NAMES = [
   "invites",
   "sessions",
   "uploads",
+  "user_identities",
   "users",
   "widget_responses",
 ];
@@ -29,7 +30,7 @@ afterAll(async () => {
 });
 
 describe("migrations", () => {
-  it("creates the 9 tables in the test schema and is idempotent", async () => {
+  it("creates the 10 tables in the test schema and is idempotent", async () => {
     await store.applyMigrations();
     const tables = await store.query<{ table_name: string }>(
       `SELECT table_name FROM information_schema.tables WHERE table_schema = current_schema() ORDER BY table_name`,
