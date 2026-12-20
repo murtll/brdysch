@@ -25,6 +25,7 @@ import { getBoardSnapshot, getRole } from "../services/boards";
 import { redactElementForRole } from "../services/elementView";
 import { createElementAsUser, deleteElementAsUser, updateElementAsUser } from "../services/elements";
 import { applyWidgetControl, getWidgetResponses, submitWidgetResponse } from "../services/widgets";
+import { isStrokeDash } from "../../shared/stroke";
 import { PresenceRegistry, presence as presenceSingleton } from "./presence";
 
 export function boardRoom(boardId: Id): string {
@@ -351,13 +352,14 @@ const MAX_PREVIEW_POINTS = 4000;
 /** Sanitises a live stroke: points are bounded numbers, the colour is a plain string and the kind is known. */
 function cleanDrawPreview(raw: unknown): DrawPreviewPayload | null {
   if (typeof raw !== "object" || raw === null) return null;
-  const { kind, points, stroke, strokeWidth, arrowhead } = raw as Record<string, unknown>;
+  const { kind, points, stroke, strokeWidth, arrowhead, strokeDash } = raw as Record<string, unknown>;
   if (typeof kind !== "string" || !DRAW_KINDS.has(kind)) return null;
   if (!Array.isArray(points) || points.length < 4 || points.length > MAX_PREVIEW_POINTS) return null;
   if (!points.every(isFiniteNumber)) return null;
   if (typeof stroke !== "string" || stroke.length > 64) return null;
   const width = isFiniteNumber(strokeWidth) ? Math.min(64, Math.max(0.5, strokeWidth)) : 2;
-  const base: DrawPreviewPayload = { kind: kind as DrawPreviewPayload["kind"], points, stroke, strokeWidth: width };
+  const dash = isStrokeDash(strokeDash) ? strokeDash : "solid";
+  const base: DrawPreviewPayload = { kind: kind as DrawPreviewPayload["kind"], points, stroke, strokeWidth: width, strokeDash: dash };
   if (kind !== "arrow") return base;
   const head = typeof arrowhead === "string" && ARROWHEADS.has(arrowhead) ? (arrowhead as DrawPreviewPayload["arrowhead"]) : "end";
   return { ...base, arrowhead: head };

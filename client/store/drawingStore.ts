@@ -17,6 +17,7 @@ export interface PeerPreview {
   stroke: string;
   strokeWidth: number;
   arrowhead?: "end" | "both" | "none";
+  strokeDash?: "solid" | "dashed" | "dotted";
 }
 
 export interface DrawingStore {

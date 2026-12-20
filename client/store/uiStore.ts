@@ -1,3 +1,4 @@
+import type { StrokeDash } from "@shared/stroke";
 import type { Id, Tool, UploadKind } from "@shared/types";
 import { create } from "zustand";
 
@@ -29,6 +30,11 @@ export interface UiStore {
   /** Stroke colour used for the next arrow/freehand drawn. */
   drawColor: string;
   setDrawColor(color: string): void;
+  /** Stroke style and width used for the next arrow/freehand drawn. */
+  drawStrokeDash: StrokeDash;
+  setDrawStrokeDash(dash: StrokeDash): void;
+  drawStrokeWidth: number;
+  setDrawStrokeWidth(width: number): void;
   mediaDialog: MediaDialogState | null;
   /** The optional `replaceId` makes the dialog patch that element instead of creating a new one. */
   openMediaDialog(kind: UploadKind, mode: MediaDialogMode, replaceId?: Id): void;
@@ -55,6 +61,10 @@ export const useUiStore = create<UiStore>((set) => ({
   setArrowKind: (arrowKind) => set({ arrowKind }),
   drawColor: "#111827",
   setDrawColor: (drawColor) => set({ drawColor }),
+  drawStrokeDash: "solid",
+  setDrawStrokeDash: (drawStrokeDash) => set({ drawStrokeDash }),
+  drawStrokeWidth: 2,
+  setDrawStrokeWidth: (drawStrokeWidth) => set({ drawStrokeWidth }),
   mediaDialog: null,
   openMediaDialog: (kind, mode, replaceId) =>
     set({
