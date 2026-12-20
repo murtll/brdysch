@@ -1,7 +1,11 @@
 import type { ShapeElement } from "@shared/types";
 
 export function ShapeView({ element }: { element: ShapeElement }) {
-  const { shape, fill, stroke, strokeWidth } = element.data;
+  const { shape, strokeWidth } = element.data;
+  // Absent flags mean enabled, so elements stored before the toggles keep their look.
+  const fill = element.data.fillEnabled === false ? "none" : element.data.fill;
+  const hasStroke = element.data.strokeEnabled !== false && strokeWidth > 0;
+  const stroke = element.data.stroke;
   const w = Math.max(1, element.w);
   const h = Math.max(1, element.h);
   const inset = Math.min(strokeWidth / 2, Math.min(w, h) / 2);
@@ -9,8 +13,8 @@ export function ShapeView({ element }: { element: ShapeElement }) {
   const innerH = Math.max(0, h - inset * 2);
   const paint = {
     fill,
-    stroke: strokeWidth > 0 ? stroke : "none",
-    strokeWidth,
+    stroke: hasStroke ? stroke : "none",
+    strokeWidth: hasStroke ? strokeWidth : 0,
     strokeLinejoin: "round" as const,
   };
 

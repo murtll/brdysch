@@ -313,6 +313,33 @@ function Segmented<T extends string>({ label, value, options, disabled, onChange
   );
 }
 
+function Toggle({
+  label,
+  checked,
+  disabled,
+  onChange,
+}: {
+  label: string;
+  checked: boolean;
+  disabled: boolean;
+  onChange: (checked: boolean) => void;
+}) {
+  return (
+    <label className={clsx("flex cursor-pointer items-center gap-1.5 text-[11px] text-ink-muted", disabled && "cursor-not-allowed opacity-50")}>
+      <input
+        type="checkbox"
+        role="switch"
+        aria-label={label}
+        checked={checked}
+        disabled={disabled}
+        onChange={(event) => onChange(event.target.checked)}
+        className="h-3.5 w-3.5 cursor-pointer accent-accent"
+      />
+      {label}
+    </label>
+  );
+}
+
 function IconButton({
   label,
   disabled,
@@ -450,22 +477,38 @@ function ShapeEditor({ element, disabled, patch }: EditorProps<ShapeElement>) {
       </Field>
       <div className="mt-3 flex flex-col gap-3">
         <div>
-          <Section>Fill</Section>
+          <div className="flex items-center justify-between">
+            <Section>Fill</Section>
+            <Toggle
+              label="Show fill"
+              checked={element.data.fillEnabled !== false}
+              disabled={disabled}
+              onChange={(fillEnabled) => patch({ data: { fillEnabled } })}
+            />
+          </div>
           <Swatches
             label="Fill"
             colors={SHAPE_FILLS}
             value={element.data.fill}
-            disabled={disabled}
+            disabled={disabled || element.data.fillEnabled === false}
             onChange={(fill) => patch({ data: { fill } })}
           />
         </div>
         <div>
-          <Section>Stroke</Section>
+          <div className="flex items-center justify-between">
+            <Section>Stroke</Section>
+            <Toggle
+              label="Show stroke"
+              checked={element.data.strokeEnabled !== false}
+              disabled={disabled}
+              onChange={(strokeEnabled) => patch({ data: { strokeEnabled } })}
+            />
+          </div>
           <Swatches
             label="Stroke"
             colors={STROKE_COLORS}
             value={element.data.stroke}
-            disabled={disabled}
+            disabled={disabled || element.data.strokeEnabled === false}
             onChange={(stroke) => patch({ data: { stroke } })}
           />
         </div>
@@ -474,7 +517,7 @@ function ShapeEditor({ element, disabled, patch }: EditorProps<ShapeElement>) {
           value={element.data.strokeWidth}
           min={0}
           max={8}
-          disabled={disabled}
+          disabled={disabled || element.data.strokeEnabled === false}
           onCommit={(strokeWidth) => patch({ data: { strokeWidth } })}
         />
       </div>
