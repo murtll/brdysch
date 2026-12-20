@@ -35,7 +35,8 @@ export function AlphaSlider({ label = "Opacity", color, disabled, onChange, onCo
         onPointerUp={(event) => onCommit?.(apply(Number((event.target as HTMLInputElement).value)))}
         onKeyUp={(event) => onCommit?.(apply(Number((event.target as HTMLInputElement).value)))}
         onBlur={(event) => onCommit?.(apply(Number(event.target.value)))}
-        className="h-1.5 flex-1 cursor-pointer accent-accent disabled:cursor-not-allowed"
+        // min-w-0 lets the range shrink inside the narrow tool menu (its intrinsic width is ~129px).
+        className="h-1.5 min-w-0 flex-1 cursor-pointer accent-accent disabled:cursor-not-allowed"
       />
       <span className="w-9 shrink-0 text-right tabular-nums">{alpha}%</span>
     </label>
