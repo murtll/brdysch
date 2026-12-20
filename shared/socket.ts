@@ -67,6 +67,7 @@ export interface DrawPreviewPayload {
   stroke: string;
   strokeWidth: number;
   arrowhead?: "end" | "both" | "none";
+  strokeDash?: "solid" | "dashed" | "dotted";
 }
 
 /** One peer's live stroke: `preview: null` clears the overlay (stroke finished or cancelled). */

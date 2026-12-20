@@ -1,8 +1,9 @@
+import { strokePaintStyle } from "@shared/stroke";
 import { useViewportStore } from "@/store/viewportStore";
 import type { ArrowElement } from "@shared/types";
 
 export function ArrowView({ element }: { element: ArrowElement }) {
-  const { points, stroke, strokeWidth, arrowhead } = element.data;
+  const { points, stroke, strokeWidth, arrowhead, strokeDash } = element.data;
   const [x1 = 0, y1 = 0, x2 = 0, y2 = 0] = points;
   const markerId = `arrowhead-${element.id}`;
   const endMarker = arrowhead === "end" || arrowhead === "both" ? `url(#${markerId})` : undefined;
@@ -49,7 +50,7 @@ export function ArrowView({ element }: { element: ArrowElement }) {
         y2={y2}
         stroke={stroke}
         strokeWidth={strokeWidth}
-        strokeLinecap="round"
+        {...strokePaintStyle(strokeDash, strokeWidth)}
         markerEnd={endMarker}
         markerStart={startMarker}
         pointerEvents="visibleStroke"

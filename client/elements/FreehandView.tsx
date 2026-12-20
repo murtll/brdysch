@@ -1,8 +1,9 @@
+import { strokePaintStyle } from "@shared/stroke";
 import { useViewportStore } from "@/store/viewportStore";
 import type { FreehandElement } from "@shared/types";
 
 export function FreehandView({ element }: { element: FreehandElement }) {
-  const { points, stroke, strokeWidth } = element.data;
+  const { points, stroke, strokeWidth, strokeDash } = element.data;
   const pairs: string[] = [];
   for (let i = 0; i + 1 < points.length; i += 2) {
     const x = Math.round((points[i] ?? 0) * 100) / 100;
@@ -35,7 +36,7 @@ export function FreehandView({ element }: { element: FreehandElement }) {
         fill="none"
         stroke={stroke}
         strokeWidth={strokeWidth}
-        strokeLinecap="round"
+        {...strokePaintStyle(strokeDash, strokeWidth)}
         strokeLinejoin="round"
         pointerEvents="visibleStroke"
       />

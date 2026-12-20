@@ -170,15 +170,23 @@ export interface ShapeElement extends ElementBase {
     /** Absent means enabled (older elements). */
     fillEnabled?: boolean;
     strokeEnabled?: boolean;
+    /** Absent means solid (older elements). */
+    strokeDash?: "solid" | "dashed" | "dotted";
   };
 }
 export interface ArrowElement extends ElementBase {
   kind: "arrow";
-  data: { points: number[]; stroke: string; strokeWidth: number; arrowhead: "end" | "both" | "none" };
+  data: {
+    points: number[];
+    stroke: string;
+    strokeWidth: number;
+    arrowhead: "end" | "both" | "none";
+    strokeDash?: "solid" | "dashed" | "dotted";
+  };
 }
 export interface FreehandElement extends ElementBase {
   kind: "freehand";
-  data: { points: number[]; stroke: string; strokeWidth: number };
+  data: { points: number[]; stroke: string; strokeWidth: number; strokeDash?: "solid" | "dashed" | "dotted" };
 }
 
 export interface MediaPlayback {

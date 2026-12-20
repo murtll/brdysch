@@ -1,10 +1,9 @@
+import { strokePaintStyle } from "@shared/stroke";
 import { arrowGeometry } from "./arrowGeometry";
 import { pointsAttr } from "./strokeSampling";
 import { useDrawingStore, type PeerPreview } from "@/store/drawingStore";
 import { useUiStore } from "@/store/uiStore";
 
-// Matches the element defaults in shared/elements.ts so the preview looks like what gets created.
-const STROKE_WIDTH = 2;
 const MARKER_ID = "draw-preview-arrowhead";
 
 /** Another peer's stroke, drawn with the colour/width they are actually drawing with. */
@@ -46,7 +45,7 @@ function PeerStroke({ connectionId, preview }: { connectionId: string; preview: 
           y2={ly2}
           stroke={preview.stroke}
           strokeWidth={preview.strokeWidth}
-          strokeLinecap="round"
+          {...strokePaintStyle(preview.strokeDash, preview.strokeWidth)}
           markerEnd={endMarker}
           markerStart={startMarker}
         />
@@ -63,7 +62,7 @@ function PeerStroke({ connectionId, preview }: { connectionId: string; preview: 
         fill="none"
         stroke={preview.stroke}
         strokeWidth={preview.strokeWidth}
-        strokeLinecap="round"
+        {...strokePaintStyle(preview.strokeDash, preview.strokeWidth)}
         strokeLinejoin="round"
       />
     </svg>
@@ -85,8 +84,10 @@ export function DrawingPreview() {
 }
 
 function LocalPreview() {
-  // Preview the colour the stroke will actually be created with (the toolbar's draw colour).
+  // Preview the colour, width and style the stroke will actually be created with (toolbar settings).
   const stroke = useUiStore((s) => s.drawColor);
+  const strokeWidth = useUiStore((s) => s.drawStrokeWidth);
+  const strokeDash = useUiStore((s) => s.drawStrokeDash);
   const arrowKind = useUiStore((s) => s.arrowKind);
   const preview = useDrawingStore((s) => s.preview);
   if (preview === null || preview.points.length < 2) return null;
@@ -128,8 +129,8 @@ function LocalPreview() {
             x2={lx2}
             y2={ly2}
             stroke={stroke}
-            strokeWidth={STROKE_WIDTH}
-            strokeLinecap="round"
+            strokeWidth={strokeWidth}
+            {...strokePaintStyle(strokeDash, strokeWidth)}
             markerEnd={endMarker}
             markerStart={startMarker}
           />
@@ -147,8 +148,8 @@ function LocalPreview() {
         points={pointsAttr(preview.points)}
         fill="none"
         stroke={stroke}
-        strokeWidth={STROKE_WIDTH}
-        strokeLinecap="round"
+        strokeWidth={strokeWidth}
+        {...strokePaintStyle(strokeDash, strokeWidth)}
         strokeLinejoin="round"
       />
     </svg>

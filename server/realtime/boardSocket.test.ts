@@ -903,12 +903,22 @@ describe("presence", () => {
     await joinSocket(teacherSock);
     await joinSocket(studentSock);
 
-    const stroke = { kind: "freehand", points: [0, 0, 10, 4, 20, 8], stroke: "#111827", strokeWidth: 2 };
+    const stroke = {
+      kind: "freehand",
+      points: [0, 0, 10, 4, 20, 8],
+      stroke: "#111827",
+      strokeWidth: 2,
+      strokeDash: "dashed",
+    };
     await teacherSock.send("draw.preview", stroke);
     expect(studentSock.payloads("presence.draw")).toEqual([
       { connectionId: teacherSock.id, userId: TEACHER.id, preview: stroke },
     ]);
     expect(teacherSock.payloads("presence.draw", "emitted")).toEqual([]);
+
+    expect((studentSock.payloads("presence.draw")[0] as { preview: { strokeDash: string } }).preview.strokeDash).toBe(
+      "dashed",
+    );
 
     // A malformed preview does not reach peers or wipe their overlays.
     await teacherSock.send("draw.preview", { kind: "freehand", points: ["x"], stroke: "#111827", strokeWidth: 2 });

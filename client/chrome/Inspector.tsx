@@ -28,6 +28,7 @@ import type {
   WidgetAction,
   WidgetElement,
 } from "@shared/types";
+import type { StrokeDash } from "@shared/stroke";
 import { clozeBlanks, formatDuration, timerModeOf, type TimerMode } from "@shared/widgets";
 import { clsx } from "clsx";
 import {
@@ -66,6 +67,11 @@ const ARROWHEAD_OPTIONS = [
   { value: "both", label: "Double" },
   { value: "none", label: "Line" },
 ] as const;
+const STROKE_DASH_OPTIONS: readonly { value: StrokeDash; label: string }[] = [
+  { value: "solid", label: "Solid" },
+  { value: "dashed", label: "Dashed" },
+  { value: "dotted", label: "Dotted" },
+];
 const TIMER_MODE_OPTIONS = [
   { value: "timer", label: "Timer" },
   { value: "stopwatch", label: "Stopwatch" },
@@ -560,6 +566,13 @@ function ShapeEditor({ element, disabled, patch }: EditorProps<ShapeElement>) {
           live
           onCommit={(strokeWidth) => patch({ data: { strokeWidth } }, true)}
         />
+        <Segmented
+          label="Stroke style"
+          value={element.data.strokeDash ?? "solid"}
+          options={STROKE_DASH_OPTIONS}
+          disabled={disabled}
+          onChange={(strokeDash) => patch({ data: { strokeDash } })}
+        />
       </div>
     </>
   );
@@ -593,6 +606,13 @@ function ArrowEditor({ element, disabled, patch }: EditorProps<ArrowElement>) {
           disabled={disabled}
           onChange={(arrowhead) => patch({ data: { arrowhead } })}
         />
+        <Segmented
+          label="Stroke style"
+          value={element.data.strokeDash ?? "solid"}
+          options={STROKE_DASH_OPTIONS}
+          disabled={disabled}
+          onChange={(strokeDash) => patch({ data: { strokeDash } })}
+        />
       </div>
     </>
   );
@@ -618,6 +638,13 @@ function FreehandEditor({ element, disabled, patch }: EditorProps<FreehandElemen
           disabled={disabled}
           live
           onCommit={(strokeWidth) => patch({ data: { strokeWidth } }, true)}
+        />
+        <Segmented
+          label="Stroke style"
+          value={element.data.strokeDash ?? "solid"}
+          options={STROKE_DASH_OPTIONS}
+          disabled={disabled}
+          onChange={(strokeDash) => patch({ data: { strokeDash } })}
         />
       </div>
     </>

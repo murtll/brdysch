@@ -1,7 +1,8 @@
+import { strokePaintStyle } from "@shared/stroke";
 import type { ShapeElement } from "@shared/types";
 
 export function ShapeView({ element }: { element: ShapeElement }) {
-  const { shape, strokeWidth } = element.data;
+  const { shape, strokeWidth, strokeDash } = element.data;
   // Absent flags mean enabled, so elements stored before the toggles keep their look.
   const fill = element.data.fillEnabled === false ? "none" : element.data.fill;
   const hasStroke = element.data.strokeEnabled !== false && strokeWidth > 0;
@@ -16,6 +17,7 @@ export function ShapeView({ element }: { element: ShapeElement }) {
     stroke: hasStroke ? stroke : "none",
     strokeWidth: hasStroke ? strokeWidth : 0,
     strokeLinejoin: "round" as const,
+    ...strokePaintStyle(strokeDash, strokeWidth),
   };
 
   return (

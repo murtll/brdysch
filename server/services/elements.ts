@@ -4,6 +4,7 @@ import { can } from "../../shared/permissions";
 import type { Element, ElementKind, ElementPatch } from "../../shared/types";
 import { isColor } from "../../shared/color";
 import { isHexColor, normalizeMarks } from "../../shared/richtext";
+import { isStrokeDash } from "../../shared/stroke";
 import { isWidgetKind, validateWidgetData } from "../../shared/widgets";
 import { redactElementForRole as redactForRole } from "./elementView";
 import { findBoardAccess } from "../db/boards";
@@ -132,6 +133,14 @@ function validateShapeData(kind: ElementKind, data: Record<string, unknown>): vo
   }
 }
 
+/** Optional dash style for painted strokes; absent means solid. */
+function validateStrokeData(kind: ElementKind, data: Record<string, unknown>): void {
+  if (kind !== "shape" && kind !== "arrow" && kind !== "freehand") return;
+  if (data["strokeDash"] !== undefined && !isStrokeDash(data["strokeDash"])) {
+    throw new ApiError("validation_error", "strokeDash must be solid, dashed or dotted");
+  }
+}
+
 function assertElementId(value: unknown): asserts value is string {
   if (typeof value !== "string" || !ELEMENT_ID_RE.test(value)) {
     throw new ApiError("validation_error", "id must match [A-Za-z0-9_-]{1,64}");
@@ -160,6 +169,7 @@ async function toNewElement(
   validateTextData(raw.kind, data);
   validatePaintData(raw.kind, data);
   validateShapeData(raw.kind, data);
+  validateStrokeData(raw.kind, data);
   if (!can(scope.role, "element:lock")) delete data["locked"];
   return {
     ...raw,
@@ -305,6 +315,7 @@ export async function updateElementAsUser(input: {
       validateTextData(current.kind, merged);
       validatePaintData(current.kind, merged);
       validateShapeData(current.kind, merged);
+      validateStrokeData(current.kind, merged);
     } catch (error) {
       if (error instanceof ApiError) return fail(error.code);
       throw error;

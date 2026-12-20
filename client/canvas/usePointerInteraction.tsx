@@ -406,13 +406,16 @@ export function usePointerInteraction(
       const toWorld = (sample: { clientX: number; clientY: number }): Vec2 =>
         screenToWorld(viewport, sample.clientX - surface.x, sample.clientY - surface.y);
       const peers = makePreviewBroadcaster();
-      const broadcast = () =>
+      const broadcast = () => {
+        const ui = useUiStore.getState();
         peers.push({
           kind: "freehand",
           points: [...points],
-          stroke: useUiStore.getState().drawColor,
-          strokeWidth: 2,
+          stroke: ui.drawColor,
+          strokeWidth: ui.drawStrokeWidth,
+          strokeDash: ui.drawStrokeDash,
         });
+      };
       broadcast();
       attach(
         (event) => {
@@ -429,10 +432,16 @@ export function usePointerInteraction(
           if (points.length < 4) return;
           const normalized = normalizePoints(points);
           const store = useBoardStore.getState();
+          const ui = useUiStore.getState();
           const id = store.createElementAt(
             "freehand",
             { x: normalized.rect.x, y: normalized.rect.y },
-            { points: roundPoints(normalized.points), stroke: useUiStore.getState().drawColor },
+            {
+              points: roundPoints(normalized.points),
+              stroke: ui.drawColor,
+              strokeWidth: ui.drawStrokeWidth,
+              strokeDash: ui.drawStrokeDash,
+            },
           );
           if (id !== "") store.setSelection([id]);
         },
@@ -457,7 +466,8 @@ export function usePointerInteraction(
           kind: "arrow",
           points: [...points],
           stroke: ui.drawColor,
-          strokeWidth: 2,
+          strokeWidth: ui.drawStrokeWidth,
+          strokeDash: ui.drawStrokeDash,
           arrowhead: ui.arrowKind,
         });
       };
@@ -480,7 +490,13 @@ export function usePointerInteraction(
           const id = store.createElementAt(
             "arrow",
             { x: geometry.x, y: geometry.y },
-            { points: roundPoints(geometry.points), stroke: ui.drawColor, arrowhead: ui.arrowKind },
+            {
+              points: roundPoints(geometry.points),
+              stroke: ui.drawColor,
+              strokeWidth: ui.drawStrokeWidth,
+              strokeDash: ui.drawStrokeDash,
+              arrowhead: ui.arrowKind,
+            },
           );
           if (id !== "") store.setSelection([id]);
         },
