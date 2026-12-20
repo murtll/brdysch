@@ -29,6 +29,11 @@ export function boardRoom(boardId: Id): string {
   return `board:${boardId}`;
 }
 
+/** Role sub-room: element payloads differ only by role, so a broadcast is one emit per role, not per socket. */
+export function roleRoom(boardId: Id, role: Role): string {
+  return `board:${boardId}:role:${role}`;
+}
+
 export type InboundEvent = keyof ClientToServerEvents | "disconnect";
 
 export interface SocketLike {
@@ -39,12 +44,6 @@ export interface SocketLike {
   join(room: string): void | Promise<void>;
   leave(room: string): void | Promise<void>;
   to(room: string): { emit(event: keyof ServerToClientEvents, payload: unknown): void };
-}
-
-export interface RoomRecipient {
-  id: string;
-  role: Role | null;
-  emit(event: keyof ServerToClientEvents, payload: unknown): void;
 }
 
 export interface Deps {
@@ -58,8 +57,6 @@ export interface Deps {
   widgetRespond: typeof submitWidgetResponse;
   widgetResponses: typeof getWidgetResponses;
   presence: PresenceRegistry;
-  /** Sockets in the board room except the sender, so element payloads can be redacted per role. */
-  roomRecipients?: (boardId: Id, excludeConnectionId: string) => RoomRecipient[];
 }
 
 export const defaultDeps: Deps = {
@@ -97,10 +94,11 @@ function broadcast(sock: SocketLike, event: keyof ServerToClientEvents, payload:
 }
 
 // Element payloads are redacted per recipient role: students never receive locked content or
-// cloze answers, while the sender (who may be the teacher) gets the full element back.
+// cloze answers, while the sender (who may be the teacher) gets the full element back. Redaction
+// depends only on the role, so peers are reached through the role sub-rooms: two emits regardless of
+// how many sockets are in the board.
 function broadcastElement(
   sock: SocketLike,
-  deps: Deps,
   event: "element.created" | "element.updated",
   element: Element,
   rev: number,
@@ -110,13 +108,11 @@ function broadcastElement(
   sock.emit(event, payloadFor(senderRole));
   const boardId = sock.data.boardId;
   if (boardId === undefined) return;
-  const recipients = deps.roomRecipients?.(boardId, sock.id);
-  if (recipients === undefined) {
-    // No per-socket view (unit tests without it): the room gets the student-safe variant.
-    sock.to(boardRoom(boardId)).emit(event, payloadFor(null));
-    return;
+  for (const role of ["teacher", "student"] as const) {
+    const payload = payloadFor(role);
+    // `sock.to` skips the sender, so a socket never gets the element twice.
+    sock.to(roleRoom(boardId, role)).emit(event, payload);
   }
-  for (const recipient of recipients) recipient.emit(event, payloadFor(recipient.role));
 }
 
 interface MutationContext {
@@ -147,10 +143,12 @@ async function gate(
 async function leaveBoard(sock: SocketLike, deps: Deps): Promise<void> {
   const boardId = sock.data.boardId;
   if (boardId === undefined) return;
+  const role = sock.data.role;
   deps.presence.remove(sock.id);
   sock.to(boardRoom(boardId)).emit("presence.leave", { connectionId: sock.id });
   sock.data.boardId = undefined;
   sock.data.role = undefined;
+  if (role !== undefined) await sock.leave(roleRoom(boardId, role));
   await sock.leave(boardRoom(boardId));
 }
 
@@ -189,7 +187,12 @@ async function handleJoin(sock: SocketLike, deps: Deps, rawPayload: unknown, raw
 
   const alreadyInRoom = sock.data.boardId === boardId;
   if (sock.data.boardId !== undefined && !alreadyInRoom) await leaveBoard(sock, deps);
+  // A re-join on the same board can carry a new role (e.g. promoted mid-session); keep the role room in sync.
+  if (alreadyInRoom && sock.data.role !== undefined && sock.data.role !== result.role) {
+    await sock.leave(roleRoom(boardId, sock.data.role));
+  }
   await sock.join(boardRoom(boardId));
+  await sock.join(roleRoom(boardId, result.role));
   sock.data.boardId = boardId;
   sock.data.role = result.role;
 
@@ -259,7 +262,7 @@ async function handleCreate(sock: SocketLike, deps: Deps, rawPayload: unknown, r
     ack({ ok: false, error: result.error });
     return;
   }
-  broadcastElement(sock, deps, "element.created", result.element, result.rev, guard.ctx.role);
+  broadcastElement(sock, "element.created", result.element, result.rev, guard.ctx.role);
   ack({ ok: true, rev: result.rev, element: result.element });
 }
 
@@ -293,7 +296,7 @@ async function handleUpdate(sock: SocketLike, deps: Deps, rawPayload: unknown, r
     ack({ ok: false, error: result.error });
     return;
   }
-  broadcastElement(sock, deps, "element.updated", result.element, result.rev, guard.ctx.role);
+  broadcastElement(sock, "element.updated", result.element, result.rev, guard.ctx.role);
   ack({ ok: true, rev: result.rev, element: result.element, rebased: result.rebased });
 }
 
@@ -407,7 +410,7 @@ async function handleWidgetControl(
     ack({ ok: false, error: result.error });
     return;
   }
-  broadcastElement(sock, deps, "element.updated", result.element, result.rev, guard.ctx.role);
+  broadcastElement(sock, "element.updated", result.element, result.rev, guard.ctx.role);
   // A control that invalidates stored answers ("delete-responses", "new-round") must hand peers a
   // fresh aggregate; the service reports that through its sideEffect.
   if (result.sideEffect !== null) await emitAggregate(sock, deps, guard.ctx, elementId);

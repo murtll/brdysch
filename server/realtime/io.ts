@@ -12,7 +12,7 @@ import type {
 import type { Element, Id, Role } from "../../shared/types";
 import { userFromRequestCookie } from "../auth/session";
 import { redactElementForRole } from "../services/elementView";
-import { attachHandlers, boardRoom, defaultDeps, type RoomRecipient, type SocketLike } from "./boardSocket";
+import { attachHandlers, boardRoom, defaultDeps, roleRoom, type SocketLike } from "./boardSocket";
 
 export type IoServer = Server<ClientToServerEvents, ServerToClientEvents, InterServerEvents, SocketData>;
 type IoSocket = Socket<ClientToServerEvents, ServerToClientEvents, InterServerEvents, SocketData>;
@@ -63,28 +63,9 @@ function adaptSocket(socket: IoSocket): SocketLike {
   };
 }
 
-const roomRecipients = (boardId: Id, excludeConnectionId: string): RoomRecipient[] => {
-  const io = ioServer;
-  if (!io) return [];
-  const recipients: RoomRecipient[] = [];
-  for (const socket of io.sockets.sockets.values()) {
-    if (socket.id === excludeConnectionId) continue;
-    if (!socket.rooms.has(boardRoom(boardId))) continue;
-    recipients.push({
-      id: socket.id,
-      role: socket.data.role ?? null,
-      emit: (event, payload) => {
-        const emitRaw = socket.emit.bind(socket) as unknown as (event: string, payload: unknown) => void;
-        emitRaw(event, payload);
-      },
-    });
-  }
-  return recipients;
-};
-
 export function registerBoardSocket(io: IoServer): void {
   io.on("connection", (socket) => {
-    attachHandlers(adaptSocket(socket), { ...defaultDeps, roomRecipients });
+    attachHandlers(adaptSocket(socket), defaultDeps);
   });
 }
 
@@ -96,11 +77,9 @@ export function notifyBoardRenamed(boardId: Id, title: string, rev: number): voi
 export function notifyElementsCreated(boardId: Id, elements: Element[], rev: number): void {
   const io = ioServer;
   if (!io) return;
-  for (const socket of io.sockets.sockets.values()) {
-    if (!socket.rooms.has(boardRoom(boardId))) continue;
-    const role = socket.data.role ?? null;
-    for (const element of elements) {
-      socket.emit("element.created", { element: redactElementForRole(element, role), rev });
+  for (const element of elements) {
+    for (const role of ["teacher", "student"] as const) {
+      io.to(roleRoom(boardId, role)).emit("element.created", { element: redactElementForRole(element, role), rev });
     }
   }
 }
@@ -110,6 +89,9 @@ export async function notifyRoleChanged(boardId: Id, userId: Id, role: Role): Pr
   if (!io) return;
   for (const socket of await io.in(boardRoom(boardId)).fetchSockets()) {
     if (socket.data.user.id !== userId) continue;
+    const previous = socket.data.role;
+    if (previous !== undefined && previous !== role) await socket.leave(roleRoom(boardId, previous));
+    await socket.join(roleRoom(boardId, role));
     socket.data.role = role;
     socket.emit("board.role_changed", { role });
   }
@@ -121,6 +103,7 @@ export async function notifyAccessRevoked(boardId: Id, userId: Id): Promise<void
   for (const socket of await io.in(boardRoom(boardId)).fetchSockets()) {
     if (socket.data.user.id !== userId) continue;
     socket.emit("board.access_revoked", {});
+    if (socket.data.role !== undefined) await socket.leave(roleRoom(boardId, socket.data.role));
     await socket.leave(boardRoom(boardId));
     // boardId stays on socket.data so the disconnect handler still drops presence and tells the room.
     socket.disconnect(true);

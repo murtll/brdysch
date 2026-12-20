@@ -20,9 +20,7 @@ import {
   WidgetActionError,
 } from "../../shared/widgets";
 import type { WidgetData, WidgetSideEffect } from "../../shared/widgets";
-import { findBoard } from "../db/boards";
-import { findElement } from "../db/elements";
-import { getMemberRole } from "../db/members";
+import { findBoardElementAccess } from "../db/elements";
 import { deleteWidgetResponses, listWidgetResponses, upsertWidgetResponse } from "../db/widgetResponses";
 import { countStudents } from "../db/members";
 import { fail } from "../lib/errors";
@@ -206,16 +204,20 @@ export async function applyWidgetControl(input: {
   elementId: string;
   action: WidgetAction;
 }): Promise<{ ok: true; element: Element; rev: number; sideEffect: WidgetSideEffect } | Fail> {
-  if (!(await findBoard(input.boardId))) return fail("not_found");
-  const role = await getMemberRole(input.boardId, input.userId);
+  const found = await findBoardElementAccess({
+    boardId: input.boardId,
+    elementId: input.elementId,
+    userId: input.userId,
+  });
+  if (!found) return fail("not_found");
+  const role = found.role;
   // Flipping a flashcard is a student gesture too; every other control stays teacher-only.
   const canControl =
     can(role, "widget:control") || (input.action.type === "flashcards.flip" && can(role, "widget:respond"));
   if (!canControl) return fail("forbidden");
-  const found = await findElement(input.elementId);
-  if (!found || found.boardId !== input.boardId || found.deleted) return fail("not_found");
-  if (!isWidgetKind(found.kind)) return fail("validation_error");
-  const element = found as WidgetElement;
+  if (found.element === null || found.element.deleted) return fail("not_found");
+  if (!isWidgetKind(found.element.kind)) return fail("validation_error");
+  const element = found.element as WidgetElement;
 
   let result: { data: WidgetData; sideEffect: WidgetSideEffect };
   try {
@@ -246,12 +248,17 @@ export async function submitWidgetResponse(input: {
   elementId: string;
   response: WidgetResponsePayload;
 }): Promise<{ ok: true; aggregate: WidgetAggregate; verdict: WidgetVerdict; rev: number } | Fail> {
-  if (!(await findBoard(input.boardId))) return fail("not_found");
-  if (!can(await getMemberRole(input.boardId, input.userId), "widget:respond")) return fail("forbidden");
-  const found = await findElement(input.elementId);
-  if (!found || found.boardId !== input.boardId || found.deleted) return fail("not_found");
-  if (!isWidgetKind(found.kind)) return fail("validation_error");
-  const element = found as WidgetElement;
+  const found = await findBoardElementAccess({
+    boardId: input.boardId,
+    elementId: input.elementId,
+    userId: input.userId,
+  });
+  if (!found) return fail("not_found");
+  if (!can(found.role, "widget:respond")) return fail("forbidden");
+  if (found.element === null || found.element.deleted) return fail("not_found");
+  if (!isWidgetKind(found.element.kind)) return fail("validation_error");
+  const element = found.element as WidgetElement;
+  const board = found.board;
   if (!input.response || input.response.kind !== element.kind) return fail("validation_error");
   if (!acceptsResponses(element)) return fail("conflict");
   if (validateResponse(element, input.response) !== null) return fail("validation_error");
@@ -277,12 +284,11 @@ export async function submitWidgetResponse(input: {
   });
 
   const responses = await listWidgetResponses(element.id, round);
-  const board = await findBoard(input.boardId);
   return {
     ok: true,
     aggregate: await buildAggregate(element, round, responses),
     verdict: computeVerdict(element, input.response, score),
-    rev: board?.rev ?? 0,
+    rev: board.rev,
   };
 }
 
@@ -291,15 +297,14 @@ export async function getWidgetResponses(
   boardId: string,
   elementId: string,
 ): Promise<{ ok: true; responses: WidgetResponse[]; aggregate: WidgetAggregate } | Fail> {
-  if (!(await findBoard(boardId))) return fail("not_found");
-  const role = await getMemberRole(boardId, userId);
-  if (role === null) return fail("forbidden");
-  if (!can(role, "board:read")) return fail("forbidden");
-  const found = await findElement(elementId);
-  if (!found || found.boardId !== boardId || found.deleted || !isWidgetKind(found.kind)) return fail("not_found");
-  const element = found as WidgetElement;
-  const round = roundOf(element);
-  const all = await listWidgetResponses(element.id, round);
+  const found = await findBoardElementAccess({ boardId, elementId, userId });
+  if (!found) return fail("not_found");
+  const role = found.role;
+  if (role === null || !can(role, "board:read")) return fail("forbidden");
+  if (found.element === null || found.element.deleted || !isWidgetKind(found.element.kind)) return fail("not_found");
+  const widget = found.element as WidgetElement;
+  const round = roundOf(widget);
+  const all = await listWidgetResponses(widget.id, round);
   const responses = role === "student" ? all.filter((row) => row.userId === userId) : all;
-  return { ok: true, responses, aggregate: await buildAggregate(element, round, all) };
+  return { ok: true, responses, aggregate: await buildAggregate(widget, round, all) };
 }

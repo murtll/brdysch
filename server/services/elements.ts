@@ -5,12 +5,16 @@ import type { Element, ElementKind, ElementPatch } from "../../shared/types";
 import { isHexColor, normalizeMarks } from "../../shared/richtext";
 import { isWidgetKind, validateWidgetData } from "../../shared/widgets";
 import { redactElementForRole as redactForRole } from "./elementView";
-import { findBoard } from "../db/boards";
-import { countLiveElements, findElement, insertElementRow, listLiveElements, saveElementRow } from "../db/elements";
-import { bumpRev } from "../db/index";
-import { getMemberRole } from "../db/members";
+import { findBoardAccess } from "../db/boards";
+import {
+  checkElementCreate,
+  deleteElementWithRev,
+  findBoardElementAccess,
+  insertElementsWithRev,
+  listLiveElements,
+  updateElementWithRev,
+} from "../db/elements";
 import type { Role as MemberRole } from "../../shared/types";
-import { withTransaction } from "../db/index";
 import { ApiError, fail } from "../lib/errors";
 import type { Fail } from "../lib/errors";
 
@@ -165,24 +169,29 @@ export async function createElementsAsUser(input: {
   boardId: string;
   elements: Element[];
 }): Promise<{ ok: true; elements: Element[]; rev: number } | Fail> {
-  const board = await findBoard(input.boardId);
-  if (!board) return fail("not_found");
-  const role = await getMemberRole(input.boardId, input.userId);
+  const access = await findBoardAccess(input.boardId, input.userId);
+  if (!access) return fail("not_found");
+  const role = access.role;
   if (role === null || !can(role, "element:create")) return fail("forbidden");
   if (!Array.isArray(input.elements) || input.elements.length === 0) return fail("validation_error");
   if (input.elements.length > MAX_BATCH) return fail("validation_error");
-  if ((await countLiveElements(input.boardId)) + input.elements.length > MAX_ELEMENTS_PER_BOARD) {
-    return fail("board_full");
-  }
+
+  // Element ids are read before validation only for the conflict probe; malformed ids still fail below.
+  const rawIds = input.elements
+    .map((raw) => (isPlainObject(raw) ? (raw as Record<string, unknown>)["id"] : undefined))
+    .filter((id): id is string => typeof id === "string");
+  const { live, taken } = await checkElementCreate(input.boardId, rawIds);
+  if (live + input.elements.length > MAX_ELEMENTS_PER_BOARD) return fail("board_full");
 
   const now = Date.now();
   let prepared: Element[];
   try {
+    const takenSet = new Set(taken);
     const seen = new Set<string>();
     prepared = [];
     for (const raw of input.elements) {
       const element = await toNewElement(raw, { boardId: input.boardId, userId: input.userId, now, role });
-      if (seen.has(element.id) || (await findElement(element.id))) {
+      if (seen.has(element.id) || takenSet.has(element.id)) {
         throw new ApiError("conflict", "An element with that id already exists");
       }
       seen.add(element.id);
@@ -193,13 +202,18 @@ export async function createElementsAsUser(input: {
     throw error;
   }
 
-  // The rev bump comes after validation so a rejected batch never advances the board rev.
-  return withTransaction(async (client) => {
-    const rev = await bumpRev(input.boardId, client);
-    const elements = prepared.map((element) => ({ ...element, rev }) as Element);
-    for (const element of elements) await insertElementRow(element, client);
-    return { ok: true, elements, rev };
-  });
+  // Insert + rev bump is one statement, and it runs only after validation so a rejected batch never advances rev.
+  let rev: number | null;
+  try {
+    rev = await insertElementsWithRev({ boardId: input.boardId, userId: input.userId, elements: prepared, now });
+  } catch (error) {
+    // A concurrent batch took one of the ids between the probe and the insert.
+    if ((error as { code?: string } | null)?.code === "23505") return fail("conflict");
+    throw error;
+  }
+  if (rev === null) return fail("not_found");
+  const elements = prepared.map((element) => ({ ...element, rev }) as Element);
+  return { ok: true, elements, rev };
 }
 
 export async function createElementAsUser(input: {
@@ -223,12 +237,14 @@ export async function updateElementAsUser(input: {
   /** Internal: the widget action machine already authorised this data change. */
   viaWidgetAction?: boolean;
 }): Promise<{ ok: true; element: Element; rev: number; rebased: boolean } | Fail> {
-  const board = await findBoard(input.boardId);
-  if (!board) return fail("not_found");
-  const role = await getMemberRole(input.boardId, input.userId);
+  // Board, role and element in one query: the hot path (drag patches at DRAG_PATCH_MS) spends two round trips total.
+  const found = await findBoardElementAccess({ boardId: input.boardId, elementId: input.id, userId: input.userId });
+  if (!found) return fail("not_found");
+  const role = found.role;
+  // Role is checked before row state, so a non-member cannot probe which element ids exist.
   if (!can(role, "element:update")) return fail("forbidden");
-  const current = await findElement(input.id);
-  if (!current || current.boardId !== input.boardId || current.deleted) return fail("not_found");
+  if (found.element === null) return fail("not_found");
+  const current = found.element;
 
   if (isElementLocked(current) && !can(role, "element:lock")) return fail("forbidden");
 
@@ -263,23 +279,21 @@ export async function updateElementAsUser(input: {
   }
 
   const now = Date.now();
-  return withTransaction(async (client) => {
-    const rev = await bumpRev(input.boardId, client);
-    const next = {
-      ...current,
-      x: patch.x ?? current.x,
-      y: patch.y ?? current.y,
-      w: patch.w ?? current.w,
-      h: patch.h ?? current.h,
-      z: patch.z ?? current.z,
-      data,
-      version: current.version + 1,
-      rev,
-      updatedAt: now,
-    } as Element;
-    await saveElementRow(next, client);
-    return { ok: true, element: next, rev, rebased: input.baseVersion !== current.version };
-  });
+  const next = {
+    ...current,
+    x: patch.x ?? current.x,
+    y: patch.y ?? current.y,
+    w: patch.w ?? current.w,
+    h: patch.h ?? current.h,
+    z: patch.z ?? current.z,
+    data,
+    version: current.version + 1,
+    rev: 0,
+    updatedAt: now,
+  } as Element;
+  const rev = await updateElementWithRev(next);
+  if (rev === null) return fail("not_found");
+  return { ok: true, element: { ...next, rev } as Element, rev, rebased: input.baseVersion !== current.version };
 }
 
 export async function deleteElementAsUser(input: {
@@ -287,33 +301,29 @@ export async function deleteElementAsUser(input: {
   boardId: string;
   id: string;
 }): Promise<{ ok: true; id: string; rev: number } | Fail> {
-  const board = await findBoard(input.boardId);
-  if (!board) return fail("not_found");
-  const role = await getMemberRole(input.boardId, input.userId);
+  const found = await findBoardElementAccess({ boardId: input.boardId, elementId: input.id, userId: input.userId });
+  if (!found) return fail("not_found");
+  const role = found.role;
   if (!can(role, "element:delete")) return fail("forbidden");
-  const current = await findElement(input.id);
-  if (!current || current.boardId !== input.boardId || current.deleted) return fail("not_found");
+  if (found.element === null) return fail("not_found");
+  const current = found.element;
   if (isElementLocked(current) && !can(role, "element:lock")) return fail("forbidden");
 
-  return withTransaction(async (client) => {
-    const rev = await bumpRev(input.boardId, client);
-    const tombstone = { ...current, deleted: true, version: current.version + 1, rev, updatedAt: Date.now() } as Element;
-    await saveElementRow(tombstone, client);
-    return { ok: true, id: current.id, rev };
-  });
+  const rev = await deleteElementWithRev({ id: current.id, boardId: input.boardId, now: Date.now() });
+  if (rev === null) return fail("not_found");
+  return { ok: true, id: current.id, rev };
 }
 
 export async function listElementsForUser(
   userId: string,
   boardId: string,
 ): Promise<{ ok: true; rev: number; elements: Element[] } | Fail> {
-  const board = await findBoard(boardId);
-  if (!board) return fail("not_found");
-  const role = await getMemberRole(boardId, userId);
-  if (!can(role, "board:read")) return fail("forbidden");
+  const access = await findBoardAccess(boardId, userId);
+  if (!access) return fail("not_found");
+  if (!can(access.role, "board:read")) return fail("forbidden");
   return {
     ok: true,
-    rev: board.rev,
-    elements: (await listLiveElements(boardId)).map((element) => redactForRole(element, role)),
+    rev: access.board.rev,
+    elements: (await listLiveElements(boardId)).map((element) => redactForRole(element, access.role)),
   };
 }
