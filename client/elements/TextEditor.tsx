@@ -260,7 +260,7 @@ export function TextEditor({ element }: { element: StickyElement | TextElement }
       background: "transparent",
       color: element.data.color,
       fontSize: element.data.fontSize,
-      lineHeight: 1.35,
+      lineHeight: element.data.lineHeight ?? 1.35,
       textAlign: element.data.align,
     };
   }
@@ -301,7 +301,11 @@ export function TextEditor({ element }: { element: StickyElement | TextElement }
             applyStyle(key === "b" ? "bold" : key === "i" ? "italic" : "underline");
           }
         }}
-        className="h-full w-full resize-none overflow-hidden whitespace-pre-wrap break-words bg-transparent outline-none [overflow-wrap:anywhere]"
+        className={
+          element.kind === "text" && element.data.nowrap
+            ? "h-full w-full resize-none overflow-visible whitespace-pre bg-transparent outline-none"
+            : "h-full w-full resize-none overflow-hidden whitespace-pre-wrap break-words bg-transparent outline-none [overflow-wrap:anywhere]"
+        }
         style={style}
       >
         {initialChildren}

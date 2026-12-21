@@ -157,7 +157,7 @@ export function htmlToRichText(
   };
 
   /** Tags currently open; `style` is the effective style inside the tag. */
-  const stack: { tag: string; style: StyleState }[] = [{ tag: "#root", style: base }];
+  const stack: { tag: string; style: StyleState; itemIndex?: number }[] = [{ tag: "#root", style: base }];
   let skipDepth = 0;
   const currentStyle = (): StyleState => stack[stack.length - 1]?.style ?? base;
 
@@ -229,7 +229,15 @@ export function htmlToRichText(
     if (skipDepth > 0) continue;
 
     if (BLOCK_TAGS.has(tag) && !selfClosing) breakLine();
-    if (tag === "li" && !selfClosing) emit("\u2022 ", base);
+    if (tag === "li" && !selfClosing) {
+      const list = stack[stack.length - 1];
+      if (list?.tag === "ol") {
+        list.itemIndex = (list.itemIndex ?? 0) + 1;
+        emit(`${list.itemIndex}. `, base);
+      } else {
+        emit("\u2022 ", base);
+      }
+    }
 
     if (selfClosing) continue;
     let nextStyle = currentStyle();

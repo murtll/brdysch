@@ -70,12 +70,40 @@ function fontSizeOf(value: unknown, fallback: number): number {
   return Math.max(8, Math.min(96, Math.round(size)));
 }
 
-function shapeKindFor(value: unknown): { shape: "rect" | "ellipse" | "triangle" | "diamond"; simplified: boolean } {
+interface MappedShape {
+  shape: "rect" | "ellipse" | "triangle" | "diamond";
+  radius?: number;
+  /** UniDraw paints these templates dashed regardless of the element's stroke style. */
+  dashed?: boolean;
+  dotted?: boolean;
+  simplified: boolean;
+}
+
+function shapeKindFor(value: unknown): MappedShape {
   const raw = str(value).toLowerCase();
   if (raw === "3" || raw === "4") return { shape: "diamond", simplified: false };
   if (raw === "5") return { shape: "ellipse", simplified: false };
   if (raw === "6") return { shape: "triangle", simplified: false };
-  if (raw === "1" || raw === "2" || raw === "") return { shape: "rect", simplified: false };
+  if (raw === "1" || raw === "") return { shape: "rect", simplified: false };
+  if (raw === "2") return { shape: "rect", radius: 16, simplified: false };
+  // BPMN event templates (`bpmn41-se` … `bpmn53-bceni`) are circles.
+  if (/^bpmn(4[1-9]|5[0-3])(-|$)/.test(raw)) return { shape: "ellipse", simplified: false };
+  // BPMN gateways (`bpmn33` … `bpmn40`) are diamonds.
+  if (/^bpmn(3[3-9]|40)$/.test(raw)) return { shape: "diamond", simplified: false };
+  // BPMN process/group templates use an 8px radius; the group is painted dashed and the
+  // event sub-process dotted by the template regardless of the element's stroke style.
+  if (/^bpmn(0|1|2|3|4|54|55)(\.|$|-|$)/.test(raw)) {
+    return {
+      shape: "rect",
+      radius: 8,
+      dashed: raw === "bpmn4",
+      ...(raw === "bpmn55" ? { dotted: true } : {}),
+      simplified: false,
+    };
+  }
+  // BPMN task templates (`bpmn25` plus the marked task variants) are rounded rectangles, radius 16.
+  if (/^bpmn(5|6|7|8|9|1[0-9]|2[0-5])$/.test(raw)) return { shape: "rect", radius: 16, simplified: false };
+  if (raw.startsWith("bpmn")) return { shape: "rect", radius: 16, simplified: true };
   return { shape: "rect", simplified: true };
 }
 
@@ -166,19 +194,28 @@ function textElement(
   const rich = htmlToRichText(html);
   if (rich.text.trim().length === 0) return;
   const color = normalizeColor(parseCssColor(style["tc"]) ?? "#111827") || "#111827";
+  const lineHeightRaw = num(style["tlh"]);
+  const lineHeight = lineHeightRaw !== null && lineHeightRaw >= 1 && lineHeightRaw <= 4 ? lineHeightRaw : 1.1;
+  const fontSize = fontSizeOf(style["tfs"], 16);
+  // UniDraw wraps only when `tw` is true; otherwise the stored width is the measured single line.
+  const wraps = style["tw"] === true;
+  // UniDraw measured boxes with its own font; our wider system font may take one more line on wrap.
+  const boxHeight = wraps ? geom.h + fontSize * lineHeight : geom.h;
   ctx.collector.add({
     kind: "text",
     x: round2(geom.x),
     y: round2(geom.y),
     w: round2(Math.max(40, geom.w)),
-    h: round2(Math.max(24, geom.h)),
+    h: round2(Math.max(24, boxHeight)),
     z,
     data: {
       text: clampText(rich.text),
-      fontSize: fontSizeOf(style["tfs"], 16),
+      fontSize,
       align: alignOf(style["ta"]),
       color,
       marks: rich.marks,
+      ...(wraps ? {} : { nowrap: true }),
+      lineHeight,
     },
   });
 }
@@ -199,6 +236,15 @@ function shapeElement(
   const strokeEnabled = stroke !== null;
   if (stroke === null) stroke = "#111827";
   const strokeWidth = Math.max(0, Math.min(32, num(style["sw"]) ?? 2));
+  // UniDraw `sr` holds corner radii as percentages of half the short side (up to 4 corners).
+  const sr = Array.isArray(style["sr"]) ? style["sr"].map((v) => num(v)).filter((v): v is number => v !== null) : [];
+  const srPercent = sr.length > 0 ? Math.max(...sr) : 0;
+  const radius =
+    srPercent > 0
+      ? Math.round((Math.min(geom.w, geom.h) / 2) * Math.min(100, srPercent) / 100)
+      : kind.radius === undefined
+        ? undefined
+        : Math.round(Math.min(kind.radius, Math.min(geom.w, geom.h) / 2));
   ctx.collector.add({
     kind: "shape",
     x: round2(geom.x),
@@ -213,25 +259,36 @@ function shapeElement(
       strokeWidth: strokeWidth > 0 ? strokeWidth : 2,
       fillEnabled,
       strokeEnabled,
-      strokeDash: dashOf(style["ss"]),
+      strokeDash: kind.dashed ? "dashed" : kind.dotted ? "dotted" : dashOf(style["ss"]),
+      ...(radius === undefined ? {} : { radius }),
     },
   });
   const rich = htmlToRichText(str(raw["text"]));
   if (rich.text.trim().length > 0) {
     const color = normalizeColor(parseCssColor(style["tc"]) ?? "#111827") || "#111827";
+    const fontSize = fontSizeOf(style["tfs"], 16);
+    const tva = str(style["tva"]).toLowerCase();
+    const labelY =
+      tva === "m" || tva === "c"
+        ? geom.y + Math.max(0, geom.h / 2 - fontSize * 0.7)
+        : tva === "e" || tva === "b"
+          ? geom.y + Math.max(0, geom.h - fontSize * 1.6)
+          : geom.y + 6;
     ctx.collector.add({
       kind: "text",
       x: round2(geom.x + 8),
-      y: round2(geom.y + Math.max(4, geom.h / 2 - 10)),
+      y: round2(labelY),
       w: round2(Math.max(40, geom.w - 16)),
-      h: 24,
+      h: round2(Math.max(24, fontSize * 1.4)),
       z: z + 0.1,
       data: {
         text: clampText(rich.text),
-        fontSize: fontSizeOf(style["tfs"], 16),
+        fontSize,
         align: alignOf(style["ta"]),
         color,
         marks: rich.marks,
+        nowrap: true,
+        lineHeight: 1.1,
       },
     });
   }
@@ -281,15 +338,25 @@ function imageElement(
   }
   ctx.imagesReferenced.add(asset.id);
   const crop = record(raw["crop"]);
-  if (crop && (num(crop["width"]) ?? 1) < 0.999 && (num(crop["height"]) ?? 1) < 0.999) noteCropped();
+  const cx = Math.max(0, Math.min(1, num(crop?.["x"]) ?? 0));
+  const cy = Math.max(0, Math.min(1, num(crop?.["y"]) ?? 0));
+  const cw = Math.max(0.001, Math.min(1 - cx, num(crop?.["width"]) ?? 1));
+  const ch = Math.max(0.001, Math.min(1 - cy, num(crop?.["height"]) ?? 1));
+  const cropped = cx > 0.0005 || cy > 0.0005 || cw < 0.9995 || ch < 0.9995;
+  if (cropped) noteCropped();
+  // `size` is the full image box; crop is the normalised visible region inside it.
+  const x = geom.x + cx * geom.w;
+  const y = geom.y + cy * geom.h;
+  const w = cw * geom.w;
+  const h = ch * geom.h;
   ctx.collector.add({
     kind: "image",
-    x: round2(geom.x),
-    y: round2(geom.y),
-    w: round2(Math.max(40, geom.w)),
-    h: round2(Math.max(40, geom.h)),
+    x: round2(x),
+    y: round2(y),
+    w: round2(Math.max(20, w)),
+    h: round2(Math.max(20, h)),
     z,
-    data: {},
+    data: cropped ? { crop: { x: cx, y: cy, width: cw, height: ch } } : {},
     assetId: asset.id,
   });
 }
@@ -476,8 +543,8 @@ function convertElements(rawElements: unknown[], collector: ImportCollector, raw
       case "frame": {
         frames += 1;
         const style = record(raw["style"]) ?? {};
-        const fillColor = parseCssColor(style["fc"]) ?? "#ffffff";
-        const strokeColor = parseCssColor(style["sc"]) ?? "#9ca3af";
+        const fillColor = parseCssColor(style["fc"]);
+        const strokeColor = parseCssColor(style["sc"]);
         ctx.collector.add({
           kind: "shape",
           x: round2(geom.x),
@@ -487,19 +554,20 @@ function convertElements(rawElements: unknown[], collector: ImportCollector, raw
           z,
           data: {
             shape: "rect",
-            fill: normalizeColor(fillColor) || "#ffffff",
-            stroke: normalizeColor(strokeColor) || "#9ca3af",
+            fill: normalizeColor(fillColor ?? "#ffffff") || "#ffffff",
+            stroke: normalizeColor(strokeColor ?? "#9ca3af") || "#9ca3af",
             strokeWidth: Math.max(1, Math.min(16, num(style["sw"]) ?? 1)),
-            fillEnabled: true,
-            strokeEnabled: true,
+            fillEnabled: fillColor !== null,
+            strokeEnabled: strokeColor !== null,
+            strokeDash: dashOf(style["ss"]),
           },
         });
         const nameText = htmlToRichText(str(raw["text"]));
-        if (nameText.text.trim().length > 0 && nameText.text.trim().toLowerCase() !== "frame") {
+        if (nameText.text.trim().length > 0) {
           pushText(
             ctx,
             nameText.text,
-            { x: geom.x + 8, y: geom.y + 6, w: Math.max(40, geom.w - 16), h: 24 },
+            { x: geom.x + 4, y: geom.y + 4, w: Math.max(40, geom.w - 8), h: 24 },
             z + 0.5,
             {
               fontSize: fontSizeOf(style["tfs"], 13),
@@ -524,10 +592,10 @@ function convertElements(rawElements: unknown[], collector: ImportCollector, raw
     }
   }
 
-  if (frames > 0) collector.note("Frames were imported as shapes", frames);
+  if (frames > 0) collector.note("Frames were imported as rectangle shapes", frames);
   if (links > 0) collector.note("Hyperlinks in text were kept as plain text", links);
   if (ctx.rotations > 0) collector.note("Rotated elements were imported upright", ctx.rotations);
-  if (cropped > 0) collector.note("Image cropping was not imported", cropped);
+  if (cropped > 0) collector.note("Image crops were imported by showing only the visible region", cropped);
   if (ctx.imagesMissing.size > 0) {
     collector.note("Images without embedded data were skipped", ctx.imagesMissing.size);
   }

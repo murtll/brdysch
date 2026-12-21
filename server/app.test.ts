@@ -959,6 +959,75 @@ describe("server app", () => {
     expect(ioBridge.notifyElementsCreated).toHaveBeenCalledTimes(1);
   });
 
+  it("validates imported shape radius, text nowrap/lineHeight and image crop", async () => {
+    const base = {
+      boardId: state.boardId,
+      createdBy: state.ownerId,
+      version: 1,
+      rev: 0,
+      deleted: false,
+      createdAt: 1,
+      updatedAt: 1,
+      z: 90,
+    };
+    const post = (element: Record<string, unknown>) =>
+      app.inject({
+        method: "POST",
+        url: `/api/boards/${state.boardId}/elements/batch`,
+        headers: { cookie: state.ownerCookie },
+        payload: { elements: [element] },
+      });
+
+    const valid = await post({
+      ...base,
+      id: "import-valid",
+      kind: "shape",
+      x: 0,
+      y: 0,
+      w: 100,
+      h: 80,
+      data: { shape: "rect", fill: "#ffffff", stroke: "#111827", strokeWidth: 2, radius: 12, strokeDash: "dashed" },
+    });
+    expect(valid.statusCode).toBe(201);
+
+    const badRadius = await post({
+      ...base,
+      id: "import-bad-radius",
+      kind: "shape",
+      x: 0,
+      y: 0,
+      w: 100,
+      h: 80,
+      data: { shape: "rect", fill: "#ffffff", stroke: "#111827", strokeWidth: 2, radius: -4 },
+    });
+    expect(badRadius.statusCode).toBe(400);
+    expect(badRadius.json()).toMatchObject({ error: { code: "validation_error" } });
+
+    const badCrop = await post({
+      ...base,
+      id: "import-bad-crop",
+      kind: "image",
+      x: 0,
+      y: 0,
+      w: 100,
+      h: 80,
+      data: { uploadId: "u1", url: "/uploads/u1.png", naturalW: 100, naturalH: 80, alt: "", crop: { x: 0.5, y: 0, width: 0.6, height: 1 } },
+    });
+    expect(badCrop.statusCode).toBe(400);
+
+    const validText = await post({
+      ...base,
+      id: "import-nowrap",
+      kind: "text",
+      x: 0,
+      y: 0,
+      w: 300,
+      h: 20,
+      data: { text: "One line", fontSize: 12, align: "left", color: "#111827", nowrap: true, lineHeight: 1.6 },
+    });
+    expect(validText.statusCode).toBe(201);
+  });
+
   it("tells connected peers about every element a batch create inserts", async () => {
     ioBridge.notifyElementsCreated.mockClear();
     const base = {

@@ -109,6 +109,18 @@ function validateTextData(kind: ElementKind, data: Record<string, unknown>): voi
     }
     data["fill"] = data["fill"].toLowerCase();
   }
+  if (kind === "text") {
+    if (data["nowrap"] !== undefined && typeof data["nowrap"] !== "boolean") {
+      throw new ApiError("validation_error", "nowrap must be a boolean");
+    }
+    const lineHeight = data["lineHeight"];
+    if (
+      lineHeight !== undefined &&
+      (typeof lineHeight !== "number" || !Number.isFinite(lineHeight) || lineHeight < 1 || lineHeight > 4)
+    ) {
+      throw new ApiError("validation_error", "lineHeight must be between 1 and 4");
+    }
+  }
 }
 
 /** Shape, arrow and freehand colours travel as hex strings, alpha included. */
@@ -124,6 +136,27 @@ function validatePaintData(kind: ElementKind, data: Record<string, unknown>): vo
   }
 }
 
+/** Optional normalised crop of an image element: 0..1 within the source bounds. */
+function validateImageData(kind: ElementKind, data: Record<string, unknown>): void {
+  if (kind !== "image") return;
+  const crop = data["crop"];
+  if (crop === undefined) return;
+  if (!isPlainObject(crop)) throw new ApiError("validation_error", "crop must be an object");
+  for (const field of ["x", "y", "width", "height"] as const) {
+    const value = crop[field];
+    if (typeof value !== "number" || !Number.isFinite(value) || value < 0 || value > 1) {
+      throw new ApiError("validation_error", `crop.${field} must be between 0 and 1`);
+    }
+  }
+  const x = crop["x"] as number;
+  const y = crop["y"] as number;
+  const w = crop["width"] as number;
+  const h = crop["height"] as number;
+  if (w <= 0 || h <= 0 || x + w > 1.0001 || y + h > 1.0001) {
+    throw new ApiError("validation_error", "crop region must fit inside the image");
+  }
+}
+
 /** Shape fill/stroke can each be switched off; the flags are optional booleans. */
 function validateShapeData(kind: ElementKind, data: Record<string, unknown>): void {
   if (kind !== "shape") return;
@@ -131,6 +164,10 @@ function validateShapeData(kind: ElementKind, data: Record<string, unknown>): vo
     if (data[field] !== undefined && typeof data[field] !== "boolean") {
       throw new ApiError("validation_error", `${field} must be a boolean`);
     }
+  }
+  const radius = data["radius"];
+  if (radius !== undefined && (typeof radius !== "number" || !Number.isFinite(radius) || radius < 0 || radius > 200)) {
+    throw new ApiError("validation_error", "radius must be between 0 and 200");
   }
 }
 
@@ -171,6 +208,7 @@ async function toNewElement(
   validatePaintData(raw.kind, data);
   validateShapeData(raw.kind, data);
   validateStrokeData(raw.kind, data);
+  validateImageData(raw.kind, data);
   if (!can(scope.role, "element:lock")) delete data["locked"];
   return {
     ...raw,
@@ -347,6 +385,7 @@ async function updateElementOnce(input: {
       validatePaintData(current.kind, merged);
       validateShapeData(current.kind, merged);
       validateStrokeData(current.kind, merged);
+      validateImageData(current.kind, merged);
     } catch (error) {
       if (error instanceof ApiError) return { kind: "done", value: fail(error.code) };
       throw error;

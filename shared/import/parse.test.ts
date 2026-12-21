@@ -79,6 +79,76 @@ describe("UniDraw parser", () => {
     expect(diamond?.data).toMatchObject({ shape: "diamond", fillEnabled: false, strokeEnabled: false });
   });
 
+  it("maps UniDraw BPMN templates: group is a dashed rounded frame, task a rounded rectangle", () => {
+    const board = parseUnidrawJson(
+      unidrawDoc([
+        baseElement({ id: "group", type: "shape", shape: "bpmn4", text: "<p></p>", style: { fc: "transparent", sc: "#6D9F89", sw: 2, ss: "s" } }),
+        baseElement({ id: "task", type: "shape", shape: "bpmn25", text: "<p>Task</p>", style: { fc: "#E3F2E8", sc: "#6D9F89", sw: 2, ss: "s", tfs: 12, ta: "m", tva: "m" } }),
+        baseElement({ id: "gate", type: "shape", shape: "bpmn34", text: "<p></p>", style: { fc: "#fff", sc: "#111827", sw: 2 } }),
+        baseElement({ id: "evt", type: "shape", shape: "bpmn43-se", text: "<p></p>", style: { fc: "#fff", sc: "#111827", sw: 2 } }),
+        baseElement({ id: "rounded", type: "shape", shape: "1", text: "<p></p>", style: { fc: "#fff", sc: "#111827", sw: 2, sr: [50, 50, 50, 50] } }),
+      ]),
+    );
+    const shapes = board.elements.filter((element) => element.kind === "shape");
+    expect(shapes[0]?.data).toMatchObject({ shape: "rect", fillEnabled: false, strokeDash: "dashed", radius: 8 });
+    expect(shapes[1]?.data).toMatchObject({ shape: "rect", radius: 16 });
+    expect(shapes[2]?.data).toMatchObject({ shape: "diamond" });
+    expect(shapes[3]?.data).toMatchObject({ shape: "ellipse" });
+    // 50% of half the 40px short side = 10px.
+    expect(shapes[4]?.data).toMatchObject({ shape: "rect", radius: 10 });
+    // The task label is centred on the shape like UniDraw draws it.
+    const label = board.elements.find((element) => element.kind === "text" && element.data["text"] === "Task");
+    expect(label?.data).toMatchObject({ align: "center", nowrap: true });
+  });
+
+  it("imports text without `tw` as non-wrapping and keeps `tlh` as the line height", () => {
+    const board = parseUnidrawJson(
+      unidrawDoc([
+        baseElement({ id: "one", type: "text", text: "<p>One line</p>", style: { tfs: 12, tc: "#3A3A3A", ta: "s" } }),
+        baseElement({ id: "wrap", type: "text", text: "<ol><li>a</li><li>b</li></ol>", style: { tfs: 12, tw: true, tlh: 1.6, ta: "s" } }),
+      ]),
+    );
+    const [one, wrap] = board.elements.filter((element) => element.kind === "text");
+    expect(one?.data).toMatchObject({ nowrap: true, lineHeight: 1.1 });
+    expect(wrap?.data["nowrap"]).toBeUndefined();
+    expect(wrap?.data).toMatchObject({ lineHeight: 1.6, text: "1. a\n2. b" });
+    // One spare line is reserved for the wider system font used when rendering.
+    expect(wrap?.h).toBeCloseTo(40 + 12 * 1.6, 0);
+  });
+
+  it("keeps the visible crop region of an image inside its full box", () => {
+    const dataUrl = `data:image/png;base64,${PNG_1PX_BASE64}`;
+    const board = parseUnidrawJson(
+      unidrawDoc(
+        [
+          baseElement({
+            id: "img",
+            type: "image",
+            fileId: "f1",
+            position: { x: 100, y: 200 },
+            size: { width: 400, height: 200 },
+            crop: { x: 0.25, y: 0.5, width: 0.5, height: 0.25 },
+          }),
+        ],
+        { f1: { dataURL: dataUrl } },
+      ),
+    );
+    const image = board.elements[0];
+    expect(image).toMatchObject({ x: 200, y: 300, w: 200, h: 50 });
+    expect(image?.data["crop"]).toEqual({ x: 0.25, y: 0.5, width: 0.5, height: 0.25 });
+  });
+
+  it("keeps transparent frames invisible while preserving their names", () => {
+    const board = parseUnidrawJson(
+      unidrawDoc([
+        baseElement({ id: "fr", type: "frame", text: "<p>Lesson</p>", style: { fc: "transparent", sc: "transparent", tfs: 13, tc: "#CCCCCC", sw: 2 } }),
+      ]),
+    );
+    const frame = board.elements.find((element) => element.kind === "shape");
+    expect(frame?.data).toMatchObject({ fillEnabled: false, strokeEnabled: false });
+    expect(board.elements.find((element) => element.kind === "text")?.data["text"]).toBe("Lesson");
+  });
+
   it("imports images whose bytes live in files and skips missing/cropped-detail noise", () => {
     const dataUrl = `data:image/png;base64,${PNG_1PX_BASE64}`;
     const board = parseUnidrawJson(

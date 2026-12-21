@@ -34,13 +34,17 @@ export function RichText({
 }
 
 export function TextView({ element, hideText }: { element: TextElement; hideText?: boolean }) {
-  const { text, marks, fontSize, align, color } = element.data;
+  const { text, marks, fontSize, align, color, nowrap, lineHeight } = element.data;
   return (
     <div
-      className="h-full w-full overflow-hidden whitespace-pre-wrap break-words [overflow-wrap:anywhere]"
+      className={
+        nowrap
+          ? "h-full w-full overflow-visible whitespace-pre"
+          : "h-full w-full overflow-hidden whitespace-pre-wrap break-words [overflow-wrap:anywhere]"
+      }
       style={{
         fontSize,
-        lineHeight: 1.35,
+        lineHeight: lineHeight ?? 1.35,
         color: cssColor(color, "#111827"),
         textAlign: align,
         visibility: hideText ? "hidden" : "visible",

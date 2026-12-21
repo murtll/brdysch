@@ -573,6 +573,17 @@ function ShapeEditor({ element, disabled, patch }: EditorProps<ShapeElement>) {
           live
           onCommit={(strokeWidth) => patch({ data: { strokeWidth } }, true)}
         />
+        {element.data.shape === "rect" ? (
+          <NumberField
+            label="Corner radius"
+            value={element.data.radius ?? 0}
+            min={0}
+            max={200}
+            disabled={disabled}
+            live
+            onCommit={(radius) => patch({ data: { radius } }, true)}
+          />
+        ) : null}
         <Segmented
           label="Stroke style"
           value={element.data.strokeDash ?? "solid"}

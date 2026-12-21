@@ -2,7 +2,7 @@ import { strokePaintStyle } from "@shared/stroke";
 import type { ShapeElement } from "@shared/types";
 
 export function ShapeView({ element }: { element: ShapeElement }) {
-  const { shape, strokeWidth, strokeDash } = element.data;
+  const { shape, strokeWidth, strokeDash, radius } = element.data;
   // Absent flags mean enabled, so elements stored before the toggles keep their look.
   const fill = element.data.fillEnabled === false ? "none" : element.data.fill;
   const hasStroke = element.data.strokeEnabled !== false && strokeWidth > 0;
@@ -28,7 +28,14 @@ export function ShapeView({ element }: { element: ShapeElement }) {
       style={{ display: "block", overflow: "visible" }}
     >
       {shape === "rect" ? (
-        <rect x={inset} y={inset} width={innerW} height={innerH} {...paint} />
+        <rect
+          x={inset}
+          y={inset}
+          width={innerW}
+          height={innerH}
+          rx={radius && radius > 0 ? Math.min(radius, innerW / 2, innerH / 2) : undefined}
+          {...paint}
+        />
       ) : null}
       {shape === "ellipse" ? (
         <ellipse cx={w / 2} cy={h / 2} rx={innerW / 2} ry={innerH / 2} {...paint} />

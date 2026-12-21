@@ -1,7 +1,7 @@
 // Turns a parsed ImportedBoard into real board elements: shifts the imported content to the
 // requested anchor, renumbers z, and fills in uploaded image references.
 
-import { createElement } from "../elements";
+import { MIN_SIZE, createElement } from "../elements";
 import type { Element, Id } from "../types";
 import type { ImportedBoard, MaterializedImage } from "./types";
 
@@ -57,12 +57,22 @@ export function buildImportedElements(input: BuildImportedElementsInput): BuiltI
         continue;
       }
       data = {
+        ...(imported.data["crop"] === undefined ? {} : { crop: imported.data["crop"] }),
         uploadId: image.uploadId,
         url: image.url,
         naturalW: image.naturalW,
         naturalH: image.naturalH,
         alt: "",
       };
+    }
+    // MIN_SIZE clamps each side independently; scale both up together so an imported image keeps its aspect.
+    let w = imported.w;
+    let h = imported.h;
+    if (imported.kind === "image") {
+      const min = MIN_SIZE.image;
+      const scale = Math.max(1, min.w / Math.max(1, w), min.h / Math.max(1, h));
+      w *= scale;
+      h *= scale;
     }
     elements.push(
       createElement(imported.kind, {
@@ -71,8 +81,8 @@ export function buildImportedElements(input: BuildImportedElementsInput): BuiltI
         createdBy: input.userId,
         x: imported.x + offsetX,
         y: imported.y + offsetY,
-        w: imported.w,
-        h: imported.h,
+        w,
+        h,
         z: input.zStart + elements.length,
         now: input.now,
         data: { ...data },

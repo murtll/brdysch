@@ -158,7 +158,17 @@ export interface StickyElement extends ElementBase {
 }
 export interface TextElement extends ElementBase {
   kind: "text";
-  data: { text: string; fontSize: number; align: "left" | "center" | "right"; color: string; marks?: TextMark[] };
+  data: {
+    text: string;
+    fontSize: number;
+    align: "left" | "center" | "right";
+    color: string;
+    marks?: TextMark[];
+    /** Absent means wrap at the element width; true keeps imported single-line text on one line. */
+    nowrap?: boolean;
+    /** Line height multiple (1..4); absent means the 1.35 default. */
+    lineHeight?: number;
+  };
 }
 export interface ShapeElement extends ElementBase {
   kind: "shape";
@@ -172,6 +182,8 @@ export interface ShapeElement extends ElementBase {
     strokeEnabled?: boolean;
     /** Absent means solid (older elements). */
     strokeDash?: "solid" | "dashed" | "dotted";
+    /** Corner radius in px for rectangles; absent means square corners. */
+    radius?: number;
   };
 }
 export interface ArrowElement extends ElementBase {
@@ -202,9 +214,16 @@ export interface MediaData {
   source: "upload" | "recording";
   playback?: MediaPlayback;
 }
+export interface ImageCrop {
+  /** Normalised visible region of the source image: 0..1 in both axes. */
+  x: number;
+  y: number;
+  width: number;
+  height: number;
+}
 export interface ImageElement extends ElementBase {
   kind: "image";
-  data: { uploadId: Id; url: string; naturalW: number; naturalH: number; alt: string };
+  data: { uploadId: Id; url: string; naturalW: number; naturalH: number; alt: string; crop?: ImageCrop };
 }
 export interface AudioElement extends ElementBase {
   kind: "audio";
