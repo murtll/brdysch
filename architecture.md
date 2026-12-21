@@ -550,7 +550,7 @@ All widgets render inside `WidgetFrame` (title bar; control strip only when `can
 - Live on creation (`phase` starts `running`; legacy `idle`/`finished` treated as running). Controls: **Next** (`running`, index+1 clamped at the last question), **Reveal** (`running→revealed`), **Reset** (`→running`, index 0, `round+1`, `sideEffect:'delete-responses'`).
 - Participant: the card shows the current question inline; each click upserts one `questionId` answer (`widget.respond`, `round=0`), the server verdict highlights right/wrong and a **Next question** button appears (no automatic advance). Teachers answer like students; only students (`expected`) count toward the aggregate.
 - Scoring: `score = count(correct)`, `maxScore = questions.length`, stored per `(elementId,userId,round=0)` in `widget_responses.payload`.
-- Footer: the participant's own score (`Your score: s/m`) is always drawn in the footer, live from the per-question verdicts; once every question is answered a custom green check in the control-icon style appears next to it. The teacher-only aggregate footer is not used for quiz (the old `responded/expected · avg · perfect` line is gone).
+- Footer: the participant's own score (`Your score: s/m`) is always drawn in the footer, live from the per-question verdicts; once every question is answered a custom green check in the control-icon style appears next to it. Once a question is answered, the picked wrong choice is red and the correct choice is green (even when it was not picked). The old teacher aggregate footer (`responded/expected · avg · perfect`) is gone for all widgets.
 ### 16.2 Flashcards (`flashcards`)
 
 - Data: `{title, cards[], order, index, flipped}`.
@@ -568,7 +568,7 @@ All widgets render inside `WidgetFrame` (title bar; control strip only when `can
 
 - Data: `{title, pairs[2..12], round, leftOrder, rightOrder, phase}`.
 - Live on creation. Controls: **Shuffle** (increments `round`, clears that round's responses, shuffles both orders, `sideEffect:'new-round'`), **Reset** (new round, `running`, shuffled, `sideEffect:'new-round'`).
-- Participant: the card shows two columns in `leftOrder`/`rightOrder`; clicking a left item highlights only that left item (right items share pair ids, so the selection ring must not leak across columns), then a right item → `matching.attempt {leftId, rightId}` (open to every member). A correct pair is appended to `data.resolved` and both sides turn green and become unclickable; a wrong pair sets `data.lastAttempt = {leftId, rightId, correct:false, at}` and flashes red on every client for 1 s, then clears so the pair can be retried.
+- Participant: the card shows two columns in `leftOrder`/`rightOrder`; clicking a left item highlights only that left item (right items share pair ids, so the selection ring must not leak across columns), then a right item → `matching.attempt {leftId, rightId}` (open to every member). The footer shows `Score: solved/total` with the completion tick; the old "X of Y pairs solved" line is removed. A correct pair is appended to `data.resolved` and both sides turn green and become unclickable; a wrong pair sets `data.lastAttempt = {leftId, rightId, correct:false, at}` and flashes red on every client for 1 s, then clears so the pair can be retried.
 - Scoring: there is no submit; `data.resolved` is the solved count (`maxScore = pairs.length`).
 ### 16.5 Word scramble / gap-fill (`scramble`)
 
@@ -582,7 +582,7 @@ All widgets render inside `WidgetFrame` (title bar; control strip only when `can
 - Data: `{title, template, phase: "idle"|"running", entries?, checks?, round?}` (legacy `idle`/`finished`/`revealed` normalize to `running`).
 - Template syntax: `___` is a blank, `___(answer)` carries its answer; blanks are numbered `b1…` left to right by `fillGapsBlanks(template)`.
 - Live on creation (`running`; legacy `idle`/`finished`/`revealed` treated as running). Controls: **Reset** (clears entries/checks, `round+1`, `sideEffect:'delete-responses'`), template edits via `fill-gaps.setTemplate` (also clears and `delete-responses`).
-- Participant: inline shared inputs on the card (`data.entries`) visible to teacher and students in realtime via `fill-gaps.input`; pressing Enter runs `fill-gaps.check`, which records `data.checks[blankId] = {correct, answer, at}`: the field turns green or red and a hint with the correct answer pops at the top for 3 s, then only on hover of the red field. Reset/template edits clear entries and checks.
+- Participant: inline shared inputs on the card (`data.entries`) visible to teacher and students in realtime via `fill-gaps.input`; pressing Enter runs `fill-gaps.check`, which records `data.checks[blankId] = {correct, answer, at}`: the field turns green or red and a plain hint (just the correct answer, no pill/label) pops directly above that field for 3 s, then only on hover of the red field. Footer shows `Score: correct/blankCount`. Reset/template edits clear entries and checks.
 - **Server redaction**: students always receive `fillGapsPrompt(template)` (answers stripped); only a wrong `check` carries that blank's answer for the hint. Teachers see the full template.
 
 ### 16.6 Countdown timer (`timer`)

@@ -8,7 +8,7 @@ import { isActivePhase } from "@shared/widgets";
 import { emitWidgetControl } from "@/realtime/socket";
 import { useBoardStore } from "@/store/boardStore";
 import { useUiStore } from "@/store/uiStore";
-import { WidgetFrame } from "@/widgets/WidgetFrame";
+import { WidgetFrame, WidgetScore } from "@/widgets/WidgetFrame";
 
 /** How long a wrong pairing attempt flashes red on every client. */
 const WRONG_FLASH_MS = 1000;
@@ -92,7 +92,19 @@ export function MatchingWidget({ element }: { element: MatchingElement }) {
   };
 
   return (
-    <WidgetFrame element={element}>
+    <WidgetFrame
+      element={element}
+      footer={
+        pairs.length > 0 ? (
+          <WidgetScore
+            label="Score"
+            score={resolved.size}
+            maxScore={pairs.length}
+            done={resolved.size >= pairs.length}
+          />
+        ) : undefined
+      }
+    >
       <div className="flex min-h-0 flex-1 flex-col gap-2 p-3">
         {pairs.length === 0 ? (
           <p className="text-sm text-neutral-500">No pairs yet.</p>
@@ -157,11 +169,6 @@ export function MatchingWidget({ element }: { element: MatchingElement }) {
                 })}
               </ul>
             </div>
-            <p className="shrink-0 text-[11px] text-neutral-500">
-              {pairs.length > 0 && resolved.size >= pairs.length
-                ? "All pairs solved — reset to play again."
-                : `${resolved.size} of ${pairs.length} pairs solved`}
-            </p>
           </>
         )}
       </div>

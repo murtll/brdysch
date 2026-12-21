@@ -8,7 +8,7 @@ import { fillGapsParts, isActivePhase, type FillGapsBlank } from "@shared/widget
 import { emitWidgetControl } from "@/realtime/socket";
 import { useBoardStore } from "@/store/boardStore";
 import { useUiStore } from "@/store/uiStore";
-import { WidgetFrame } from "@/widgets/WidgetFrame";
+import { WidgetFrame, WidgetScore } from "@/widgets/WidgetFrame";
 
 /** Live typing is sent at most this often; the local value shows immediately. */
 const INPUT_PATCH_MS = 120;
@@ -55,10 +55,10 @@ function HintBubble({ anchor, text, popKey }: { anchor: HTMLElement | null; text
     <div
       key={popKey}
       role="status"
-      className="widget-hint-pop pointer-events-none fixed z-[70] -translate-x-1/2 -translate-y-full whitespace-nowrap rounded-pill border border-red-200 bg-white px-3 py-1 text-xs font-medium text-red-700 shadow-md"
+      className="widget-hint-pop pointer-events-none fixed z-[70] max-w-56 -translate-x-1/2 -translate-y-full whitespace-nowrap rounded-sm border border-neutral-200 bg-white px-1.5 py-0.5 text-xs text-neutral-800 shadow-sm"
       style={{ left: box.left, top: box.top }}
     >
-      Correct answer: {text}
+      {text}
     </div>,
     document.body,
   );
@@ -155,6 +155,9 @@ export function FillGapsWidget({ element }: { element: FillGapsElement }) {
 
   const parts = fillGapsParts(data.template);
   const blanks: FillGapsBlank[] = parts.flatMap((part) => (part.kind === "blank" ? [part.blank] : []));
+  const results = blanks.map((blank) => checks[blank.id]);
+  const score = results.reduce((sum, result) => sum + (result?.correct ? 1 : 0), 0);
+  const solvedAll = blanks.length > 0 && results.every((result) => result !== undefined);
 
   const valueOf = (blankId: Id): string => {
     const pending = pendingRef.current[blankId];
@@ -233,7 +236,14 @@ export function FillGapsWidget({ element }: { element: FillGapsElement }) {
   };
 
   return (
-    <WidgetFrame element={element}>
+    <WidgetFrame
+      element={element}
+      footer={
+        blanks.length > 0 ? (
+          <WidgetScore label="Score" score={score} maxScore={blanks.length} done={solvedAll} />
+        ) : undefined
+      }
+    >
       <div className="relative flex min-h-0 flex-1 flex-col">
         <HintBubble
           anchor={hintAnchor}

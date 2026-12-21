@@ -1,4 +1,4 @@
-import { useEffect, useState } from "react";
+import { useState } from "react";
 import type { ReactNode } from "react";
 import {
   ChevronLeft,
@@ -19,10 +19,9 @@ import {
 import type { LucideIcon } from "lucide-react";
 
 import { can } from "@shared/permissions";
-import type { ApiErrorCode, Id, WidgetAction, WidgetAggregate, WidgetElement, WidgetKind } from "@shared/types";
+import type { ApiErrorCode, WidgetAction, WidgetElement, WidgetKind } from "@shared/types";
 import { timerModeOf } from "@shared/widgets";
 
-import { getCachedWidgetAggregate, getWidgetResponses, subscribeWidgetAggregates } from "@/api/widgets";
 import { emitWidgetControl } from "@/realtime/socket";
 import { useBoardStore } from "@/store/boardStore";
 import { useUiStore } from "@/store/uiStore";
@@ -121,38 +120,48 @@ export function controlSpecs(element: WidgetElement): ControlSpec[] {
   }
 }
 
-function showsAggregate(kind: WidgetKind): boolean {
-  return kind === "scramble";
+/** Completion mark in the control-icon style: a custom green tick, never an emoji. */
+export function WidgetDoneMark() {
+  return (
+    <span
+      role="img"
+      aria-label="Complete"
+      title="Complete"
+      className="inline-flex h-5 w-5 shrink-0 items-center justify-center rounded border border-emerald-300 bg-emerald-50 text-emerald-600"
+    >
+      <svg viewBox="0 0 16 16" className="h-3 w-3" fill="none" aria-hidden="true">
+        <path
+          d="M3.2 8.4 L6.4 11.4 L12.8 4.6"
+          stroke="currentColor"
+          strokeWidth="2"
+          strokeLinecap="round"
+          strokeLinejoin="round"
+        />
+      </svg>
+    </span>
+  );
 }
 
-/** Live aggregate for one widget: cached value first, then REST, then socket pushes. */
-export function useWidgetAggregate(elementId: Id, enabled: boolean): WidgetAggregate | null {
-  const boardId = useBoardStore((s) => s.boardId);
-  const [aggregate, setAggregate] = useState<WidgetAggregate | null>(null);
-
-  useEffect(() => {
-    if (!enabled) return;
-    setAggregate(getCachedWidgetAggregate(elementId));
-    let active = true;
-    if (boardId) {
-      getWidgetResponses(boardId, elementId)
-        .then((result) => {
-          if (active) setAggregate(result.aggregate);
-        })
-        .catch(() => {
-          // Aggregates are advisory: the widget keeps working without them.
-        });
-    }
-    const unsubscribe = subscribeWidgetAggregates((next) => {
-      if (next.elementId === elementId) setAggregate(next);
-    });
-    return () => {
-      active = false;
-      unsubscribe();
-    };
-  }, [boardId, elementId, enabled]);
-
-  return aggregate;
+/** Participant score for a scored widget, shown in the footer for every role. */
+export function WidgetScore({
+  score,
+  maxScore,
+  done = false,
+  label = "Your score",
+}: {
+  score: number;
+  maxScore: number;
+  done?: boolean;
+  label?: string;
+}) {
+  return (
+    <>
+      <span className="font-medium text-neutral-700">
+        {label}: {score}/{maxScore}
+      </span>
+      {done ? <WidgetDoneMark /> : null}
+    </>
+  );
 }
 
 export interface WidgetFrameProps {
@@ -170,8 +179,6 @@ export function WidgetFrame({ element, children, footer }: WidgetFrameProps) {
 
   const showControls = can(role, "widget:control");
   const online = connection === "online";
-  // The aggregate is class-level progress: the teacher's overview, not something a student sees.
-  const aggregate = useWidgetAggregate(element.id, showControls && showsAggregate(element.kind));
   const meta = KIND_META[element.kind];
   const KindIcon = meta.icon;
   const title = element.data.title.trim().length > 0 ? element.data.title : meta.label;
@@ -229,16 +236,6 @@ export function WidgetFrame({ element, children, footer }: WidgetFrameProps) {
       {footer !== undefined ? (
         <footer className="flex shrink-0 flex-wrap items-center gap-x-2 gap-y-1 border-t border-neutral-200 bg-neutral-50 px-3 py-1.5 text-[11px] text-neutral-600">
           {footer}
-        </footer>
-      ) : showControls && aggregate !== null ? (
-        <footer className="flex shrink-0 flex-wrap items-center gap-x-3 gap-y-1 border-t border-neutral-200 bg-neutral-50 px-3 py-1.5 text-[11px] text-neutral-600">
-          <span>
-            {aggregate.responded}/{aggregate.expected} answered
-          </span>
-          <span>
-            avg {aggregate.avgScore}/{aggregate.maxScore}
-          </span>
-          <span>{aggregate.correctCount} perfect</span>
         </footer>
       ) : null}
     </div>

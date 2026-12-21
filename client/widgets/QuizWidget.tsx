@@ -8,30 +8,8 @@ import { isActivePhase } from "@shared/widgets";
 import { emitWidgetRespond } from "@/realtime/socket";
 import { useBoardStore } from "@/store/boardStore";
 import { useUiStore } from "@/store/uiStore";
-import { WidgetFrame } from "@/widgets/WidgetFrame";
+import { WidgetFrame, WidgetScore } from "@/widgets/WidgetFrame";
 import { useOwnResponse } from "@/widgets/useOwnResponse";
-
-/** Completion mark in the control-icon style: a custom green tick, never an emoji. */
-function QuizDoneMark() {
-  return (
-    <span
-      role="img"
-      aria-label="Quiz complete"
-      title="Quiz complete"
-      className="inline-flex h-5 w-5 shrink-0 items-center justify-center rounded border border-emerald-300 bg-emerald-50 text-emerald-600"
-    >
-      <svg viewBox="0 0 16 16" className="h-3 w-3" fill="none" aria-hidden="true">
-        <path
-          d="M3.2 8.4 L6.4 11.4 L12.8 4.6"
-          stroke="currentColor"
-          strokeWidth="2"
-          strokeLinecap="round"
-          strokeLinejoin="round"
-        />
-      </svg>
-    </span>
-  );
-}
 
 export function QuizWidget({ element }: { element: QuizElement }) {
   const data = element.data;
@@ -121,14 +99,7 @@ export function QuizWidget({ element }: { element: QuizElement }) {
   return (
     <WidgetFrame
       element={element}
-      footer={
-        <>
-          <span className="font-medium text-neutral-700">
-            Your score: {score}/{total}
-          </span>
-          {finished ? <QuizDoneMark /> : null}
-        </>
-      }
+      footer={total > 0 ? <WidgetScore score={score} maxScore={total} done={finished} /> : undefined}
     >
       <div className="flex min-h-0 flex-1 flex-col gap-2 overflow-auto p-3">
         {total === 0 ? (
@@ -147,6 +118,8 @@ export function QuizWidget({ element }: { element: QuizElement }) {
                 const answered = ownChoice(question.id) !== null;
                 const correctPick = picked && verdictOf(question) === true;
                 const wrongPick = picked && verdictOf(question) === false;
+                // Once answered, the right choice is always shown green even when a wrong one was picked.
+                const showCorrect = answered && index === question.correctIndex;
                 const clickable = canRespond && acceptAnswers && !saving && connection === "online" && !answered;
                 return (
                   <li key={index}>
@@ -158,7 +131,7 @@ export function QuizWidget({ element }: { element: QuizElement }) {
                       onClick={() => answer(question.id, index)}
                       className={[
                         "flex w-full items-center gap-2 rounded border px-2 py-1 text-left text-sm transition-colors",
-                        correctPick
+                        correctPick || showCorrect
                           ? "border-emerald-300 bg-emerald-50 text-emerald-900"
                           : wrongPick
                             ? "border-red-300 bg-red-50 text-red-900"
@@ -172,7 +145,7 @@ export function QuizWidget({ element }: { element: QuizElement }) {
                     >
                       <span className="font-mono text-[11px] text-neutral-400">{String.fromCharCode(65 + index)}</span>
                       <span className="min-w-0 flex-1 truncate">{choice}</span>
-                      {correctPick ? <Check className="h-3.5 w-3.5 shrink-0 text-emerald-600" aria-hidden /> : null}
+                      {correctPick || showCorrect ? <Check className="h-3.5 w-3.5 shrink-0 text-emerald-600" aria-hidden /> : null}
                       {wrongPick ? <X className="h-3.5 w-3.5 shrink-0 text-red-500" aria-hidden /> : null}
                       {picked ? (
                         <span className="shrink-0 text-[10px] uppercase tracking-wide text-neutral-500">Your pick</span>

@@ -7,7 +7,7 @@ import { isActivePhase, scrambleTiles } from "@shared/widgets";
 import { emitWidgetRespond } from "@/realtime/socket";
 import { useBoardStore } from "@/store/boardStore";
 import { useUiStore } from "@/store/uiStore";
-import { WidgetFrame } from "@/widgets/WidgetFrame";
+import { WidgetFrame, WidgetScore } from "@/widgets/WidgetFrame";
 import { useOwnResponse } from "@/widgets/useOwnResponse";
 
 function scrambleFrom(own: ReturnType<typeof useOwnResponse>): Record<Id, string> {
@@ -64,6 +64,15 @@ export function ScrambleWidget({ element }: { element: ScrambleElement }) {
     return detail ? detail.correct : null;
   };
 
+  // A fresh verdict covers every submitted item; after a reload the stored response carries the score.
+  const score = verdict
+    ? items.reduce((sum, entry) => {
+        const detail = verdict.details.find((d) => d.id === entry.id);
+        return sum + (detail?.correct ? 1 : 0);
+      }, 0)
+    : (own?.score ?? 0);
+  const solvedAll = items.length > 0 && score >= items.length;
+
   const tapTile = (tile: string): void => {
     if (!editable) return;
     setTyped((prev) => (prev.length === 0 ? tile : `${prev} ${tile}`));
@@ -106,7 +115,14 @@ export function ScrambleWidget({ element }: { element: ScrambleElement }) {
   };
 
   return (
-    <WidgetFrame element={element}>
+    <WidgetFrame
+      element={element}
+      footer={
+        items.length > 0 ? (
+          <WidgetScore label="Score" score={score} maxScore={items.length} done={solvedAll} />
+        ) : undefined
+      }
+    >
       <div className="flex min-h-0 flex-1 flex-col gap-2 overflow-auto p-3">
         {item === null ? (
           <p className="text-sm text-neutral-500">No items yet.</p>
@@ -168,7 +184,7 @@ export function ScrambleWidget({ element }: { element: ScrambleElement }) {
       {canRespond ? (
         <div className="flex shrink-0 items-center justify-between gap-2 border-t border-neutral-200 px-3 py-2">
           <span className="text-[11px] text-neutral-500">
-            Answer {items.length === 0 ? 0 : Math.min(localIndex + 1, items.length)} of {items.length}
+            {items.length === 0 ? "" : `Item ${Math.min(localIndex + 1, items.length)} of ${items.length}`}
           </span>
           <button
             type="button"
