@@ -9,6 +9,7 @@ import { emitWidgetControl } from "@/realtime/socket";
 import { useBoardStore } from "@/store/boardStore";
 import { useUiStore } from "@/store/uiStore";
 import { WidgetFrame } from "@/widgets/WidgetFrame";
+import { canAttemptRight, flashesOnSide } from "@/widgets/matchingView";
 import { WidgetScore } from "@/widgets/widgetBase";
 
 /** How long a wrong pairing attempt flashes red on every client. */
@@ -71,21 +72,21 @@ export function MatchingWidget({ element }: { element: MatchingElement }) {
   };
 
   const pickRight = (rightId: Id): void => {
-    if (!editable || resolved.has(rightId)) return;
-    if (selectedLeft === null || selectedLeft === rightId) return;
+    if (!editable || !canAttemptRight(selectedLeft, rightId, resolved)) return;
+    if (selectedLeft === null) return;
     attemptPair(selectedLeft, rightId);
   };
 
   // The attempt timestamp is part of the key so a repeat miss restarts the CSS flash animation.
-  const flashKey = (pairId: Id): number =>
-    flashing !== null && (flashing.leftId === pairId || flashing.rightId === pairId) ? flashing.at : 0;
+  const flashKey = (pairId: Id, side: "left" | "right"): number =>
+    flashesOnSide(flashing, pairId, side) ? (flashing?.at ?? 0) : 0;
 
   const itemClass = (pair: MatchPair, side: "left" | "right"): string => {
     if (resolved.has(pair.id)) return "border-emerald-300 bg-emerald-50 text-emerald-900";
-    if (flashing !== null && (flashing.leftId === pair.id || flashing.rightId === pair.id)) {
+    // Both columns share pair ids, so a wrong attempt only flashes its own left and right items.
+    if (flashesOnSide(flashing, pair.id, side)) {
       return "matching-wrong-flash border-red-400 bg-red-50 text-red-900";
     }
-    // Both columns share pair ids, so the selection ring belongs to the left side only.
     if (side === "left" && selectedLeft === pair.id) {
       return "border-blue-400 bg-blue-50 text-blue-900 ring-2 ring-blue-400";
     }
@@ -116,7 +117,7 @@ export function MatchingWidget({ element }: { element: MatchingElement }) {
                   if (pair === undefined) return null;
                   const solved = resolved.has(pair.id);
                   return (
-                    <li key={`left-${pair.id}-${position}-${flashKey(pair.id)}`}>
+                    <li key={`left-${pair.id}-${position}-${flashKey(pair.id, "left")}`}>
                       <button
                         type="button"
                         title={`Match ${pair.left}`}
@@ -143,7 +144,7 @@ export function MatchingWidget({ element }: { element: MatchingElement }) {
                   if (pair === undefined) return null;
                   const solved = resolved.has(pair.id);
                   return (
-                    <li key={`right-${pair.id}-${position}-${flashKey(pair.id)}`}>
+                    <li key={`right-${pair.id}-${position}-${flashKey(pair.id, "right")}`}>
                       <button
                         type="button"
                         title={`Match ${pair.right}`}
