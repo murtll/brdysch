@@ -81,6 +81,9 @@ export function MatchingWidget({ element }: { element: MatchingElement }) {
   const flashKey = (pairId: Id, side: "left" | "right"): number =>
     flashesOnSide(flashing, pairId, side) ? (flashing?.at ?? 0) : 0;
 
+  const sideLabel = (text: string, side: "left" | "right"): string =>
+    text.trim().length > 0 ? text : side === "left" ? "Left" : "Right";
+
   const itemClass = (pair: MatchPair, side: "left" | "right"): string => {
     if (resolved.has(pair.id)) return "border-emerald-300 bg-emerald-50 text-emerald-900";
     // Both columns share pair ids, so a wrong attempt only flashes its own left and right items.
@@ -120,18 +123,20 @@ export function MatchingWidget({ element }: { element: MatchingElement }) {
                     <li key={`left-${pair.id}-${position}-${flashKey(pair.id, "left")}`}>
                       <button
                         type="button"
-                        title={`Match ${pair.left}`}
-                        aria-label={`Match ${pair.left}`}
+                        title={`Match ${sideLabel(pair.left, "left")}`}
+                        aria-label={`Match ${sideLabel(pair.left, "left")}`}
                         aria-pressed={selectedLeft === pair.id || solved}
                         disabled={!editable || solved || pending}
                         onClick={() => pickLeft(pair.id)}
                         className={[
-                          "flex w-full items-center gap-1 truncate rounded border px-2 py-1 text-left text-sm transition-colors",
+                          "flex h-8 w-full items-center gap-1 truncate rounded border px-2 py-1 text-left text-sm transition-colors",
                           itemClass(pair, "left"),
                           editable && !solved ? "cursor-pointer hover:border-neutral-400" : "cursor-default disabled:opacity-90",
                         ].join(" ")}
                       >
-                        <span className="min-w-0 flex-1 truncate">{pair.left}</span>
+                        <span className={`min-w-0 flex-1 truncate ${pair.left.trim().length > 0 ? "" : "text-neutral-400"}`}>
+                          {sideLabel(pair.left, "left")}
+                        </span>
                         {solved ? <Check className="h-3.5 w-3.5 shrink-0 text-emerald-600" aria-hidden /> : null}
                       </button>
                     </li>
@@ -147,18 +152,20 @@ export function MatchingWidget({ element }: { element: MatchingElement }) {
                     <li key={`right-${pair.id}-${position}-${flashKey(pair.id, "right")}`}>
                       <button
                         type="button"
-                        title={`Match ${pair.right}`}
-                        aria-label={`Match ${pair.right}`}
+                        title={`Match ${sideLabel(pair.right, "right")}`}
+                        aria-label={`Match ${sideLabel(pair.right, "right")}`}
                         aria-pressed={solved}
                         disabled={!editable || solved || pending}
                         onClick={() => pickRight(pair.id)}
                         className={[
-                          "flex w-full items-center gap-1 truncate rounded border px-2 py-1 text-left text-sm transition-colors",
+                          "flex h-8 w-full items-center gap-1 truncate rounded border px-2 py-1 text-left text-sm transition-colors",
                           itemClass(pair, "right"),
                           editable && !solved ? "cursor-pointer hover:border-neutral-400" : "cursor-default disabled:opacity-90",
                         ].join(" ")}
                       >
-                        <span className="min-w-0 flex-1 truncate">{pair.right}</span>
+                        <span className={`min-w-0 flex-1 truncate ${pair.right.trim().length > 0 ? "" : "text-neutral-400"}`}>
+                          {sideLabel(pair.right, "right")}
+                        </span>
                         {solved ? <Check className="h-3.5 w-3.5 shrink-0 text-emerald-600" aria-hidden /> : null}
                       </button>
                     </li>
