@@ -8,6 +8,7 @@ import { fillGapsParts, isActivePhase, type FillGapsBlank } from "@shared/widget
 import { emitWidgetControl } from "@/realtime/socket";
 import { useBoardStore } from "@/store/boardStore";
 import { useUiStore } from "@/store/uiStore";
+import { useViewportStore } from "@/store/viewportStore";
 import { WidgetFrame, WidgetScore } from "@/widgets/WidgetFrame";
 
 /** Live typing is sent at most this often; the local value shows immediately. */
@@ -30,6 +31,8 @@ function latestWrongCheck(checks: Record<Id, FillGapsCheck>): { id: Id; check: F
 
 /** A hint bubble anchored directly above one field; portalled so the widget frame cannot clip it. */
 function HintBubble({ anchor, text, popKey }: { anchor: HTMLElement | null; text: string; popKey: string }) {
+  // The hint lives in the document body, outside the canvas transform, so it scales with the board zoom by hand.
+  const k = useViewportStore((s) => s.k);
   const [box, setBox] = useState<{ left: number; top: number } | null>(null);
 
   useEffect(() => {
@@ -39,7 +42,7 @@ function HintBubble({ anchor, text, popKey }: { anchor: HTMLElement | null; text
     }
     const update = (): void => {
       const rect = anchor.getBoundingClientRect();
-      setBox({ left: rect.left + rect.width / 2, top: rect.top - HINT_GAP_PX });
+      setBox({ left: rect.left + rect.width / 2, top: rect.top - HINT_GAP_PX * k });
     };
     update();
     window.addEventListener("resize", update);
@@ -48,15 +51,20 @@ function HintBubble({ anchor, text, popKey }: { anchor: HTMLElement | null; text
       window.removeEventListener("resize", update);
       window.removeEventListener("scroll", update, true);
     };
-  }, [anchor, popKey]);
+  }, [anchor, popKey, k]);
 
   if (anchor === null || box === null) return null;
   return createPortal(
     <div
       key={popKey}
       role="status"
-      className="widget-hint-pop pointer-events-none fixed z-[70] max-w-56 -translate-x-1/2 -translate-y-full whitespace-nowrap rounded-sm border border-neutral-200 bg-white px-1.5 py-0.5 text-xs text-neutral-800 shadow-sm"
-      style={{ left: box.left, top: box.top }}
+      className="widget-hint-pop pointer-events-none fixed z-[70] max-w-56 whitespace-nowrap rounded-sm border border-neutral-200 bg-white px-1.5 py-0.5 text-xs text-neutral-800 shadow-sm"
+      style={{
+        left: box.left,
+        top: box.top,
+        transform: `translate(-50%, -100%) scale(${k})`,
+        transformOrigin: "50% 100%",
+      }}
     >
       {text}
     </div>,

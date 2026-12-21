@@ -5,7 +5,7 @@ import { can } from "@shared/permissions";
 import type { Id, QuizElement, QuizQuestion } from "@shared/types";
 import { isActivePhase } from "@shared/widgets";
 
-import { emitWidgetRespond } from "@/realtime/socket";
+import { emitWidgetControl, emitWidgetRespond } from "@/realtime/socket";
 import { useBoardStore } from "@/store/boardStore";
 import { useUiStore } from "@/store/uiStore";
 import { WidgetFrame, WidgetScore } from "@/widgets/WidgetFrame";
@@ -21,24 +21,19 @@ export function QuizWidget({ element }: { element: QuizElement }) {
   const [verdicts, setVerdicts] = useState<Record<Id, boolean>>({});
   const [refreshTick, setRefreshTick] = useState(0);
   const [saving, setSaving] = useState(false);
-  const [localIndex, setLocalIndex] = useState(data.currentIndex);
+  const [advancing, setAdvancing] = useState(false);
   const round = data.round ?? 0;
   const own = useOwnResponse(element.id, `${round}:${refreshTick}`);
 
-  // A reset or question edit starts a new round: clear local picks/verdicts and go back to its first question.
+  // A reset or question edit starts a new round: clear local picks/verdicts.
   useEffect(() => {
     setPicks({});
     setVerdicts({});
-    setLocalIndex(data.currentIndex);
-    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [round]);
 
-  useEffect(() => {
-    setLocalIndex(data.currentIndex);
-  }, [data.currentIndex, data.phase]);
-
   const total = data.questions.length;
-  const shownIndex = Math.min(Math.max(localIndex, 0), Math.max(total - 1, 0));
+  // The shown question is the shared server cursor so the toolbar arrows and the card stay in step.
+  const shownIndex = Math.min(Math.max(data.currentIndex, 0), Math.max(total - 1, 0));
   const question = data.questions[shownIndex] ?? null;
   const isLastQuestion = shownIndex >= total - 1;
   const acceptAnswers = isActivePhase(data.phase);
@@ -70,6 +65,19 @@ export function QuizWidget({ element }: { element: QuizElement }) {
   const finished = answeredAll;
   // Live score derived from the same per-question verdicts the card renders, shown from the start.
   const score = data.questions.reduce((sum, q) => sum + (verdictOf(q) === true ? 1 : 0), 0);
+
+  // Advances the shared question cursor; everyone (and the teacher arrows) follow.
+  const nextQuestion = (): void => {
+    if (advancing || saving || connection !== "online" || !acceptAnswers) return;
+    setAdvancing(true);
+    emitWidgetControl(element.id, { type: "quiz.next" })
+      .then((ack) => {
+        if (ack.ok) return;
+        pushToast(ack.error === "conflict" ? "This quiz round has changed" : "Could not move to the next question", "error");
+      })
+      .catch(() => pushToast("Could not move to the next question", "error"))
+      .finally(() => setAdvancing(false));
+  };
 
   // A click answers the question currently shown; the server stores and scores it. The card stays
   // on this question so the participant sees whether they were right and can advance deliberately.
@@ -168,8 +176,8 @@ export function QuizWidget({ element }: { element: QuizElement }) {
                   type="button"
                   title="Next question"
                   aria-label="Next question"
-                  disabled={saving}
-                  onClick={() => setLocalIndex((current) => Math.min(current + 1, total - 1))}
+                  disabled={saving || advancing}
+                  onClick={nextQuestion}
                   className="rounded border border-neutral-900 bg-neutral-900 px-2 py-1 text-xs font-medium text-white hover:bg-neutral-800 disabled:cursor-not-allowed disabled:opacity-40"
                 >
                   Next question

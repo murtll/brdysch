@@ -877,6 +877,46 @@ describe("widgets", () => {
     expect(shuffle).toEqual({ ok: false, error: "forbidden" });
   });
 
+  it("lets a student advance the quiz to the next question, moving the teacher's arrows with it", async () => {
+    await joinSocket(teacherSock);
+    await joinSocket(studentSock);
+    const [created] = await teacherSock.send("element.create", {
+      element: createElement("quiz", {
+        id: "el-quiz-student-next",
+        boardId: BOARD,
+        createdBy: TEACHER.id,
+        x: 0,
+        y: 0,
+        data: {
+          title: "Quiz",
+          phase: "running",
+          currentIndex: 0,
+          questions: [
+            { id: "q1", prompt: "One", choices: ["a", "b"], correctIndex: 0 },
+            { id: "q2", prompt: "Two", choices: ["a", "b"], correctIndex: 1 },
+          ],
+        },
+      }),
+    });
+    expect(created).toMatchObject({ ok: true });
+
+    const [next] = await studentSock.send("widget.control", {
+      elementId: "el-quiz-student-next",
+      action: { type: "quiz.next" },
+    });
+    expect(next).toMatchObject({ ok: true, element: { data: { currentIndex: 1 } } });
+    expect(teacherSock.payloads("element.updated").at(-1)).toMatchObject({
+      element: { data: { currentIndex: 1 } },
+    });
+
+    // Prev stays a teacher-only control.
+    const [prev] = await studentSock.send("widget.control", {
+      elementId: "el-quiz-student-next",
+      action: { type: "quiz.prev" },
+    });
+    expect(prev).toEqual({ ok: false, error: "forbidden" });
+  });
+
   it("acks validation_error for an unknown widget payload", async () => {
     await joinSocket(studentSock);
     const [control] = await studentSock.send("widget.control", { elementId: "el-quiz", action: {} });

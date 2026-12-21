@@ -121,6 +121,7 @@ const INTERACTIVE_ACTIONS: Record<string, true> = {
   "fill-gaps.input": true,
   "fill-gaps.check": true,
   "matching.attempt": true,
+  "quiz.next": true,
 };
 
 export function isInteractiveWidgetAction(type: string): boolean {
