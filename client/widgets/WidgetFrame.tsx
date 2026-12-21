@@ -4,7 +4,6 @@ import {
   ChevronLeft,
   ChevronRight,
   CircleDot,
-  Eye,
   Grid2x2,
   FileText,
   Layers,
@@ -60,9 +59,12 @@ export function controlSpecs(element: WidgetElement): ControlSpec[] {
     case "quiz": {
       const { phase } = element.data;
       const running = phase === "running" || phase === "idle";
+      const total = element.data.questions.length;
+      const atFirst = element.data.currentIndex <= 0;
+      const atLast = element.data.currentIndex >= Math.max(0, total - 1);
       return [
-        { action: { type: "quiz.next" }, label: "Next question", icon: SkipForward, disabled: !running },
-        { action: { type: "quiz.reveal" }, label: "Reveal answer", icon: Eye, disabled: !running },
+        { action: { type: "quiz.prev" }, label: "Previous question", icon: ChevronLeft, disabled: !running || atFirst },
+        { action: { type: "quiz.next" }, label: "Next question", icon: ChevronRight, disabled: !running || atLast },
         { action: { type: "quiz.reset" }, label: "Reset quiz", icon: RotateCcw, disabled: false },
       ];
     }
@@ -97,27 +99,15 @@ export function controlSpecs(element: WidgetElement): ControlSpec[] {
       ];
     }
     case "scramble": {
-      const { phase, items } = element.data;
-      const running = phase === "running" || phase === "idle";
-      return [
-        { action: { type: "scramble.next" }, label: "Next item", icon: SkipForward, disabled: !running },
-        {
-          action: { type: "scramble.reveal" },
-          label: "Reveal answers",
-          icon: Eye,
-          disabled: items.length === 0 || phase === "revealed",
-        },
-        { action: { type: "scramble.reset" }, label: "Reset scramble", icon: RotateCcw, disabled: false },
-      ];
-    }
-    case "fill-gaps": {
       const { phase } = element.data;
       const running = phase === "running" || phase === "idle";
       return [
-        { action: { type: "fill-gaps.reveal" }, label: "Reveal answers", icon: Eye, disabled: !running },
-        { action: { type: "fill-gaps.reset" }, label: "Reset fill the gaps", icon: RotateCcw, disabled: false },
+        { action: { type: "scramble.next" }, label: "Next item", icon: SkipForward, disabled: !running },
+        { action: { type: "scramble.reset" }, label: "Reset scramble", icon: RotateCcw, disabled: false },
       ];
     }
+    case "fill-gaps":
+      return [{ action: { type: "fill-gaps.reset" }, label: "Reset fill the gaps", icon: RotateCcw, disabled: false }];
     case "timer": {
       const { running } = element.data;
       const stopwatch = timerModeOf(element.data) === "stopwatch";

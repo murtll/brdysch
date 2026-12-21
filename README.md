@@ -7,7 +7,7 @@ Miro-style infinite board, TypeScript end-to-end, self-hosted single process. Sh
 - **Infinite canvas** — pan/zoom 10 %–400 % (wheel, ctrl+wheel, `+`/`-`/`0`, Fit), 8 px snap with `Alt` override, marquee/shift select, multi-move, 8-handle resize, z-order, copy/paste/duplicate.
 - **Elements** — sticky, text, rect/ellipse/triangle/diamond, arrow, freehand, image, audio, video.
 - **Audio/video** — upload (≤200 MB) or record in-browser (mic / webcam). Native controls; starting one media element pauses the rest.
-- **Interactive widgets** — multiple-choice quiz, flashcards, spinning wheel, matching pairs, word scramble, fill the gaps, countdown timer. Widgets are live as soon as they are placed (no Start button); every participant, teachers included, uses the same inline view, while reset/reveal/edits are teacher-only and state changes run server-side.
+- **Interactive widgets** — multiple-choice quiz, flashcards, spinning wheel, matching pairs, word scramble, fill the gaps, countdown timer. Widgets are live as soon as they are placed (no Start button); every participant, teachers included, uses the same inline view, while reset/edits are teacher-only and state changes run server-side.
 - **Sharing** — the teacher invites by email (account must exist) or by link with role + expiry; roles `teacher` / `student` (everyone edits the board; quiz/activity markup and controls stay teacher-only); live role change and instant revocation; email+password login and Google sign-in (OAuth2 code flow with PKCE, identities in `user_identities`).
 - **Live collaboration** — element changes, cursors, selections, presence, reconnect resync from the board `rev`. Server-authoritative last-write-wins.
 - **Account settings** — change avatar (stored in RustFS, visible only to board peers), display name, email (confirmed by a code sent to the new address), password (signs out other sessions) or delete the account (owned boards and their uploads are removed).
@@ -172,17 +172,17 @@ Server → client: `element.created/updated/deleted`, `widget.aggregate`, `prese
 
 | Widget | Teacher | Student |
 |---|---|---|
-| Quiz | next / reveal / reset, question editor | inline choices, each pick shows right/wrong then a **Next question** button; own score moves to the widget footer when the quiz is finished, with a green custom tick; reset returns to the first question and clears all answers |
+| Quiz | prev / next arrows, reset, question editor | inline choices, each pick shows right/wrong then a **Next question** button; own score moves to the widget footer when the quiz is finished, with a green custom tick; reset returns to the first question and clears all answers |
 | Flashcards | next / prev / shuffle, card editor | click the card to flip it (shared live) |
 | Wheel | spin (server picks the segment, deterministic rotation), segment editor | sees the same result |
 | Matching | shuffle / reset, pair editor | inline click-to-pair; selecting a left item highlights only that item, a correct pair turns green (both sides) and locks, a wrong pair flashes red for 1 s and stays open |
-| Word scramble | next / reveal / reset, prompt+answer editor | inline tiles or typing, Enter checks it and advances automatically |
-| Fill the gaps | reveal / reset, `She ___(goes) to school` template editor | shared live blanks visible to teacher and students; Enter checks the blank (green/red), wrong answers raise a 3 s hint with the correct answer that reappears on hover; answers stay hidden until reveal |
+| Word scramble | next / reset, prompt+answer editor | inline tiles or typing, Enter checks it and advances automatically |
+| Fill the gaps | reset, `She ___(goes) to school` template editor | shared live blanks visible to teacher and students; Enter checks the blank (green/red), wrong answers raise a 3 s hint with the correct answer that reappears on hover; template answers never reach students |
 
 **Text editing** is WYSIWYG: double-click a text or sticky to edit in place — bold/italic/underline/strike and text colour apply immediately (no `**` markers in the text). Styles and per-run colours are stored as character-range `marks` on the element (`{text, marks}`), so every client renders the same runs; older markdown content is converted on read. Colour pickers across the Inspector (fills, strokes, text) show a custom colour input plus the **last 6 colours used**, remembered in `localStorage` (`client/store/colorHistory.ts`).
 | Timer | start / pause / reset, duration 5–3600 s | shared countdown from `endsAt` + clock offset |
 
-Any element can be **locked** by a teacher (Inspector → Visibility). Locked fragments render blurred with a "Locked" cover and are read-only for students; the server redacts their data before it reaches a student socket or REST response, so a locked answer is not merely hidden by CSS. Fill-the-gaps answers are stripped the same way until the teacher reveals them.
+Any element can be **locked** by a teacher (Inspector → Visibility). Locked fragments render blurred with a "Locked" cover and are read-only for students; the server redacts their data before it reaches a student socket or REST response, so a locked answer is not merely hidden by CSS. Fill-the-gaps template answers are stripped the same way.
 
 Answer checks are immediate: `widget.respond` returns a per-answer `verdict` (`score/maxScore/details`), so the student sees right/wrong highlights, moves to the next question and gets results without waiting for the teacher. Audio/video elements share playback state (`data.playback: {playing, positionMs, startedAt}`) — when the teacher plays, pauses or seeks, every client follows using the server clock.
 

@@ -1,5 +1,5 @@
 // What a given role is allowed to receive for an element. Students must not see locked fragments
-// or fill-the-gaps answers before the reveal; the server strips both before the payload leaves the process.
+// or fill-the-gaps answers; the server strips both before the payload leaves the process.
 
 import { isElementLocked } from "../../shared/elements";
 import { can } from "../../shared/permissions";
@@ -19,11 +19,7 @@ export function redactElementForRole(element: Element, role: Role | null): Eleme
   if (isElementLocked(normalized) && !can(role, "element:lock")) {
     return { ...normalized, data: { locked: true } } as unknown as Element;
   }
-  if (
-    normalized.kind === "fill-gaps" &&
-    !can(role, "widget:control") &&
-    normalized.data.phase !== "revealed"
-  ) {
+  if (normalized.kind === "fill-gaps" && !can(role, "widget:control")) {
     return {
       ...normalized,
       data: { ...normalized.data, template: fillGapsPrompt(normalized.data.template) },

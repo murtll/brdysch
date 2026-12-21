@@ -224,8 +224,8 @@ export interface QuizQuestion {
 export interface QuizData {
   title: string;
   questions: QuizQuestion[];
-  /** "idle"/"finished" are legacy values; elements are live and end at "revealed". */
-  phase: "idle" | "running" | "revealed";
+  /** "idle"/"finished"/"revealed" are legacy values; elements are live while "running". */
+  phase: "idle" | "running";
   currentIndex: number;
   /** Bumped by reset and question edits; absent on older elements. Lets clients drop stale local answers. */
   round?: number;
@@ -294,6 +294,7 @@ export interface ScrambleData {
   title: string;
   items: ScrambleItem[];
   index: number;
+  /** "revealed" is reached by stepping past the last item and shows the answer. */
   phase: "idle" | "running" | "revealed";
   /** Bumped by reset and item edits; absent on older elements. */
   round?: number;
@@ -309,8 +310,8 @@ export interface FillGapsCheck {
 export interface FillGapsData {
   title: string;
   template: string;
-  /** "idle"/"finished" are legacy values; elements are live and end at "revealed". */
-  phase: "idle" | "running" | "revealed";
+  /** "idle"/"finished"/"revealed" are legacy values; elements are live while "running". */
+  phase: "idle" | "running";
   /** Shared live answers per blank id; absent on older elements. */
   entries?: Record<Id, string>;
   /** Last check result per blank id; absent on older elements. */
@@ -384,8 +385,8 @@ export type ElementPatch = Partial<Pick<ElementBase, "x" | "y" | "w" | "h" | "z"
 // ---------- Widget actions / responses ----------
 
 export type WidgetAction =
+  | { type: "quiz.prev" }
   | { type: "quiz.next" }
-  | { type: "quiz.reveal" }
   | { type: "quiz.reset" }
   | { type: "quiz.setQuestions"; questions: QuizQuestion[] }
   | { type: "flashcards.next" }
@@ -402,10 +403,8 @@ export type WidgetAction =
   | { type: "matching.setPairs"; pairs: MatchPair[] }
   | { type: "matching.attempt"; leftId: Id; rightId: Id }
   | { type: "scramble.next" }
-  | { type: "scramble.reveal" }
   | { type: "scramble.reset" }
   | { type: "scramble.setItems"; items: ScrambleItem[] }
-  | { type: "fill-gaps.reveal" }
   | { type: "fill-gaps.reset" }
   | { type: "fill-gaps.setTemplate"; template: string }
   | { type: "fill-gaps.input"; blankId: Id; value: string }

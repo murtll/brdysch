@@ -211,15 +211,18 @@ describe("flashcards navigation", () => {
 
 describe("quiz control guards", () => {
   it("reset returns to the first question, running, and asks for stored responses to be deleted", () => {
-    const result = applyWidgetAction("quiz", { ...quiz, phase: "revealed" }, { type: "quiz.reset" }, ctx);
+    const result = applyWidgetAction("quiz", { ...quiz, currentIndex: 2 }, { type: "quiz.reset" }, ctx);
     expect(result.data.phase).toBe("running");
     expect(result.data.currentIndex).toBe(0);
     expect(result.sideEffect).toBe("delete-responses");
   });
 
-  it("throws when advancing a revealed quiz", () => {
-    const revealed: QuizData = { ...quiz, phase: "revealed", currentIndex: 0 };
-    expect(() => applyWidgetAction("quiz", revealed, { type: "quiz.next" }, ctx)).toThrow(WidgetActionError);
+  it("moves between questions with prev/next arrows and clamps at both ends", () => {
+    const middle = { ...quiz, currentIndex: 1 };
+    expect(applyWidgetAction("quiz", middle, { type: "quiz.prev" }, ctx).data.currentIndex).toBe(0);
+    expect(applyWidgetAction("quiz", middle, { type: "quiz.next" }, ctx).data.currentIndex).toBe(2);
+    expect(applyWidgetAction("quiz", { ...quiz, currentIndex: 0 }, { type: "quiz.prev" }, ctx).data.currentIndex).toBe(0);
+    expect(applyWidgetAction("quiz", { ...quiz, currentIndex: 2 }, { type: "quiz.next" }, ctx).data.currentIndex).toBe(2);
   });
 
   it("setQuestions restarts the quiz running with cleared answers", () => {
@@ -231,8 +234,9 @@ describe("quiz control guards", () => {
   it("normalizes legacy idle/finished phases so old elements stay usable", () => {
     // Legacy rows arrive from the database untyped, so the casts mirror what storage can hold.
     expect(normalizeWidgetData("quiz", { ...quiz, phase: "idle" } as QuizData).phase).toBe("running");
-    expect(normalizeWidgetData("quiz", { ...quiz, phase: "finished" } as unknown as QuizData).phase).toBe("revealed");
-    expect(normalizeWidgetData("fill-gaps", { title: "x", template: "a ___ b", phase: "finished" } as unknown as FillGapsData).phase).toBe("revealed");
+    expect(normalizeWidgetData("quiz", { ...quiz, phase: "finished" } as unknown as QuizData).phase).toBe("running");
+    expect(normalizeWidgetData("quiz", { ...quiz, phase: "revealed" } as unknown as QuizData).phase).toBe("running");
+    expect(normalizeWidgetData("fill-gaps", { title: "x", template: "a ___ b", phase: "revealed" } as unknown as FillGapsData).phase).toBe("running");
     expect(normalizeWidgetData("matching", {
       title: "Pairs", pairs: [], round: 0, leftOrder: [], rightOrder: [], phase: "finished",
     } as unknown as MatchingData).phase).toBe("running");
@@ -316,16 +320,24 @@ describe("fill-gaps", () => {
     });
   });
 
-  it("rejects unknown blanks, non-string values and edits after the reveal", () => {
+  it("rejects unknown blanks and non-string values", () => {
     expect(() =>
       applyWidgetAction("fill-gaps", running, { type: "fill-gaps.check", blankId: "b9", value: "x" }, ctx),
     ).toThrow(WidgetActionError);
     expect(() =>
       applyWidgetAction("fill-gaps", running, { type: "fill-gaps.check", blankId: "b1", value: 5 as unknown as string }, ctx),
     ).toThrow(WidgetActionError);
-    const revealed: FillGapsData = { ...running, phase: "revealed" };
+  });
+
+  it("rejects the removed reveal action", () => {
     expect(() =>
-      applyWidgetAction("fill-gaps", revealed, { type: "fill-gaps.input", blankId: "b1", value: "x" }, ctx),
+      applyWidgetAction("fill-gaps", running, { type: "fill-gaps.reveal" } as unknown as WidgetAction, ctx),
+    ).toThrow(WidgetActionError);
+    expect(() =>
+      applyWidgetAction("quiz", quiz, { type: "quiz.reveal" } as unknown as WidgetAction, ctx),
+    ).toThrow(WidgetActionError);
+    expect(() =>
+      applyWidgetAction("scramble", { title: "S", items: [], index: 0, phase: "running" }, { type: "scramble.reveal" } as unknown as WidgetAction, ctx),
     ).toThrow(WidgetActionError);
   });
 
@@ -335,7 +347,6 @@ describe("fill-gaps", () => {
       entries: { b1: "goes" },
       checks: { b1: { correct: true, answer: "goes", at: 1 } },
     };
-    expect(applyWidgetAction("fill-gaps", filled, { type: "fill-gaps.reveal" }, ctx).data.phase).toBe("revealed");
     expect(applyWidgetAction("fill-gaps", filled, { type: "fill-gaps.reset" }, ctx)).toMatchObject({
       data: { phase: "running", entries: {}, checks: {} },
       sideEffect: "delete-responses",

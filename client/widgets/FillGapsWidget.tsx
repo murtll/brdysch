@@ -75,7 +75,6 @@ export function FillGapsWidget({ element }: { element: FillGapsElement }) {
   const entries = data.entries ?? {};
   const checks = data.checks ?? {};
   const editable = isActivePhase(data.phase) && canRespond && online;
-  const revealed = data.phase === "revealed";
 
   // Unsent local edits live in a ref so a keystroke does not wait for the server round trip.
   const pendingRef = useRef<Record<Id, Pending>>({});
@@ -247,30 +246,12 @@ export function FillGapsWidget({ element }: { element: FillGapsElement }) {
           ) : (
             <>
               <p className="text-[11px] font-medium uppercase tracking-wide text-neutral-400">
-                Fill the gaps · {revealed ? "Answers revealed" : "Type and press Enter to check"}
+                Fill the gaps · Type and press Enter to check
               </p>
               <div className="whitespace-pre-wrap text-sm leading-loose text-neutral-900">
                 {parts.map((part, index) => {
                   if (part.kind === "text") return <span key={`t-${index}`}>{part.text}</span>;
                   const blankId = part.blank.id;
-                  if (revealed) {
-                    const result = checks[blankId];
-                    return (
-                      <span
-                        key={blankId}
-                        className={[
-                          "mx-1 inline-block min-w-20 rounded px-1 text-center font-medium",
-                          result === undefined
-                            ? "text-emerald-700"
-                            : result.correct
-                              ? "bg-emerald-50 text-emerald-700"
-                              : "bg-red-50 text-red-700 line-through",
-                        ].join(" ")}
-                      >
-                        {part.blank.answer.length > 0 ? part.blank.answer : (entries[blankId] ?? "—")}
-                      </span>
-                    );
-                  }
                   const value = valueOf(blankId);
                   const answered = checks[blankId] !== undefined;
                   const canType = editable && !answered;

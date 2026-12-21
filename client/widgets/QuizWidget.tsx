@@ -63,8 +63,7 @@ export function QuizWidget({ element }: { element: QuizElement }) {
   const shownIndex = Math.min(Math.max(localIndex, 0), Math.max(total - 1, 0));
   const question = data.questions[shownIndex] ?? null;
   const isLastQuestion = shownIndex >= total - 1;
-  const revealed = data.phase === "revealed";
-  const acceptAnswers = isActivePhase(data.phase) || revealed;
+  const acceptAnswers = isActivePhase(data.phase);
 
   const ownAnswers = useMemo((): Record<Id, number> => {
     const answers: Record<Id, number> = {};
@@ -150,7 +149,6 @@ export function QuizWidget({ element }: { element: QuizElement }) {
                 const answered = ownChoice(question.id) !== null;
                 const correctPick = picked && verdictOf(question) === true;
                 const wrongPick = picked && verdictOf(question) === false;
-                const showCorrect = revealed && index === question.correctIndex;
                 const clickable = canRespond && acceptAnswers && !saving && connection === "online" && !answered;
                 return (
                   <li key={index}>
@@ -162,7 +160,7 @@ export function QuizWidget({ element }: { element: QuizElement }) {
                       onClick={() => answer(question.id, index)}
                       className={[
                         "flex w-full items-center gap-2 rounded border px-2 py-1 text-left text-sm transition-colors",
-                        correctPick || showCorrect
+                        correctPick
                           ? "border-emerald-300 bg-emerald-50 text-emerald-900"
                           : wrongPick
                             ? "border-red-300 bg-red-50 text-red-900"
@@ -176,7 +174,7 @@ export function QuizWidget({ element }: { element: QuizElement }) {
                     >
                       <span className="font-mono text-[11px] text-neutral-400">{String.fromCharCode(65 + index)}</span>
                       <span className="min-w-0 flex-1 truncate">{choice}</span>
-                      {correctPick || showCorrect ? <Check className="h-3.5 w-3.5 shrink-0 text-emerald-600" aria-hidden /> : null}
+                      {correctPick ? <Check className="h-3.5 w-3.5 shrink-0 text-emerald-600" aria-hidden /> : null}
                       {wrongPick ? <X className="h-3.5 w-3.5 shrink-0 text-red-500" aria-hidden /> : null}
                       {picked ? (
                         <span className="shrink-0 text-[10px] uppercase tracking-wide text-neutral-500">Your pick</span>
@@ -186,16 +184,11 @@ export function QuizWidget({ element }: { element: QuizElement }) {
                 );
               })}
             </ul>
-            {verdictOf(question) !== null && !revealed ? (
+            {verdictOf(question) !== null ? (
               <p
                 className={`text-xs font-medium ${verdictOf(question) ? "text-emerald-700" : "text-red-600"}`}
               >
                 {verdictOf(question) ? "Correct" : "Not quite"}
-              </p>
-            ) : null}
-            {data.phase === "revealed" ? (
-              <p className="text-[11px] text-emerald-700">
-                Correct answer: {question.choices[question.correctIndex] ?? "—"}
               </p>
             ) : null}
             {verdictOf(question) !== null && !isLastQuestion && acceptAnswers ? (

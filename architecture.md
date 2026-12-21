@@ -209,7 +209,7 @@ export type Element = StickyElement | TextElement | ShapeElement | ArrowElement 
 export type ElementPatch = Partial<Pick<ElementBase, 'x' | 'y' | 'w' | 'h' | 'z'>> & { data?: Record<string, unknown> };
 
 export type WidgetAction =
-  | { type: 'quiz.next' } | { type: 'quiz.reveal' } | { type: 'quiz.reset' }
+  | { type: 'quiz.prev' } | { type: 'quiz.next' } | { type: 'quiz.reset' }
   | { type: 'quiz.setQuestions'; questions: QuizQuestion[] }
   | { type: 'flashcards.next' } | { type: 'flashcards.prev' } | { type: 'flashcards.flip' } | { type: 'flashcards.shuffle' }
   | { type: 'flashcards.setCards'; cards: Flashcard[] }
@@ -217,7 +217,7 @@ export type WidgetAction =
   | { type: 'matching.shuffle' } | { type: 'matching.reset' }
   | { type: 'matching.setPairs'; pairs: MatchPair[] }
   | { type: 'matching.attempt'; leftId: Id; rightId: Id }
-  | { type: 'scramble.next' } | { type: 'scramble.reveal' } | { type: 'scramble.reset' }
+  | { type: 'scramble.next' } | { type: 'scramble.reset' }
   | { type: 'scramble.setItems'; items: ScrambleItem[] }
   | { type: 'timer.start' } | { type: 'timer.pause' } | { type: 'timer.reset' } | { type: 'timer.setDuration'; durationSec: number };
 
@@ -516,11 +516,11 @@ Guard: `/boards` and `/b/:boardId` need `authStore.status === 'authenticated'`; 
 | freehand | stroke colour, width 1..12 |
 | image | x/y/w/h numbers, alt text, "Replace" (MediaDialog image mode) |
 | audio/video | title, read-only duration, x/y/w/h numbers, "Replace" |
-| quiz | title; questions editor (add/remove/reorder, prompt, 2..6 choices, correct radio); teacher controls (next/reveal/reset) |
+| quiz | title; questions editor (add/remove/reorder, prompt, 2..6 choices, correct radio); teacher controls (prev/next arrows, reset) |
 | flashcards | title; cards editor (front/back add/remove/reorder); teacher controls |
 | wheel | title; segments editor (2..16); spin/reset |
 | matching | title; pairs editor (2..12); shuffle/reset |
-| scramble | title; items editor (mode, prompt, answer); next/reveal/reset |
+| scramble | title; items editor (mode, prompt, answer); next/reset |
 | timer | title; duration 5..3600; start/pause/reset |
 
 ShareDialog: member list (avatar, name, email, role select, remove — teacher only, board creator row immutable); "Invite by email" (email + role + Send → `POST /members`); "Create invite link" (role + expiry `Never|1 hour|24 hours|7 days` + Create → copyable URL); active links (role, uses/max, expiry, Revoke).
@@ -579,11 +579,11 @@ All widgets render inside `WidgetFrame` (title bar; control strip only when `can
 - Footer: answered count + average; after `revealed` the canvas shows the correct answer.
 ### 16.5b Fill the gaps (`fill-gaps`)
 
-- Data: `{title, template, phase: "idle"|"running"|"revealed", entries?, checks?, round?}`.
+- Data: `{title, template, phase: "idle"|"running", entries?, checks?, round?}` (legacy `idle`/`finished`/`revealed` normalize to `running`).
 - Template syntax: `___` is a blank, `___(answer)` carries its answer; blanks are numbered `b1…` left to right by `fillGapsBlanks(template)`.
-- Live on creation (`running`; legacy `idle`/`finished` treated as running). Controls: **Reveal** (`running→revealed`), **Reset** (`→running`, clears entries/checks, `round+1`, `sideEffect:'delete-responses'`), template edits via `fill-gaps.setTemplate` (also clears and `delete-responses`).
+- Live on creation (`running`; legacy `idle`/`finished`/`revealed` treated as running). Controls: **Reset** (clears entries/checks, `round+1`, `sideEffect:'delete-responses'`), template edits via `fill-gaps.setTemplate` (also clears and `delete-responses`).
 - Participant: inline shared inputs on the card (`data.entries`) visible to teacher and students in realtime via `fill-gaps.input`; pressing Enter runs `fill-gaps.check`, which records `data.checks[blankId] = {correct, answer, at}`: the field turns green or red and a hint with the correct answer pops at the top for 3 s, then only on hover of the red field. Reset/template edits clear entries and checks.
-- **Server redaction**: students receive `fillGapsPrompt(template)` (answers stripped) until `phase` is `revealed`; teachers always see the full template.
+- **Server redaction**: students always receive `fillGapsPrompt(template)` (answers stripped); only a wrong `check` carries that blank's answer for the hint. Teachers see the full template.
 
 ### 16.6 Countdown timer (`timer`)
 
@@ -687,11 +687,11 @@ Idempotent: delete board `seed-board` (cascade) and the three fixed emails, then
 
 **[D] widgets** — `pnpm dev`, two tabs (teacher + student)
 1. All 6 widgets add from the picker and render framed with their title.
-2. Quiz: Q1 is live; picking a choice shows right/wrong and a Next question button; answering updates the aggregate; Reveal shows the correct choice in both tabs.
+2. Quiz: Q1 is live; picking a choice shows right/wrong and a Next question button; the teacher's prev/next arrows move between questions in both tabs.
 3. Wheel: Spin in tab A → same final angle and result label in tab B; label appears only after 3.2 s; student sees no controls.
 4. Flashcards: Next/Prev/Flip/Shuffle match across tabs.
 5. Matching: clicking a left then right item checks the pair immediately — green and locked when right, red flash for 1 s when wrong.
-6. Scramble: tiles reorder and submit for a score; gapfill input scored; Reveal shows the answer.
+6. Scramble: tiles reorder and submit for a score; next past the last item shows the answer state.
 7. Timer: start 60 s → both count down; Pause freezes both at the same value; Reset → 60 s; under 10 s red; reaches "Time's up".
 8. Student can answer but has no teacher controls; a student's raw `widget.control` → `{ok:false,error:'forbidden'}`.
 9. `shared/widgets.test.ts` green.

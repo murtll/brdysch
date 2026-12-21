@@ -128,16 +128,13 @@ export function isInteractiveWidgetAction(type: string): boolean {
 }
 
 /**
- * Legacy phases from older elements: "idle" (a removed Start button) is live, and "finished"
- * (a removed Finish button) means answers revealed for quiz/fill-gaps and a live round for matching.
+ * Legacy phases from older elements: "idle" (a removed Start button), "finished" (a removed
+ * Finish button) and "revealed" (a removed Reveal button) all mean a live widget.
  */
 export function normalizeWidgetData<K extends WidgetKind>(kind: K, data: WidgetDataMap[K]): WidgetDataMap[K] {
   const phase = (data as { phase?: unknown }).phase;
-  if (phase === "idle") return { ...data, phase: "running" };
-  if (phase === "finished") {
-    if (kind === "quiz" || kind === "fill-gaps") return { ...data, phase: "revealed" };
-    if (kind === "matching") return { ...data, phase: "running" };
-  }
+  if (phase === "idle" || phase === "finished") return { ...data, phase: "running" };
+  if (phase === "revealed" && (kind === "quiz" || kind === "fill-gaps")) return { ...data, phase: "running" };
   return data;
 }
 
@@ -186,15 +183,15 @@ function applyUnsafe(kind: WidgetKind, data: WidgetData, action: WidgetAction, c
 function quizAction(data: QuizData, action: WidgetAction): ActionResult {
   const current = data;
   switch (action.type) {
+    case "quiz.prev": {
+      if (current.phase !== "running") throw new WidgetActionError("Quiz can only move while running");
+      return { data: { ...current, currentIndex: Math.max(current.currentIndex - 1, 0) }, sideEffect: null };
+    }
     case "quiz.next": {
       if (current.phase !== "running") throw new WidgetActionError("Quiz can only advance while running");
       // The last question stays on screen; the teacher resets to start over.
       const last = Math.max(0, current.questions.length - 1);
       return { data: { ...current, currentIndex: Math.min(current.currentIndex + 1, last) }, sideEffect: null };
-    }
-    case "quiz.reveal": {
-      if (current.phase !== "running") throw new WidgetActionError("Only a running quiz can be revealed");
-      return { data: { ...current, phase: "revealed" }, sideEffect: null };
     }
     case "quiz.reset":
       return {
@@ -377,10 +374,6 @@ function scrambleAction(data: ScrambleData, action: WidgetAction): ActionResult 
       }
       return { data: { ...current, index: current.index + 1 }, sideEffect: null };
     }
-    case "scramble.reveal": {
-      if (current.phase === "revealed") throw new WidgetActionError("Answers are already revealed");
-      return { data: { ...current, phase: "revealed" }, sideEffect: null };
-    }
     case "scramble.reset":
       return {
         data: { ...current, phase: "running", index: 0, round: (current.round ?? 0) + 1 },
@@ -427,10 +420,6 @@ function fillGapsAction(data: FillGapsData, action: WidgetAction, ctx: WidgetAct
     round: (current.round ?? 0) + 1,
   });
   switch (action.type) {
-    case "fill-gaps.reveal": {
-      if (current.phase !== "running") throw new WidgetActionError("Only a running fill-the-gaps widget can be revealed");
-      return { data: { ...current, phase: "revealed" }, sideEffect: null };
-    }
     case "fill-gaps.reset":
       return { data: cleared(current.template), sideEffect: "delete-responses" };
     case "fill-gaps.setTemplate": {
@@ -713,7 +702,7 @@ function checkQuizData(data: Fields): string | null {
       return "correctIndex is out of range";
     }
   }
-  const phaseError = checkEnum(data["phase"], "phase", ["idle", "running", "revealed"]);
+  const phaseError = checkEnum(data["phase"], "phase", ["idle", "running"]);
   if (phaseError !== null) return phaseError;
   if (data["round"] !== undefined && !isInteger(data["round"])) return "round must be a non-negative integer";
   return checkPosition(data["currentIndex"], "currentIndex", questions.length);
@@ -850,7 +839,7 @@ function checkFillGapsData(data: Fields): string | null {
   if (typeof data["template"] !== "string") return "template must be a string";
   // An empty template is allowed (like an empty quiz): the widget can be placed and filled in later.
   if (data["template"].length > 10_000) return "template is too long";
-  const phaseError = checkEnum(data["phase"], "phase", ["idle", "running", "revealed"]);
+  const phaseError = checkEnum(data["phase"], "phase", ["idle", "running"]);
   if (phaseError !== null) return phaseError;
   if (data["round"] !== undefined && !isInteger(data["round"])) return "round must be a non-negative integer";
   return checkFillGapsEntries(data["entries"]) ?? checkFillGapsChecks(data["checks"]);

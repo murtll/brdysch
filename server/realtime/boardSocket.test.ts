@@ -340,7 +340,7 @@ describe("locked fragments and fill-gaps answers", () => {
     expect(remove).toEqual({ ok: false, error: "forbidden" });
   });
 
-  it("strips fill-gaps answers for students until the teacher reveals them", async () => {
+  it("never sends the fill-gaps template answers to students", async () => {
     await joinSocket(teacherSock);
     await joinSocket(studentSock);
     const [created] = await teacherSock.send("element.create", {
@@ -354,13 +354,22 @@ describe("locked fragments and fill-gaps answers", () => {
       }),
     });
     expect(created).toMatchObject({ ok: true });
-
+    // The teacher always sees the full template, the student only the stripped prompt.
+    expect((created as MutOk).element?.data).toMatchObject({ template: "She ___(goes) to school." });
     const studentView = studentSock.payloads("element.created")[0] as { element: Element };
     expect(studentView.element.data).toMatchObject({ template: "She ___ to school.", phase: "running" });
 
-    await teacherSock.send("widget.control", { elementId: "el-fillGaps", action: { type: "fill-gaps.reveal" } });
-    const revealed = studentSock.payloads("element.updated").at(-1) as { element: Element };
-    expect(revealed.element.data).toMatchObject({ template: "She ___(goes) to school.", phase: "revealed" });
+    // There is no Reveal control anymore; a reset keeps the answers hidden from students.
+    await teacherSock.send("widget.control", { elementId: "el-fillGaps", action: { type: "fill-gaps.reset" } });
+    const afterReset = studentSock.payloads("element.updated").at(-1) as { element: Element };
+    expect(afterReset.element.data).toMatchObject({ template: "She ___ to school." });
+    const [reveal] = await teacherSock.send("widget.control", {
+      elementId: "el-fillGaps",
+      action: { type: "fill-gaps.reveal" } as never,
+    });
+    expect(reveal).toMatchObject({ ok: false });
+    const stillHidden = studentSock.payloads("element.updated").at(-1) as { element: Element };
+    expect(stillHidden.element.data).toMatchObject({ template: "She ___ to school." });
   });
 
   it("accepts fill-gaps typing and checks from a student without leaking the key in the ack", async () => {
@@ -398,7 +407,7 @@ describe("locked fragments and fill-gaps answers", () => {
     });
     expect((checked as MutOk).element?.data).toMatchObject({ template: "She ___ to school and they ___." });
 
-    // Structural controls (reset, reveal, template edits) stay teacher-only for students.
+    // Structural controls (reset, template edits) stay teacher-only for students.
     const [reset] = await studentSock.send("widget.control", {
       elementId: "el-fillGaps-live",
       action: { type: "fill-gaps.reset" },

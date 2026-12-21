@@ -37,12 +37,11 @@ function roundOf(element: WidgetElement): number {
 function acceptsResponses(element: WidgetElement): boolean {
   switch (element.kind) {
     case "quiz":
-      return isActivePhase(element.data.phase) || element.data.phase === "revealed";
+    case "fill-gaps":
+      return isActivePhase(element.data.phase);
     case "matching":
     case "scramble":
       return isActivePhase(element.data.phase);
-    case "fill-gaps":
-      return isActivePhase(element.data.phase) || element.data.phase === "revealed";
     default:
       return false;
   }
@@ -222,7 +221,7 @@ export async function applyWidgetControl(input: {
   if (!found) return fail("not_found");
   const role = found.role;
   // Everyone may use the widget itself (typing in fill the gaps, flipping a card); structural controls
-  // such as reset, reveal or question edits stay teacher-only.
+  // such as reset or question edits stay teacher-only.
   const canControl =
     can(role, "widget:control") ||
     (isInteractiveWidgetAction(input.action.type) && can(role, "widget:respond"));
