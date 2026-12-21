@@ -285,19 +285,65 @@ describe("response guards", () => {
     expect(result).toEqual({ ok: false, error: "validation_error" });
   });
 
-  it("rejects responses on a widget that is not running", async () => {
+  it("treats legacy idle phases as live but rejects responses after the answers are revealed", async () => {
+    const legacy = {
+      title: "Word scramble",
+      phase: "idle",
+      index: 0,
+      items: [{ id: "s1", mode: "scramble", prompt: "He TV watches", answer: "He watches TV" }],
+    };
+    await store.query("UPDATE elements SET data = $1::jsonb WHERE id = $2", [JSON.stringify(legacy), SCRAMBLE_ID]);
+    const live = await respond({ kind: "scramble", items: [{ itemId: "s1", response: "He watches TV" }] }, SCRAMBLE_ID);
+    expect(live).toMatchObject({ ok: true });
+
     await store.query("UPDATE elements SET data = $1::jsonb WHERE id = $2", [
-      JSON.stringify({
-        title: "Word scramble",
-        phase: "idle",
-        index: 0,
-        items: [{ id: "s1", mode: "scramble", prompt: "He TV watches", answer: "He watches TV" }],
-      }),
+      JSON.stringify({ ...legacy, phase: "revealed" }),
       SCRAMBLE_ID,
     ]);
+    const closed = await respond({ kind: "scramble", items: [{ itemId: "s1", response: "watches" }] }, SCRAMBLE_ID);
+    expect(closed).toEqual({ ok: false, error: "conflict" });
+  });
 
-    const result = await respond({ kind: "scramble", items: [{ itemId: "s1", response: "watches" }] }, SCRAMBLE_ID);
-    expect(result).toEqual({ ok: false, error: "conflict" });
+  it("merges concurrent cloze edits instead of dropping the second writer", async () => {
+    const [first, second] = await Promise.all([
+      widgets.applyWidgetControl({
+        userId: STUDENT,
+        boardId: BOARD,
+        elementId: CLOZE_ID,
+        action: { type: "cloze.input", blankId: "b1", value: "goes" },
+      }),
+      widgets.applyWidgetControl({
+        userId: TEACHER,
+        boardId: BOARD,
+        elementId: CLOZE_ID,
+        action: { type: "cloze.input", blankId: "b2", value: "play" },
+      }),
+    ]);
+    expect(first).toMatchObject({ ok: true });
+    expect(second).toMatchObject({ ok: true });
+    const stored = await elementsDb.findElement(CLOZE_ID);
+    expect(stored?.data).toMatchObject({ entries: { b1: "goes", b2: "play" } });
+  });
+
+  it("lets the teacher check a cloze blank and keeps teacher practice out of the aggregate", async () => {
+    const checked = await widgets.applyWidgetControl({
+      userId: TEACHER,
+      boardId: BOARD,
+      elementId: CLOZE_ID,
+      action: { type: "cloze.check", blankId: "b1", value: "goes" },
+    });
+    expect(checked).toMatchObject({ ok: true });
+    const stored = await elementsDb.findElement(CLOZE_ID);
+    expect(stored?.data).toMatchObject({ checks: { b1: { correct: true, answer: "goes" } } });
+
+    const teacherResponse = await widgets.submitWidgetResponse({
+      userId: TEACHER,
+      boardId: BOARD,
+      elementId: CLOZE_ID,
+      response: { kind: "cloze", answers: [{ blankId: "b1", response: "goes" }] },
+    });
+    expect(teacherResponse).toMatchObject({ ok: true });
+    if (teacherResponse.ok) expect(teacherResponse.aggregate).toMatchObject({ responded: 0, expected: 1 });
   });
 
   it("does not expose a response to another responder's list", async () => {

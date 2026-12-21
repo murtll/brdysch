@@ -31,7 +31,7 @@ const OPTIONS: WidgetOption[] = [
   { kind: "wheel", label: "Wheel", description: "Spin to pick a random student or option.", icon: CircleDot },
   { kind: "matching", label: "Matching pairs", description: "Match items across two columns.", icon: Grid2x2 },
   { kind: "scramble", label: "Word scramble", description: "Unscramble words or fill the gaps.", icon: Shuffle },
-  { kind: "cloze", label: "Text with blanks", description: "A text with blanks and answer keys.", icon: FileText },
+  { kind: "cloze", label: "Fill the gaps", description: "A text with blanks and answer keys.", icon: FileText },
   { kind: "timer", label: "Timer", description: "Countdown for a classroom activity.", icon: Timer },
 ];
 

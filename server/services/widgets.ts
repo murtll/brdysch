@@ -14,6 +14,8 @@ import {
   aggregateStats,
   applyWidgetAction,
   clozeBlanks,
+  isActivePhase,
+  isInteractiveWidgetAction,
   isWidgetKind,
   normalizeAnswer,
   scoreResponse,
@@ -22,7 +24,7 @@ import {
 import type { WidgetData, WidgetSideEffect } from "../../shared/widgets";
 import { findBoardElementAccess } from "../db/elements";
 import { deleteWidgetResponses, listWidgetResponses, upsertWidgetResponse } from "../db/widgetResponses";
-import { countStudents } from "../db/members";
+import { listStudentIds } from "../db/members";
 import { fail } from "../lib/errors";
 import type { Fail } from "../lib/errors";
 import { updateElementAsUser } from "./elements";
@@ -35,12 +37,12 @@ function roundOf(element: WidgetElement): number {
 function acceptsResponses(element: WidgetElement): boolean {
   switch (element.kind) {
     case "quiz":
-      return element.data.phase === "running" || element.data.phase === "revealed";
+      return isActivePhase(element.data.phase) || element.data.phase === "revealed";
     case "matching":
     case "scramble":
-      return element.data.phase === "running";
+      return isActivePhase(element.data.phase);
     case "cloze":
-      return element.data.phase === "running" || element.data.phase === "revealed";
+      return isActivePhase(element.data.phase) || element.data.phase === "revealed";
     default:
       return false;
   }
@@ -51,13 +53,16 @@ async function buildAggregate(
   round: number,
   responses: WidgetResponse[],
 ): Promise<WidgetAggregate> {
+  // Teachers may practise in a widget; only students count toward the class aggregate.
+  const studentIds = await listStudentIds(element.boardId);
+  const students = new Set(studentIds);
   return aggregateStats({
     elementId: element.id,
     round,
     kind: element.kind,
     data: element.data,
-    expected: await countStudents(element.boardId),
-    responses,
+    expected: studentIds.length,
+    responses: responses.filter((response) => students.has(response.userId)),
   });
 }
 
@@ -198,12 +203,17 @@ function computeVerdict(
   return { score: score.score, maxScore: score.maxScore, details };
 }
 
+const MAX_CONTROL_ATTEMPTS = 3;
+
 export async function applyWidgetControl(input: {
   userId: string;
   boardId: string;
   elementId: string;
   action: WidgetAction;
+  /** Internal: retry counter for a stale read; callers never pass it. */
+  attempt?: number;
 }): Promise<{ ok: true; element: Element; rev: number; sideEffect: WidgetSideEffect } | Fail> {
+  const attempt = input.attempt ?? 0;
   const found = await findBoardElementAccess({
     boardId: input.boardId,
     elementId: input.elementId,
@@ -211,9 +221,11 @@ export async function applyWidgetControl(input: {
   });
   if (!found) return fail("not_found");
   const role = found.role;
-  // Flipping a flashcard is a student gesture too; every other control stays teacher-only.
+  // Everyone may use the widget itself (typing in cloze, flipping a card); structural controls
+  // such as reset, reveal or question edits stay teacher-only.
   const canControl =
-    can(role, "widget:control") || (input.action.type === "flashcards.flip" && can(role, "widget:respond"));
+    can(role, "widget:control") ||
+    (isInteractiveWidgetAction(input.action.type) && can(role, "widget:respond"));
   if (!canControl) return fail("forbidden");
   if (found.element === null || found.element.deleted) return fail("not_found");
   if (!isWidgetKind(found.element.kind)) return fail("validation_error");
@@ -238,7 +250,14 @@ export async function applyWidgetControl(input: {
     baseVersion: element.version,
     viaWidgetAction: true,
   });
-  if (!updated.ok) return updated;
+  if (!updated.ok) {
+    // Another participant (e.g. a second cloze typist) wrote between our read and our write. The
+    // whole action is re-applied to the fresh row so neither edit is lost; a bounded retry ends the race.
+    if (updated.error === "conflict" && attempt < MAX_CONTROL_ATTEMPTS - 1) {
+      return applyWidgetControl({ ...input, attempt: attempt + 1 });
+    }
+    return updated;
+  }
   return { ok: true, element: updated.element, rev: updated.rev, sideEffect: result.sideEffect };
 }
 

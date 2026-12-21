@@ -356,15 +356,54 @@ describe("locked fragments and cloze answers", () => {
     expect(created).toMatchObject({ ok: true });
 
     const studentView = studentSock.payloads("element.created")[0] as { element: Element };
-    expect(studentView.element.data).toMatchObject({ template: "She ___ to school." });
-
-    await teacherSock.send("widget.control", { elementId: "el-cloze", action: { type: "cloze.start" } });
-    const started = studentSock.payloads("element.updated").at(-1) as { element: Element };
-    expect(started.element.data).toMatchObject({ template: "She ___ to school.", phase: "running" });
+    expect(studentView.element.data).toMatchObject({ template: "She ___ to school.", phase: "running" });
 
     await teacherSock.send("widget.control", { elementId: "el-cloze", action: { type: "cloze.reveal" } });
     const revealed = studentSock.payloads("element.updated").at(-1) as { element: Element };
     expect(revealed.element.data).toMatchObject({ template: "She ___(goes) to school.", phase: "revealed" });
+  });
+
+  it("accepts cloze typing and checks from a student without leaking the key in the ack", async () => {
+    await joinSocket(teacherSock);
+    await joinSocket(studentSock);
+    const [created] = await teacherSock.send("element.create", {
+      element: createElement("cloze", {
+        id: "el-cloze-live",
+        boardId: BOARD,
+        createdBy: TEACHER.id,
+        x: 0,
+        y: 0,
+        data: { title: "Gaps", template: "She ___(goes) to school and they ___(play).", phase: "running" },
+      }),
+    });
+    expect(created).toMatchObject({ ok: true });
+
+    const [typed] = await studentSock.send("widget.control", {
+      elementId: "el-cloze-live",
+      action: { type: "cloze.input", blankId: "b1", value: "go" },
+    });
+    expect(typed).toMatchObject({ ok: true, element: { data: { phase: "running", entries: { b1: "go" } } } });
+    // The student's own ack and the teacher's broadcast never include the answer key.
+    expect((typed as MutOk).element?.data).toMatchObject({ template: "She ___ to school and they ___." });
+    const teacherView = teacherSock.payloads("element.updated").at(-1) as { element: Element };
+    expect(teacherView.element.data).toMatchObject({ template: "She ___(goes) to school and they ___(play)." });
+
+    const [checked] = await studentSock.send("widget.control", {
+      elementId: "el-cloze-live",
+      action: { type: "cloze.check", blankId: "b1", value: "go" },
+    });
+    expect(checked).toMatchObject({ ok: true });
+    expect((checked as MutOk).element?.data).toMatchObject({
+      checks: { b1: { correct: false, answer: "goes" } },
+    });
+    expect((checked as MutOk).element?.data).toMatchObject({ template: "She ___ to school and they ___." });
+
+    // Structural controls (reset, reveal, template edits) stay teacher-only for students.
+    const [reset] = await studentSock.send("widget.control", {
+      elementId: "el-cloze-live",
+      action: { type: "cloze.reset" },
+    });
+    expect(reset).toEqual({ ok: false, error: "forbidden" });
   });
 });
 
@@ -720,19 +759,24 @@ describe("widgets", () => {
     await joinSocket(student2Sock);
     await joinSocket(studentSock);
     await quiz();
-    const [ack] = await student2Sock.send("widget.control", { elementId: "el-quiz", action: { type: "quiz.start" } });
+    const [ack] = await student2Sock.send("widget.control", { elementId: "el-quiz", action: { type: "quiz.reset" } });
     expect(ack).toEqual({ ok: false, error: "forbidden" });
   });
 
-  it("forbids widget.respond for the teacher", async () => {
+  it("lets the teacher answer like a student, without counting toward the class aggregate", async () => {
     await joinSocket(teacherSock);
     await joinSocket(studentSock);
+    await joinSocket(student2Sock);
     await quiz();
+
     const [ack] = await teacherSock.send("widget.respond", {
       elementId: "el-quiz",
       response: { kind: "quiz", answers: [{ questionId: "q1", choiceIndex: 0 }] },
     });
-    expect(ack).toEqual({ ok: false, error: "forbidden" });
+    expect(ack).toMatchObject({ ok: true, verdict: { score: 1, maxScore: 2 } });
+
+    const aggregates = student2Sock.payloads("widget.aggregate") as { aggregate: Record<string, unknown> }[];
+    expect(aggregates.at(-1)?.aggregate).toMatchObject({ responded: 0, expected: 2, avgScore: 0 });
   });
 
   it("broadcasts the element on control and the aggregate on respond", async () => {
@@ -741,11 +785,10 @@ describe("widgets", () => {
     await joinSocket(student2Sock);
     await quiz();
 
-    const [start] = await teacherSock.send("widget.control", { elementId: "el-quiz", action: { type: "quiz.start" } });
-    expect(start).toMatchObject({ ok: true });
+    const [next] = await teacherSock.send("widget.control", { elementId: "el-quiz", action: { type: "quiz.next" } });
+    expect(next).toMatchObject({ ok: true });
     const broadcast = student2Sock.payloads("element.updated")[0] as { element: Element };
-    expect(broadcast.element).toMatchObject({ id: "el-quiz", kind: "quiz" });
-    expect((broadcast.element as { data: { phase: string } }).data.phase).toBe("running");
+    expect(broadcast.element).toMatchObject({ id: "el-quiz", kind: "quiz", data: { currentIndex: 1 } });
     expect(teacherSock.payloads("element.updated", "emitted")).toEqual([broadcast]);
 
     const [respond] = await student2Sock.send("widget.respond", {
@@ -830,7 +873,6 @@ describe("widgets", () => {
     await joinSocket(student2Sock);
     await quiz();
 
-    await teacherSock.send("widget.control", { elementId: "el-quiz", action: { type: "quiz.start" } });
     await student2Sock.send("widget.respond", {
       elementId: "el-quiz",
       response: { kind: "quiz", answers: [{ questionId: "q1", choiceIndex: 0 }] },
@@ -854,7 +896,7 @@ describe("widgets", () => {
     });
 
     // A control that keeps the answers must not re-broadcast an aggregate.
-    await teacherSock.send("widget.control", { elementId: "el-quiz", action: { type: "quiz.start" } });
+    await teacherSock.send("widget.control", { elementId: "el-quiz", action: { type: "quiz.next" } });
     expect(student2Sock.payloads("widget.aggregate")).toHaveLength(1);
   });
 });

@@ -7,7 +7,7 @@ Miro-style infinite board, TypeScript end-to-end, self-hosted single process. Sh
 - **Infinite canvas** — pan/zoom 10 %–400 % (wheel, ctrl+wheel, `+`/`-`/`0`, Fit), 8 px snap with `Alt` override, marquee/shift select, multi-move, 8-handle resize, z-order, copy/paste/duplicate.
 - **Elements** — sticky, text, rect/ellipse/triangle/diamond, arrow, freehand, image, audio, video.
 - **Audio/video** — upload (≤200 MB) or record in-browser (mic / webcam). Native controls; starting one media element pauses the rest.
-- **Interactive widgets** — multiple-choice quiz, flashcards, spinning wheel, matching pairs, word scramble / gap-fill, countdown timer. Teacher controls run server-side, so every participant sees the same state; students answer in a private answer sheet and the board shows aggregates.
+- **Interactive widgets** — multiple-choice quiz, flashcards, spinning wheel, matching pairs, word scramble, fill the gaps (cloze), countdown timer. Widgets are live as soon as they are placed (no Start button); every participant, teachers included, uses the same inline view, while reset/reveal/edits are teacher-only and state changes run server-side.
 - **Sharing** — the teacher invites by email (account must exist) or by link with role + expiry; roles `teacher` / `student` (everyone edits the board; quiz/activity markup and controls stay teacher-only); live role change and instant revocation; email+password login and Google sign-in (OAuth2 code flow with PKCE, identities in `user_identities`).
 - **Live collaboration** — element changes, cursors, selections, presence, reconnect resync from the board `rev`. Server-authoritative last-write-wins.
 - **Account settings** — change avatar (stored in RustFS, visible only to board peers), display name, email (confirmed by a code sent to the new address), password (signs out other sessions) or delete the account (owned boards and their uploads are removed).
@@ -91,7 +91,7 @@ Copy `.env.example` → `.env`.
 client/            React app
   canvas/          viewport container, pointer gestures, selection/marquee overlays
   elements/        one view per element kind + text editor
-  widgets/         six widget views, frame, answer sheet, picker
+  widgets/         widget views, frame, picker
   chrome/          top bar, toolbar, inspector, share dialog, presence, zoom
   media/           upload dialog + recorder
   store/           board, viewport, presence, auth, ui (Zustand)
@@ -172,12 +172,12 @@ Server → client: `element.created/updated/deleted`, `widget.aggregate`, `prese
 
 | Widget | Teacher | Student |
 |---|---|---|
-| Quiz | start / next / reveal / finish / reset, question editor | answer sheet, per-question choice, own score at finish |
+| Quiz | next / reveal / finish / reset, question editor | inline choices, immediate verdict, own score at finish |
 | Flashcards | next / prev / shuffle, card editor | click the card to flip it (shared live) |
 | Wheel | spin (server picks the segment, deterministic rotation), segment editor | sees the same result |
-| Matching | start / shuffle / finish, pair editor | answer sheet, click-to-pair, submit |
-| Word scramble | start / next / reveal / reset, prompt+answer editor | tap tiles or type the answer, Enter checks it and advances automatically |
-| Text with blanks (cloze) | start / reveal / finish / reset, `She ___(goes) to school` template editor | inline blanks + answer sheet, submit; answers stay hidden on the canvas until reveal |
+| Matching | shuffle / finish / reset, pair editor | inline click-to-pair, submit, per-pair verdict |
+| Word scramble | next / reveal / reset, prompt+answer editor | inline tiles or typing, Enter checks it and advances automatically |
+| Fill the gaps (cloze) | reveal / finish / reset, `She ___(goes) to school` template editor | shared live blanks visible to teacher and students; Enter checks the blank (green/red), wrong answers raise a 3 s hint with the correct answer that reappears on hover; answers stay hidden until reveal |
 
 **Text editing** is WYSIWYG: double-click a text or sticky to edit in place — bold/italic/underline/strike and text colour apply immediately (no `**` markers in the text). Styles and per-run colours are stored as character-range `marks` on the element (`{text, marks}`), so every client renders the same runs; older markdown content is converted on read. Colour pickers across the Inspector (fills, strokes, text) show a custom colour input plus the **last 6 colours used**, remembered in `localStorage` (`client/store/colorHistory.ts`).
 | Timer | start / pause / reset, duration 5–3600 s | shared countdown from `endsAt` + clock offset |

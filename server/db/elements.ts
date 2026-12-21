@@ -179,22 +179,32 @@ export async function insertElementsWithRev(
   return Number(row.rev);
 }
 
-/** Writes an element update and bumps the board rev atomically; null when the live target is gone. */
-export async function updateElementWithRev(element: Element, db: Queryable = pool): Promise<number | null> {
+/**
+ * Writes an element update and bumps the board rev atomically; null when the live target is gone
+ * or another writer already moved it past `expectedVersion` (compare-and-swap; callers retry).
+ */
+export async function updateElementWithRev(
+  element: Element,
+  expectedVersion: number,
+  db: Queryable = pool,
+): Promise<number | null> {
   const row = await queryOne<{ rev: number }>(
-    `WITH target AS (
-       SELECT 1 FROM elements WHERE id = $1 AND board_id = $2 AND deleted = FALSE
-     ), bumped AS (
+    `WITH bumped AS (
        UPDATE boards SET rev = rev + 1, updated_at = $3
-        WHERE id = $2 AND EXISTS (SELECT 1 FROM target)
+        WHERE id = $2
+          AND EXISTS (
+            SELECT 1 FROM elements WHERE id = $1 AND board_id = $2 AND deleted = FALSE AND version = $12
+          )
        RETURNING rev
+     ), updated AS (
+       UPDATE elements
+          SET x = $4, y = $5, w = $6, h = $7, z = $8, data = $9::jsonb, version = $10, rev = bumped.rev,
+              deleted = $11, updated_at = $3
+         FROM bumped
+        WHERE elements.id = $1 AND elements.board_id = $2 AND elements.version = $12
+       RETURNING elements.id
      )
-     UPDATE elements
-        SET x = $4, y = $5, w = $6, h = $7, z = $8, data = $9::jsonb, version = $10, rev = bumped.rev,
-            deleted = $11, updated_at = $3
-       FROM bumped
-      WHERE elements.id = $1 AND elements.board_id = $2
-     RETURNING bumped.rev`,
+     SELECT bumped.rev AS rev FROM bumped JOIN updated ON TRUE`,
     [
       element.id,
       element.boardId,
@@ -207,6 +217,7 @@ export async function updateElementWithRev(element: Element, db: Queryable = poo
       serializeElementData(element.data as Record<string, unknown>),
       element.version,
       element.deleted,
+      expectedVersion,
     ],
     db,
   );

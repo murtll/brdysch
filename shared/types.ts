@@ -226,6 +226,8 @@ export interface QuizData {
   questions: QuizQuestion[];
   phase: "idle" | "running" | "revealed" | "finished";
   currentIndex: number;
+  /** Bumped by reset and question edits; absent on older elements. Lets clients drop stale local answers. */
+  round?: number;
 }
 
 export interface Flashcard {
@@ -280,12 +282,28 @@ export interface ScrambleData {
   items: ScrambleItem[];
   index: number;
   phase: "idle" | "running" | "revealed";
+  /** Bumped by reset and item edits; absent on older elements. */
+  round?: number;
 }
 
+export interface ClozeCheck {
+  correct: boolean;
+  /** Correct answer for the blank, returned with the check so clients can show the hint. */
+  answer: string;
+  /** Server timestamp of the check; drives the 3-second hint animation on every client. */
+  at: number;
+}
 export interface ClozeData {
   title: string;
   template: string;
+  /** "idle" is legacy: older elements were created idle and waited for a Start; treat it as "running". */
   phase: "idle" | "running" | "revealed" | "finished";
+  /** Shared live answers per blank id; absent on older elements. */
+  entries?: Record<Id, string>;
+  /** Last check result per blank id; absent on older elements. */
+  checks?: Record<Id, ClozeCheck>;
+  /** Bumped by reset and template edits; absent on older elements. Lets clients drop stale local drafts. */
+  round?: number;
 }
 
 export interface TimerData {
@@ -353,7 +371,6 @@ export type ElementPatch = Partial<Pick<ElementBase, "x" | "y" | "w" | "h" | "z"
 // ---------- Widget actions / responses ----------
 
 export type WidgetAction =
-  | { type: "quiz.start" }
   | { type: "quiz.next" }
   | { type: "quiz.reveal" }
   | { type: "quiz.finish" }
@@ -363,25 +380,25 @@ export type WidgetAction =
   | { type: "flashcards.prev" }
   | { type: "flashcards.flip" }
   | { type: "flashcards.shuffle" }
+  | { type: "flashcards.reset" }
   | { type: "flashcards.setCards"; cards: Flashcard[] }
   | { type: "wheel.spin" }
   | { type: "wheel.reset" }
   | { type: "wheel.setSegments"; segments: string[] }
-  | { type: "matching.start" }
   | { type: "matching.shuffle" }
   | { type: "matching.finish" }
   | { type: "matching.reset" }
   | { type: "matching.setPairs"; pairs: MatchPair[] }
-  | { type: "scramble.start" }
   | { type: "scramble.next" }
   | { type: "scramble.reveal" }
   | { type: "scramble.reset" }
   | { type: "scramble.setItems"; items: ScrambleItem[] }
-  | { type: "cloze.start" }
   | { type: "cloze.reveal" }
   | { type: "cloze.finish" }
   | { type: "cloze.reset" }
   | { type: "cloze.setTemplate"; template: string }
+  | { type: "cloze.input"; blankId: Id; value: string }
+  | { type: "cloze.check"; blankId: Id; value: string }
   | { type: "timer.start" }
   | { type: "timer.pause" }
   | { type: "timer.reset" }

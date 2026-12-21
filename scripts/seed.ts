@@ -101,7 +101,7 @@ const elements: Element[] = [
     h: 360,
     data: {
       title: "Present Simple quiz",
-      phase: "idle",
+      phase: "running",
       currentIndex: 0,
       questions: [
         {
@@ -175,7 +175,7 @@ const elements: Element[] = [
       round: 0,
       leftOrder: [0, 1, 2, 3, 4],
       rightOrder: [0, 1, 2, 3, 4],
-      phase: "idle",
+      phase: "running",
       pairs: [
         { id: "seed-pair-1", left: "I play", right: "tennis every day." },
         { id: "seed-pair-2", left: "She goes", right: "to school by bus." },
@@ -195,7 +195,7 @@ const elements: Element[] = [
     data: {
       title: "Word scramble",
       index: 0,
-      phase: "idle",
+      phase: "running",
       items: [
         { id: "seed-scr-1", mode: "scramble", prompt: "she school goes to", answer: "she goes to school" },
         { id: "seed-scr-2", mode: "scramble", prompt: "evening watches he TV", answer: "he watches TV" },
@@ -212,7 +212,7 @@ const elements: Element[] = [
     h: 300,
     data: {
       title: "Fill the gaps",
-      phase: "idle",
+      phase: "running",
       template: "She ___(goes) to school every day. They ___(do) not live here. ___ (Does) he play the guitar?",
     },
   },

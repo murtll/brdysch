@@ -41,7 +41,7 @@ const MATRIX: Record<BoardAction, [boolean, boolean]> = {
   "element:lock": [true, false],
   "upload:create": [true, true],
   "widget:control": [true, false],
-  "widget:respond": [false, true],
+  "widget:respond": [true, true],
 };
 
 describe("permissions matrix", () => {
@@ -58,9 +58,9 @@ describe("permissions matrix", () => {
     });
   }
 
-  it("teacher passes everything except widget:respond", () => {
+  it("teacher passes everything, including using widgets like a student", () => {
     const granted = ACTIONS.filter((action) => can("teacher", action));
-    expect(granted).toEqual(ACTIONS.filter((action) => action !== "widget:respond"));
+    expect(granted).toEqual(ACTIONS);
   });
 
   it("student edits the board but cannot administer it or control widgets", () => {

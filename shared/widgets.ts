@@ -4,6 +4,7 @@
 import { FLASHCARD_BACK_COLOR, FLASHCARD_FRONT_COLOR, WHEEL_DURATION_MS } from "./constants";
 import { isHexColor } from "./richtext";
 import type {
+  ClozeCheck,
   ClozeData,
   FlashcardsData,
   Flashcard,
@@ -53,7 +54,7 @@ export class WidgetActionError extends Error {
 
 // Factories, not shared literals: every widget element owns its data arrays.
 const WIDGET_DEFAULTS: { [K in WidgetKind]: () => WidgetDataMap[K] } = {
-  quiz: () => ({ title: "Quiz", questions: [], phase: "idle", currentIndex: 0 }),
+  quiz: () => ({ title: "Quiz", questions: [], phase: "running", currentIndex: 0, round: 0 }),
   flashcards: () => ({
     title: "Flashcards",
     cards: [],
@@ -72,9 +73,16 @@ const WIDGET_DEFAULTS: { [K in WidgetKind]: () => WidgetDataMap[K] } = {
     rotationDeg: 0,
     resultIndex: null,
   }),
-  matching: () => ({ title: "Matching pairs", pairs: [], round: 0, leftOrder: [], rightOrder: [], phase: "idle" }),
-  scramble: () => ({ title: "Word scramble", items: [], index: 0, phase: "idle" }),
-  cloze: () => ({ title: "Fill the gaps", template: "She ___(goes) to school every day.", phase: "idle" }),
+  matching: () => ({ title: "Matching pairs", pairs: [], round: 0, leftOrder: [], rightOrder: [], phase: "running" }),
+  scramble: () => ({ title: "Word scramble", items: [], index: 0, phase: "running", round: 0 }),
+  cloze: () => ({
+    title: "Fill the gaps",
+    template: "She ___(goes) to school every day.",
+    phase: "running",
+    entries: {},
+    checks: {},
+    round: 0,
+  }),
   timer: () => ({
     title: "Timer",
     mode: "timer",
@@ -87,6 +95,25 @@ const WIDGET_DEFAULTS: { [K in WidgetKind]: () => WidgetDataMap[K] } = {
 
 export function isWidgetKind(kind: string): kind is WidgetKind {
   return Object.hasOwn(WIDGET_DEFAULTS, kind);
+}
+
+/**
+ * Widgets are live as soon as they exist; "idle" only survives on legacy elements created before
+ * the Start button was removed and must behave exactly like "running".
+ */
+export function isActivePhase(phase: string): boolean {
+  return phase === "running" || phase === "idle";
+}
+
+/** Gestures any participant (teacher included) may send through `widget.control`. */
+const INTERACTIVE_ACTIONS: Record<string, true> = {
+  "flashcards.flip": true,
+  "cloze.input": true,
+  "cloze.check": true,
+};
+
+export function isInteractiveWidgetAction(type: string): boolean {
+  return Object.hasOwn(INTERACTIVE_ACTIONS, type);
 }
 
 export function createWidgetData<K extends WidgetKind>(kind: K): WidgetDataMap[K] {
@@ -125,39 +152,45 @@ function applyUnsafe(kind: WidgetKind, data: WidgetData, action: WidgetAction, c
     case "scramble":
       return scrambleAction(data as ScrambleData, action);
     case "cloze":
-      return clozeAction(data as ClozeData, action);
+      return clozeAction(data as ClozeData, action, ctx);
     case "timer":
       return timerAction(data as TimerData, action, ctx);
   }
 }
 
 function quizAction(data: QuizData, action: WidgetAction): ActionResult {
+  const current = normalizePhase(data);
   switch (action.type) {
-    case "quiz.start": {
-      if (data.phase !== "idle") throw new WidgetActionError("Quiz can only start while idle");
-      return { data: { ...data, phase: "running", currentIndex: 0 }, sideEffect: null };
-    }
     case "quiz.next": {
-      if (data.phase !== "running") throw new WidgetActionError("Quiz can only advance while running");
-      if (data.currentIndex >= data.questions.length - 1) {
-        return { data: { ...data, phase: "finished" }, sideEffect: null };
+      if (current.phase !== "running") throw new WidgetActionError("Quiz can only advance while running");
+      if (current.currentIndex >= current.questions.length - 1) {
+        return { data: { ...current, phase: "finished" }, sideEffect: null };
       }
-      return { data: { ...data, currentIndex: data.currentIndex + 1 }, sideEffect: null };
+      return { data: { ...current, currentIndex: current.currentIndex + 1 }, sideEffect: null };
     }
     case "quiz.reveal": {
-      if (data.phase !== "running") throw new WidgetActionError("Only a running quiz can be revealed");
-      return { data: { ...data, phase: "revealed" }, sideEffect: null };
+      if (current.phase !== "running") throw new WidgetActionError("Only a running quiz can be revealed");
+      return { data: { ...current, phase: "revealed" }, sideEffect: null };
     }
     case "quiz.finish": {
-      if (data.phase === "finished") throw new WidgetActionError("Quiz is already finished");
-      return { data: { ...data, phase: "finished" }, sideEffect: null };
+      if (current.phase === "finished") throw new WidgetActionError("Quiz is already finished");
+      return { data: { ...current, phase: "finished" }, sideEffect: null };
     }
     case "quiz.reset":
-      return { data: { ...data, phase: "idle", currentIndex: 0 }, sideEffect: "delete-responses" };
+      return {
+        data: { ...current, phase: "running", currentIndex: 0, round: (current.round ?? 0) + 1 },
+        sideEffect: "delete-responses",
+      };
     case "quiz.setQuestions": {
       validateQuestions(action.questions);
       return {
-        data: { ...data, questions: action.questions, phase: "idle", currentIndex: 0 },
+        data: {
+          ...current,
+          questions: action.questions,
+          phase: "running",
+          currentIndex: 0,
+          round: (current.round ?? 0) + 1,
+        },
         sideEffect: "delete-responses",
       };
     }
@@ -186,6 +219,11 @@ function flashcardsAction(data: FlashcardsData, action: WidgetAction, ctx: Widge
         sideEffect: null,
       };
     }
+    case "flashcards.reset":
+      return {
+        data: { ...data, order: identityRange(data.cards.length), index: 0, flipped: false },
+        sideEffect: null,
+      };
     case "flashcards.setCards": {
       validateCards(action.cards);
       return {
@@ -232,45 +270,44 @@ function wheelAction(data: WheelData, action: WidgetAction, ctx: WidgetActionCon
 }
 
 function matchingAction(data: MatchingData, action: WidgetAction, ctx: WidgetActionContext): ActionResult {
+  const current = normalizePhase(data);
   switch (action.type) {
-    case "matching.start": {
-      if (data.pairs.length < 2) throw new WidgetActionError("At least two pairs are required");
-      return {
-        data: {
-          ...data,
-          round: data.round + 1,
-          phase: "running",
-          leftOrder: shuffleRange(data.pairs.length, ctx.rng),
-          rightOrder: shuffleRange(data.pairs.length, ctx.rng),
-        },
-        sideEffect: "new-round",
-      };
-    }
     case "matching.shuffle": {
-      if (data.phase !== "running") throw new WidgetActionError("Matching round is not running");
+      if (current.phase !== "running") throw new WidgetActionError("Matching round is not running");
+      if (current.pairs.length < 2) throw new WidgetActionError("At least two pairs are required");
       return {
         data: {
-          ...data,
-          leftOrder: shuffleRange(data.pairs.length, ctx.rng),
-          rightOrder: shuffleRange(data.pairs.length, ctx.rng),
+          ...current,
+          round: current.round + 1,
+          leftOrder: shuffleRange(current.pairs.length, ctx.rng),
+          rightOrder: shuffleRange(current.pairs.length, ctx.rng),
         },
         sideEffect: "new-round",
       };
     }
     case "matching.finish": {
-      if (data.phase !== "running") throw new WidgetActionError("Matching round is not running");
-      return { data: { ...data, phase: "finished" }, sideEffect: null };
+      if (current.phase !== "running") throw new WidgetActionError("Matching round is not running");
+      return { data: { ...current, phase: "finished" }, sideEffect: null };
     }
     case "matching.reset":
-      return { data: { ...data, phase: "idle" }, sideEffect: null };
+      return {
+        data: {
+          ...current,
+          round: current.round + 1,
+          phase: "running",
+          leftOrder: shuffleRange(current.pairs.length, ctx.rng),
+          rightOrder: shuffleRange(current.pairs.length, ctx.rng),
+        },
+        sideEffect: "new-round",
+      };
     case "matching.setPairs": {
       validatePairs(action.pairs);
       return {
         data: {
-          ...data,
+          ...current,
           pairs: action.pairs,
-          round: data.round + 1,
-          phase: "idle",
+          round: current.round + 1,
+          phase: "running",
           leftOrder: identityRange(action.pairs.length),
           rightOrder: identityRange(action.pairs.length),
         },
@@ -283,26 +320,29 @@ function matchingAction(data: MatchingData, action: WidgetAction, ctx: WidgetAct
 }
 
 function scrambleAction(data: ScrambleData, action: WidgetAction): ActionResult {
+  const current = normalizePhase(data);
   switch (action.type) {
-    case "scramble.start": {
-      if (data.items.length === 0) throw new WidgetActionError("Add at least one item first");
-      return { data: { ...data, phase: "running", index: 0 }, sideEffect: null };
-    }
     case "scramble.next": {
-      if (data.phase !== "running") throw new WidgetActionError("Scramble is not running");
-      if (data.index >= data.items.length - 1) return { data: { ...data, phase: "revealed" }, sideEffect: null };
-      return { data: { ...data, index: data.index + 1 }, sideEffect: null };
+      if (current.phase !== "running") throw new WidgetActionError("Scramble is not running");
+      if (current.items.length === 0) return { data: current, sideEffect: null };
+      if (current.index >= current.items.length - 1) {
+        return { data: { ...current, phase: "revealed" }, sideEffect: null };
+      }
+      return { data: { ...current, index: current.index + 1 }, sideEffect: null };
     }
     case "scramble.reveal": {
-      if (data.phase === "revealed") throw new WidgetActionError("Answers are already revealed");
-      return { data: { ...data, phase: "revealed" }, sideEffect: null };
+      if (current.phase === "revealed") throw new WidgetActionError("Answers are already revealed");
+      return { data: { ...current, phase: "revealed" }, sideEffect: null };
     }
     case "scramble.reset":
-      return { data: { ...data, phase: "idle", index: 0 }, sideEffect: null };
+      return {
+        data: { ...current, phase: "running", index: 0, round: (current.round ?? 0) + 1 },
+        sideEffect: "delete-responses",
+      };
     case "scramble.setItems": {
       validateScrambleItems(action.items);
       return {
-        data: { ...data, items: action.items, index: 0, phase: "idle" },
+        data: { ...current, items: action.items, index: 0, phase: "running", round: (current.round ?? 0) + 1 },
         sideEffect: "delete-responses",
       };
     }
@@ -311,29 +351,78 @@ function scrambleAction(data: ScrambleData, action: WidgetAction): ActionResult 
   }
 }
 
-function clozeAction(data: ClozeData, action: WidgetAction): ActionResult {
+const MAX_CLOZE_VALUE = 500;
+
+function clozeBlankOf(template: string, blankId: unknown): ClozeBlank {
+  if (typeof blankId !== "string") throw new WidgetActionError("Blank id is missing");
+  const blank = clozeBlanks(template).find((entry) => entry.id === blankId);
+  if (!blank) throw new WidgetActionError("Unknown blank");
+  return blank;
+}
+
+function clozeValue(value: unknown): string {
+  if (typeof value !== "string") throw new WidgetActionError("Answer must be a string");
+  if (value.length > MAX_CLOZE_VALUE) throw new WidgetActionError("Answer is too long");
+  return value;
+}
+
+function clozeAction(data: ClozeData, action: WidgetAction, ctx: WidgetActionContext): ActionResult {
+  const current = normalizePhase(data);
+  const entries = current.entries ?? {};
+  const checks = current.checks ?? {};
+  // Edits replace the stored template, so blanks and their entries/checks stay in lockstep.
+  const cleared = (template: string): ClozeData => ({
+    ...current,
+    template,
+    phase: "running",
+    entries: {},
+    checks: {},
+    round: (current.round ?? 0) + 1,
+  });
   switch (action.type) {
-    case "cloze.start": {
-      if (clozeBlanks(data.template).length === 0) throw new WidgetActionError("Add at least one blank first");
-      return { data: { ...data, phase: "running" }, sideEffect: null };
-    }
     case "cloze.reveal": {
-      if (data.phase !== "running") throw new WidgetActionError("Only a running cloze can be revealed");
-      return { data: { ...data, phase: "revealed" }, sideEffect: null };
+      if (current.phase !== "running") throw new WidgetActionError("Only a running cloze can be revealed");
+      return { data: { ...current, phase: "revealed" }, sideEffect: null };
     }
     case "cloze.finish": {
-      if (data.phase === "finished") throw new WidgetActionError("Cloze is already finished");
-      return { data: { ...data, phase: "finished" }, sideEffect: null };
+      if (current.phase === "finished") throw new WidgetActionError("Cloze is already finished");
+      return { data: { ...current, phase: "finished" }, sideEffect: null };
     }
     case "cloze.reset":
-      return { data: { ...data, phase: "idle" }, sideEffect: "delete-responses" };
+      return { data: cleared(current.template), sideEffect: "delete-responses" };
     case "cloze.setTemplate": {
       if (clozeBlanks(action.template).length === 0) throw new WidgetActionError("Add at least one blank");
-      return { data: { ...data, template: action.template, phase: "idle" }, sideEffect: "delete-responses" };
+      return { data: cleared(action.template), sideEffect: "delete-responses" };
+    }
+    case "cloze.input": {
+      if (current.phase !== "running") throw new WidgetActionError("Cloze is not editable");
+      const blank = clozeBlankOf(current.template, action.blankId);
+      const value = clozeValue(action.value);
+      const nextChecks = { ...checks };
+      delete nextChecks[blank.id];
+      return { data: { ...current, entries: { ...entries, [blank.id]: value }, checks: nextChecks }, sideEffect: null };
+    }
+    case "cloze.check": {
+      if (current.phase !== "running") throw new WidgetActionError("Cloze is not editable");
+      const blank = clozeBlankOf(current.template, action.blankId);
+      const value = clozeValue(action.value);
+      const check: ClozeCheck = {
+        correct: normalizeAnswer(value) === normalizeAnswer(blank.answer),
+        answer: blank.answer,
+        at: ctx.now,
+      };
+      return {
+        data: { ...current, entries: { ...entries, [blank.id]: value }, checks: { ...checks, [blank.id]: check } },
+        sideEffect: null,
+      };
     }
     default:
       throw new WidgetActionError(`Unsupported cloze action "${action.type}"`);
   }
+}
+
+function normalizePhase<T extends { phase: string }>(data: T): T {
+  return (data.phase as string) === "idle" ? { ...data, phase: "running" } : data;
 }
 
 export type TimerMode = "timer" | "stopwatch";
@@ -585,7 +674,9 @@ function checkQuizData(data: Fields): string | null {
     }
   }
   const phaseError = checkEnum(data["phase"], "phase", ["idle", "running", "revealed", "finished"]);
-  return phaseError ?? checkPosition(data["currentIndex"], "currentIndex", questions.length);
+  if (phaseError !== null) return phaseError;
+  if (data["round"] !== undefined && !isInteger(data["round"])) return "round must be a non-negative integer";
+  return checkPosition(data["currentIndex"], "currentIndex", questions.length);
 }
 
 function checkFlashcardsData(data: Fields): string | null {
@@ -657,14 +748,53 @@ function checkScrambleData(data: Fields): string | null {
     }
   }
   const phaseError = checkEnum(data["phase"], "phase", ["idle", "running", "revealed"]);
-  return phaseError ?? checkPosition(data["index"], "index", items.length);
+  if (phaseError !== null) return phaseError;
+  if (data["round"] !== undefined && !isInteger(data["round"])) return "round must be a non-negative integer";
+  return checkPosition(data["index"], "index", items.length);
+}
+
+const CLOZE_KEY_RE = /^[A-Za-z0-9_-]{1,64}$/;
+const MAX_CLOZE_ENTRIES = 200;
+
+function checkClozeEntries(value: unknown): string | null {
+  if (value === undefined) return null;
+  if (!isFields(value)) return "entries must be an object";
+  const keys = Object.keys(value);
+  if (keys.length > MAX_CLOZE_ENTRIES) return "too many entries";
+  for (const key of keys) {
+    if (!CLOZE_KEY_RE.test(key)) return "entry id is invalid";
+    const entry = value[key];
+    if (typeof entry !== "string" || entry.length > MAX_CLOZE_VALUE) return "entry must be a short string";
+  }
+  return null;
+}
+
+function checkClozeChecks(value: unknown): string | null {
+  if (value === undefined) return null;
+  if (!isFields(value)) return "checks must be an object";
+  const keys = Object.keys(value);
+  if (keys.length > MAX_CLOZE_ENTRIES) return "too many checks";
+  for (const key of keys) {
+    if (!CLOZE_KEY_RE.test(key)) return "check id is invalid";
+    const check = value[key];
+    if (!isFields(check)) return "check must be an object";
+    if (typeof check["correct"] !== "boolean") return "check correctness must be a boolean";
+    if (typeof check["answer"] !== "string" || check["answer"].length > MAX_CLOZE_VALUE) {
+      return "check answer must be a short string";
+    }
+    if (!isCount(check["at"])) return "check time must be a number";
+  }
+  return null;
 }
 
 function checkClozeData(data: Fields): string | null {
   if (typeof data["template"] !== "string") return "template must be a string";
   // An empty template is allowed (like an empty quiz): the widget can be placed and filled in later.
   if (data["template"].length > 10_000) return "template is too long";
-  return checkEnum(data["phase"], "phase", ["idle", "running", "revealed", "finished"]);
+  const phaseError = checkEnum(data["phase"], "phase", ["idle", "running", "revealed", "finished"]);
+  if (phaseError !== null) return phaseError;
+  if (data["round"] !== undefined && !isInteger(data["round"])) return "round must be a non-negative integer";
+  return checkClozeEntries(data["entries"]) ?? checkClozeChecks(data["checks"]);
 }
 
 function checkTimerData(data: Fields): string | null {

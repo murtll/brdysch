@@ -76,7 +76,7 @@ describe("createElement", () => {
     const timer = make("timer");
     expect({ w: timer.w, h: timer.h }).toEqual({ w: 260, h: 160 });
     expect(timer.data).toEqual(createWidgetData("timer"));
-    expect(make("quiz").data).toMatchObject({ phase: "idle", currentIndex: 0 });
+    expect(make("quiz").data).toMatchObject({ phase: "running", currentIndex: 0 });
   });
 
   it("derives arrow and freehand geometry from their points", () => {

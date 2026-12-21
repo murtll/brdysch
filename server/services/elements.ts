@@ -12,6 +12,7 @@ import {
   checkElementCreate,
   deleteElementWithRev,
   findBoardElementAccess,
+  findElement,
   insertElementsWithRev,
   listLiveElements,
   updateElementWithRev,
@@ -270,6 +271,13 @@ export async function createElementAsUser(input: {
   return { ok: true, element, rev: batch.rev };
 }
 
+const MAX_UPDATE_ATTEMPTS = 3;
+
+/**
+ * Last-write-wins update: the patch is merged against the current row and written with a
+ * compare-and-swap on `version`, retrying when another writer landed in between so neither
+ * mutation is lost. `rebased` reports whether the caller's `baseVersion` was already stale.
+ */
 export async function updateElementAsUser(input: {
   userId: string;
   boardId: string;
@@ -279,34 +287,57 @@ export async function updateElementAsUser(input: {
   /** Internal: the widget action machine already authorised this data change. */
   viaWidgetAction?: boolean;
 }): Promise<{ ok: true; element: Element; rev: number; rebased: boolean } | Fail> {
+  // A widget action carries the full recomputed data from its own read; a blind retry here would
+  // overwrite a concurrent change with that stale snapshot. The caller re-applies the action instead.
+  const attempts = input.viaWidgetAction ? 1 : MAX_UPDATE_ATTEMPTS;
+  for (let attempt = 0; attempt < attempts; attempt += 1) {
+    const result = await updateElementOnce(input);
+    if (result.kind === "retry") continue;
+    return result.value;
+  }
+  return fail("conflict");
+}
+
+type UpdateOnceResult =
+  | { kind: "done"; value: { ok: true; element: Element; rev: number; rebased: boolean } | Fail }
+  | { kind: "retry" };
+
+async function updateElementOnce(input: {
+  userId: string;
+  boardId: string;
+  id: string;
+  patch: ElementPatch;
+  baseVersion: number;
+  viaWidgetAction?: boolean;
+}): Promise<UpdateOnceResult> {
   // Board, role and element in one query: the hot path (drag patches at DRAG_PATCH_MS) spends two round trips total.
   const found = await findBoardElementAccess({ boardId: input.boardId, elementId: input.id, userId: input.userId });
-  if (!found) return fail("not_found");
+  if (!found) return { kind: "done", value: fail("not_found") };
   const role = found.role;
   // Role is checked before row state, so a non-member cannot probe which element ids exist.
-  if (!can(role, "element:update")) return fail("forbidden");
-  if (found.element === null) return fail("not_found");
+  if (!can(role, "element:update")) return { kind: "done", value: fail("forbidden") };
+  if (found.element === null) return { kind: "done", value: fail("not_found") };
   const current = found.element;
 
-  if (isElementLocked(current) && !can(role, "element:lock")) return fail("forbidden");
+  if (isElementLocked(current) && !can(role, "element:lock")) return { kind: "done", value: fail("forbidden") };
 
   let patch: ElementPatch;
   try {
     patch = validatePatch(input.patch);
   } catch (error) {
-    if (error instanceof ApiError) return fail(error.code);
+    if (error instanceof ApiError) return { kind: "done", value: fail(error.code) };
     throw error;
   }
 
   let data = current.data;
   if (patch.data !== undefined) {
     // Only teachers can lock/unlock fragments or drive shared media playback.
-    if ("locked" in patch.data && !can(role, "element:lock")) return fail("forbidden");
-    if ("playback" in patch.data && !can(role, "widget:control")) return fail("forbidden");
+    if ("locked" in patch.data && !can(role, "element:lock")) return { kind: "done", value: fail("forbidden") };
+    if ("playback" in patch.data && !can(role, "widget:control")) return { kind: "done", value: fail("forbidden") };
     // Quiz questions, answer keys and other widget markup stay under teacher control
     // (a student's flashcard flip is authorised by applyWidgetControl and marked internal).
     if (isWidgetKind(current.kind) && !input.viaWidgetAction && !can(role, "widget:control")) {
-      return fail("forbidden");
+      return { kind: "done", value: fail("forbidden") };
     }
     const merged = { ...current.data, ...patch.data };
     try {
@@ -317,7 +348,7 @@ export async function updateElementAsUser(input: {
       validateShapeData(current.kind, merged);
       validateStrokeData(current.kind, merged);
     } catch (error) {
-      if (error instanceof ApiError) return fail(error.code);
+      if (error instanceof ApiError) return { kind: "done", value: fail(error.code) };
       throw error;
     }
     data = merged as Element["data"];
@@ -336,9 +367,18 @@ export async function updateElementAsUser(input: {
     rev: 0,
     updatedAt: now,
   } as Element;
-  const rev = await updateElementWithRev(next);
-  if (rev === null) return fail("not_found");
-  return { ok: true, element: { ...next, rev } as Element, rev, rebased: input.baseVersion !== current.version };
+  const rev = await updateElementWithRev(next, current.version);
+  if (rev === null) {
+    // Either the row vanished or another writer bumped it; re-read to tell the two apart.
+    const latest = await findElement(current.id);
+    if (latest === null || latest.deleted) return { kind: "done", value: fail("not_found") };
+    if (input.viaWidgetAction) return { kind: "done", value: fail("conflict") };
+    return { kind: "retry" };
+  }
+  return {
+    kind: "done",
+    value: { ok: true, element: { ...next, rev } as Element, rev, rebased: input.baseVersion !== current.version },
+  };
 }
 
 export async function deleteElementAsUser(input: {

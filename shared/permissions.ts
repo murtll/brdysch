@@ -40,8 +40,8 @@ const GRANTS: Record<BoardAction, Grants> = {
   "element:lock": { teacher: true, student: false },
   "upload:create": { teacher: true, student: true },
   "widget:control": { teacher: true, student: false },
-  // Teachers run widgets, they do not answer them.
-  "widget:respond": { teacher: false, student: true },
+  // Everyone on the board, teachers included, uses the widget itself.
+  "widget:respond": { teacher: true, student: true },
 };
 
 const ASSIGNABLE: readonly InviteRole[] = ["student", "teacher"];

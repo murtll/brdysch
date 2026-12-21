@@ -3,12 +3,13 @@ import { Check } from "lucide-react";
 
 import { can } from "@shared/permissions";
 import type { Id, QuizElement, WidgetVerdict } from "@shared/types";
+import { isActivePhase } from "@shared/widgets";
 
 import { emitWidgetRespond } from "@/realtime/socket";
 import { useBoardStore } from "@/store/boardStore";
 import { useUiStore } from "@/store/uiStore";
-import { AnswerSheet, useOwnResponse } from "@/widgets/AnswerSheet";
 import { WidgetFrame } from "@/widgets/WidgetFrame";
+import { useOwnResponse } from "@/widgets/useOwnResponse";
 
 export function QuizWidget({ element }: { element: QuizElement }) {
   const data = element.data;
@@ -16,20 +17,19 @@ export function QuizWidget({ element }: { element: QuizElement }) {
   const connection = useBoardStore((s) => s.connection);
   const pushToast = useUiStore((s) => s.pushToast);
   const canRespond = can(role, "widget:respond");
-  const [sheetOpen, setSheetOpen] = useState(false);
   const [picks, setPicks] = useState<Record<Id, number>>({});
-  const [refreshKey, setRefreshKey] = useState<string>(data.phase);
+  const [refreshTick, setRefreshTick] = useState(0);
   const [saving, setSaving] = useState(false);
   const [verdict, setVerdict] = useState<WidgetVerdict | null>(null);
   const [localIndex, setLocalIndex] = useState(data.currentIndex);
-  const own = useOwnResponse(element.id, refreshKey);
+  const round = data.round ?? 0;
+  const own = useOwnResponse(element.id, `${round}:${refreshTick}`);
 
+  // A reset or question edit starts a new round; drop the previous round's local picks and verdict.
   useEffect(() => {
-    if (data.phase === "idle") {
-      setPicks({});
-      setVerdict(null);
-    }
-  }, [data.phase]);
+    setPicks({});
+    setVerdict(null);
+  }, [round]);
 
   useEffect(() => {
     setLocalIndex(data.currentIndex);
@@ -40,7 +40,7 @@ export function QuizWidget({ element }: { element: QuizElement }) {
   const question = data.questions[shownIndex] ?? null;
   const isLastQuestion = shownIndex >= total - 1;
   const revealed = data.phase === "revealed" || data.phase === "finished";
-  const acceptAnswers = data.phase === "running" || data.phase === "revealed";
+  const acceptAnswers = isActivePhase(data.phase) || data.phase === "revealed";
 
   const ownAnswers = (): Record<Id, number> => {
     const answers: Record<Id, number> = {};
@@ -71,8 +71,8 @@ export function QuizWidget({ element }: { element: QuizElement }) {
       .then((ack) => {
         if (ack.ok) {
           setVerdict(ack.verdict ?? null);
-          setRefreshKey((key) => `${key}:${Date.now()}`);
-          // Move to the next question on the student's own screen without waiting for the teacher.
+          setRefreshTick((tick) => tick + 1);
+          // Move to the next question on this participant's screen without waiting for the teacher.
           if (!isLastQuestion) setLocalIndex((current) => Math.min(current + 1, total - 1));
           return;
         }
@@ -87,8 +87,6 @@ export function QuizWidget({ element }: { element: QuizElement }) {
       <div className="flex min-h-0 flex-1 flex-col gap-2 overflow-auto p-3">
         {total === 0 ? (
           <p className="text-sm text-neutral-500">No questions yet.</p>
-        ) : data.phase === "idle" ? (
-          <p className="text-sm text-neutral-500">Not started. {total} questions ready.</p>
         ) : question === null ? (
           <p className="text-sm text-neutral-500">No questions yet.</p>
         ) : (
@@ -104,7 +102,7 @@ export function QuizWidget({ element }: { element: QuizElement }) {
                 const checked = picked && verdict !== null;
                 const correctPick = checked && verdict.details.find((d) => d.id === question.id)?.correct === true;
                 const wrongPick = checked && verdict.details.find((d) => d.id === question.id)?.correct === false;
-                const clickable = canRespond && acceptAnswers && !saving;
+                const clickable = canRespond && acceptAnswers && !saving && connection === "online";
                 return (
                   <li key={index}>
                     <button
@@ -114,7 +112,7 @@ export function QuizWidget({ element }: { element: QuizElement }) {
                       aria-label={`${String.fromCharCode(65 + index)}. ${choice}`}
                       onClick={() => answer(question.id, index)}
                       className={[
-                        "flex w-full items-center gap-2 rounded border px-2 py-1 text-left text-sm",
+                        "flex w-full items-center gap-2 rounded border px-2 py-1 text-left text-sm transition-colors",
                         correct || correctPick
                           ? "border-emerald-300 bg-emerald-50 text-emerald-900"
                           : wrongPick
@@ -146,38 +144,17 @@ export function QuizWidget({ element }: { element: QuizElement }) {
             ) : null}
             {data.phase === "finished" || answeredAll ? (
               <p className="text-xs font-medium text-neutral-700">
-                {own === null
-                  ? "All questions answered."
-                  : `Your score: ${own.score}/${own.maxScore}`}
+                {own === null ? "All questions answered." : `Your score: ${own.score}/${own.maxScore}`}
               </p>
             ) : null}
             {verdict !== null && !answeredAll && !isLastQuestion ? (
               <p className="text-[11px] text-neutral-500">
-                {verdict.details.find((d) => d.id === question?.id)?.correct ? "Correct — next question." : "Not quite — next question."}
+                {verdict.details.find((d) => d.id === question.id)?.correct ? "Correct — next question." : "Not quite — next question."}
               </p>
             ) : null}
           </>
         )}
       </div>
-
-      {canRespond ? (
-        <div className="flex shrink-0 items-center justify-between gap-2 border-t border-neutral-200 px-3 py-2">
-          <span className="text-[11px] text-neutral-500">
-            Answer sheet: {total === 0 ? "0/0" : `${Math.min(data.currentIndex + 1, total)}/${total}`}
-          </span>
-          <button
-            type="button"
-            title="Open answer sheet"
-            aria-label="Open answer sheet"
-            onClick={() => setSheetOpen(true)}
-            className="rounded border border-neutral-300 bg-white px-2 py-1 text-xs font-medium text-neutral-800 hover:border-neutral-400 hover:bg-neutral-50"
-          >
-            Open answer sheet
-          </button>
-        </div>
-      ) : null}
-
-      {sheetOpen ? <AnswerSheet element={element} onClose={() => setSheetOpen(false)} /> : null}
     </WidgetFrame>
   );
 }

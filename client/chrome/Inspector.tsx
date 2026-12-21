@@ -1345,6 +1345,7 @@ const WIDGET_ONLY_RESPONDER: Record<string, true> = {
   wheel: true,
   matching: true,
   scramble: true,
+  cloze: true,
   timer: true,
 };
 

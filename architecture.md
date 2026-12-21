@@ -16,7 +16,7 @@ Single package, TypeScript end-to-end. Server is the source of truth for element
 | D9 | Render all elements (no virtualization); board cap 2000 elements → `413 board_full`. |
 | D10 | Z-order = DOM order ascending by `z` (integer, step 1, ties by `id`); no aspect lock. |
 | D11 | Drag/resize snap to an 8 px grid; `Alt` disables snap; no grid rendering. |
-| D12 | Student answers for interactive widgets are private (personal "Answer sheet" modal); the canvas shows only aggregates. |
+| D12 | Students answer interactive widgets inline on the card (no private answer sheet); the canvas shows only aggregates. Teachers see and use the same inline view and may answer to practise; only students count toward the aggregate. |
 | D13 | Widget teacher actions execute **only on the server** (`applyWidgetAction` is pure/shared, called server-side) and broadcast as element updates. |
 | D14 | Auth: opaque 32-byte session token in `sid` cookie, sha256 stored in `sessions`. No JWT. Passwords via `node:crypto` scrypt. |
 | D15 | CSRF: `SameSite=Lax` + strict `Origin`/`Host` check on non-GET requests + JSON-only bodies. No CSRF tokens. |
@@ -76,7 +76,7 @@ client/:   main.tsx App.tsx routes.tsx index.css                                
                      ImageView,AudioView,VideoView,TextEditor}.tsx                      [C]
            media/{MediaDialog.tsx,useMediaRecorder.ts,uploadMedia.ts}                   [C]
            widgets/{WidgetView,WidgetFrame,QuizWidget,FlashcardsWidget,WheelWidget,
-                    MatchingWidget,ScrambleWidget,TimerWidget,AnswerSheet,WidgetPicker}.tsx [D]
+                    MatchingWidget,ClozeWidget,ScrambleWidget,TimerWidget,WidgetPicker}.tsx [D]
 ```
 
 Placeholder-only files that must exist but stay minimal: `client/index.css`, `client/components/{Spinner,Avatar}.tsx`, `client/api/widgets.ts`.
@@ -209,14 +209,14 @@ export type Element = StickyElement | TextElement | ShapeElement | ArrowElement 
 export type ElementPatch = Partial<Pick<ElementBase, 'x' | 'y' | 'w' | 'h' | 'z'>> & { data?: Record<string, unknown> };
 
 export type WidgetAction =
-  | { type: 'quiz.start' } | { type: 'quiz.next' } | { type: 'quiz.reveal' } | { type: 'quiz.finish' } | { type: 'quiz.reset' }
+  | { type: 'quiz.next' } | { type: 'quiz.reveal' } | { type: 'quiz.finish' } | { type: 'quiz.reset' }
   | { type: 'quiz.setQuestions'; questions: QuizQuestion[] }
   | { type: 'flashcards.next' } | { type: 'flashcards.prev' } | { type: 'flashcards.flip' } | { type: 'flashcards.shuffle' }
   | { type: 'flashcards.setCards'; cards: Flashcard[] }
   | { type: 'wheel.spin' } | { type: 'wheel.reset' } | { type: 'wheel.setSegments'; segments: string[] }
-  | { type: 'matching.start' } | { type: 'matching.shuffle' } | { type: 'matching.finish' } | { type: 'matching.reset' }
+  | { type: 'matching.shuffle' } | { type: 'matching.finish' } | { type: 'matching.reset' }
   | { type: 'matching.setPairs'; pairs: MatchPair[] }
-  | { type: 'scramble.start' } | { type: 'scramble.next' } | { type: 'scramble.reveal' } | { type: 'scramble.reset' }
+  | { type: 'scramble.next' } | { type: 'scramble.reveal' } | { type: 'scramble.reset' }
   | { type: 'scramble.setItems'; items: ScrambleItem[] }
   | { type: 'timer.start' } | { type: 'timer.pause' } | { type: 'timer.reset' } | { type: 'timer.setDuration'; durationSec: number };
 
@@ -503,7 +503,7 @@ Guard: `/boards` and `/b/:boardId` need `authStore.status === 'authenticated'`; 
 - **Right inspector (280 px, collapsible)**: hidden when nothing is selected; single selection → kind fields (§13.2); multi-selection → "N elements" + delete/duplicate/front/back only.
 - **Bottom-left zoom controls**: `−`, `100%`, `+`, `Maximize` (fit all).
 - **Bottom-right**: presence avatars (5 + overflow) → ParticipantsPanel.
-- **Overlays**: ShareDialog, ParticipantsPanel, WidgetPicker, MediaDialog, AnswerSheet, toasts top-centre.
+- **Overlays**: ShareDialog, ParticipantsPanel, WidgetPicker, MediaDialog, toasts top-centre.
 ### 13.2 Inspector fields per kind
 
 | Kind | Fields |
@@ -515,11 +515,11 @@ Guard: `/boards` and `/b/:boardId` need `authStore.status === 'authenticated'`; 
 | freehand | stroke colour, width 1..12 |
 | image | x/y/w/h numbers, alt text, "Replace" (MediaDialog image mode) |
 | audio/video | title, read-only duration, x/y/w/h numbers, "Replace" |
-| quiz | title; questions editor (add/remove/reorder, prompt, 2..6 choices, correct radio); teacher controls |
+| quiz | title; questions editor (add/remove/reorder, prompt, 2..6 choices, correct radio); teacher controls (next/reveal/finish/reset) |
 | flashcards | title; cards editor (front/back add/remove/reorder); teacher controls |
 | wheel | title; segments editor (2..16); spin/reset |
-| matching | title; pairs editor (2..12); start/shuffle/finish |
-| scramble | title; items editor (mode, prompt, answer); start/next/reveal/reset |
+| matching | title; pairs editor (2..12); shuffle/finish/reset |
+| scramble | title; items editor (mode, prompt, answer); next/reveal/reset |
 | timer | title; duration 5..3600; start/pause/reset |
 
 ShareDialog: member list (avatar, name, email, role select, remove — teacher only, board creator row immutable); "Invite by email" (email + role + Send → `POST /members`); "Create invite link" (role + expiry `Never|1 hour|24 hours|7 days` + Create → copyable URL); active links (role, uses/max, expiry, Revoke).
@@ -546,8 +546,8 @@ All widgets render inside `WidgetFrame` (title bar; control strip only when `can
 ### 16.1 Quiz (`quiz`)
 
 - Data: `{title, questions[], phase, currentIndex}`.
-- Controls: **Start** (`idle→running`, index 0), **Next** (`running`, index+1, last → `finished`), **Reveal** (`running→revealed`), **Finish** (`→finished`), **Reset** (`→idle`, index 0, `sideEffect:'delete-responses'`).
-- Student: element shows prompt + "Answer sheet: i/N"; **Open answer sheet** → private modal with choices; each submit upserts one `questionId` answer (`widget.respond`, `round=0`).
+- Live on creation (`phase` starts `running`; legacy `idle` treated as running). Controls: **Next** (`running`, index+1, last → `finished`), **Reveal** (`running→revealed`), **Finish** (`→finished`), **Reset** (`→running`, index 0, `round+1`, `sideEffect:'delete-responses'`).
+- Participant: the card shows the current question inline; each click upserts one `questionId` answer (`widget.respond`, `round=0`) and the server verdict highlights right/wrong. Teachers answer like students; only students (`expected`) count toward the aggregate.
 - Scoring: `score = count(correct)`, `maxScore = questions.length`, stored per `(elementId,userId,round=0)` in `widget_responses.payload`.
 - Footer: `responded/expected answered · avgScore/maxScore`; after `finished` each student sees their own score.
 ### 16.2 Flashcards (`flashcards`)
@@ -566,14 +566,14 @@ All widgets render inside `WidgetFrame` (title bar; control strip only when `can
 ### 16.4 Matching pairs (`matching`)
 
 - Data: `{title, pairs[2..12], round, leftOrder, rightOrder, phase}`.
-- Controls: **Start** (increments `round`, clears that round's responses, shuffles both orders, `phase='running'`), **Shuffle** (same round, new orders, `sideEffect:'new-round'`), **Finish** (`phase='finished'`, reveals pair colours), **Reset** (`idle`).
-- Student: **Open answer sheet** → two columns in `leftOrder`/`rightOrder`; click-left then click-right to pair; click a matched item to undo; **Submit** when all left items are matched → `{kind:'matching', matches:[{leftId,rightId}]}`.
+- Live on creation. Controls: **Shuffle** (increments `round`, clears that round's responses, shuffles both orders, `sideEffect:'new-round'`), **Finish** (`phase='finished'`, reveals pair colours), **Reset** (new round, `running`, shuffled, `sideEffect:'new-round'`).
+- Participant: the card shows two columns in `leftOrder`/`rightOrder`; click-left then click-right to pair; click a matched item to undo; **Submit** when all left items are matched → `{kind:'matching', matches:[{leftId,rightId}]}`; the verdict marks each pair green/red.
 - Scoring: correct pairs = `leftId === rightId` (ids shared across sides); `maxScore = pairs.length`; keyed by `round`.
 - Footer: submitted/expected + average; after `finished` the canvas colours each pair.
 ### 16.5 Word scramble / gap-fill (`scramble`)
 
 - Data: `{title, items[1..20], index, phase}`.
-- Controls: **Start** (`running`, index 0), **Next** (index+1, last → `revealed`), **Reveal** (shows `answer`), **Reset** (`idle`, index 0).
+- Live on creation. Controls: **Next** (index+1, last → `revealed`), **Reveal** (shows `answer`), **Reset** (`running`, index 0, `round+1`, `sideEffect:'delete-responses'`).
 - Student sheet for `items[index]`: `scramble` → tiles from `scrambleTiles(prompt, rng)` (split on spaces, shuffled client-side; tap to append/remove; answer = joined tiles); `gapfill` → `<input>` with `___` rendered as a blank slot.
 - Scoring: `normalizeAnswer(s) = s.toLowerCase().trim().replace(/\s+/g,' ').replace(/[.,!?;:]$/,'')`; per item 1/0; `maxScore = items.length`.
 - Footer: answered count + average; after `revealed` the canvas shows the correct answer.
@@ -581,8 +581,8 @@ All widgets render inside `WidgetFrame` (title bar; control strip only when `can
 
 - Data: `{title, template, phase: "idle"|"running"|"revealed"|"finished"}`.
 - Template syntax: `___` is a blank, `___(answer)` carries its answer; blanks are numbered `b1…` left to right by `clozeBlanks(template)`.
-- Controls: **Start** (`idle→running`), **Reveal** (`running→revealed`), **Finish** (`→finished`), **Reset** (`→idle`, `sideEffect:'delete-responses'`), template edits via `cloze.setTemplate` (also `delete-responses`).
-- Student: inline inputs on the card + answer sheet; response `{kind:'cloze', answers:[{blankId, response}]}`; scored per blank with `normalizeAnswer`, `maxScore = blanks.length`.
+- Live on creation (`running`; legacy `idle` treated as running). Controls: **Reveal** (`running→revealed`), **Finish** (`→finished`), **Reset** (`→running`, clears entries/checks, `round+1`, `sideEffect:'delete-responses'`), template edits via `cloze.setTemplate` (also clears and `delete-responses`).
+- Participant: inline shared inputs on the card (`data.entries`) visible to teacher and students in realtime via `cloze.input`; pressing Enter runs `cloze.check`, which records `data.checks[blankId] = {correct, answer, at}`: the field turns green or red and a hint with the correct answer pops at the top for 3 s, then only on hover of the red field. Reset/template edits clear entries and checks.
 - **Server redaction**: students receive `clozePrompt(template)` (answers stripped) until `phase` is `revealed`/`finished`; teachers always see the full template.
 
 ### 16.6 Countdown timer (`timer`)
@@ -602,7 +602,7 @@ All widgets render inside `WidgetFrame` (title bar; control strip only when `can
 | Inspector | — | "Select an element to edit" | field-level message |
 | ShareDialog | spinner in list | "Only you have access" | inline per-action error ("No account with that email") |
 | MediaDialog | upload spinner | "Drop a file here or browse" | toast per §15 |
-| AnswerSheet | — | not running → "Waiting for the teacher to start" | conflict → "This round has changed" |
+| Widget inputs | — | empty deck/question list → "No questions yet." | conflict → "This round has changed" |
 | InvitePage | spinner | — | expired/revoked/exhausted → "This invite link is no longer valid" |
 
 Offline (`connection !== 'online'`): top banner "Reconnecting…", toolbar/inspector mutations disabled, pan/zoom still work.
@@ -639,7 +639,7 @@ Offline (`connection !== 'online'`): top banner "Reconnecting…", toolbar/inspe
 | `element:lock` | yes | no |
 | `upload:create` | yes | yes |
 | `widget:control` | yes | no |
-| `widget:respond` | no | yes |
+| `widget:respond` | yes | yes |
 
 `Role | null` → all false. `ROLE_RANK = {student:0, teacher:1}`; `roleAtLeast` compares ranks. Every board has a creator (`boards.owner_id`) who holds the `teacher` role; any element can carry `data.locked = true`, toggled by `element:lock` (teacher only) and redacted from students; the creator cannot be demoted or removed (`409 conflict`), other members carry `teacher` or `student` and both are assignable. Legacy `owner/editor/viewer` rows are migrated at boot (`migrateLegacyRoles`). A student may edit every non-widget element; widget markup/answer keys are gated by `widget:control`.
 ## 20. Seed data (`scripts/seed.ts`)

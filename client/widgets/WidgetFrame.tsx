@@ -35,7 +35,7 @@ const KIND_META: { [K in WidgetKind]: { label: string; icon: LucideIcon } } = {
   wheel: { label: "Wheel", icon: CircleDot },
   matching: { label: "Matching", icon: Grid2x2 },
   scramble: { label: "Scramble", icon: ArrowLeftRight },
-  cloze: { label: "Cloze", icon: FileText },
+  cloze: { label: "Fill the gaps", icon: FileText },
   timer: { label: "Timer", icon: Timer },
 };
 
@@ -60,12 +60,12 @@ export function controlSpecs(element: WidgetElement): ControlSpec[] {
   switch (element.kind) {
     case "quiz": {
       const { phase } = element.data;
+      const running = phase === "running" || phase === "idle";
       return [
-        { action: { type: "quiz.start" }, label: "Start quiz", icon: Play, disabled: phase !== "idle" },
-        { action: { type: "quiz.next" }, label: "Next question", icon: SkipForward, disabled: phase !== "running" },
-        { action: { type: "quiz.reveal" }, label: "Reveal answer", icon: Eye, disabled: phase !== "running" },
+        { action: { type: "quiz.next" }, label: "Next question", icon: SkipForward, disabled: !running },
+        { action: { type: "quiz.reveal" }, label: "Reveal answer", icon: Eye, disabled: !running },
         { action: { type: "quiz.finish" }, label: "Finish quiz", icon: Square, disabled: phase === "finished" },
-        { action: { type: "quiz.reset" }, label: "Reset quiz", icon: RotateCcw, disabled: phase === "idle" },
+        { action: { type: "quiz.reset" }, label: "Reset quiz", icon: RotateCcw, disabled: false },
       ];
     }
     case "flashcards": {
@@ -75,6 +75,7 @@ export function controlSpecs(element: WidgetElement): ControlSpec[] {
         { action: { type: "flashcards.prev" }, label: "Previous card", icon: ChevronLeft, disabled: empty },
         { action: { type: "flashcards.next" }, label: "Next card", icon: ChevronRight, disabled: empty },
         { action: { type: "flashcards.shuffle" }, label: "Shuffle deck", icon: Shuffle, disabled: cards.length < 2 },
+        { action: { type: "flashcards.reset" }, label: "Reset deck", icon: RotateCcw, disabled: false },
       ];
     }
     case "wheel": {
@@ -83,47 +84,42 @@ export function controlSpecs(element: WidgetElement): ControlSpec[] {
         { action: { type: "wheel.spin" }, label: "Spin wheel", icon: Play, disabled: segments.length < 2 },
         {
           action: { type: "wheel.reset" },
-          label: "Clear result",
+          label: "Reset wheel",
           icon: RotateCcw,
           disabled: spinAt === 0 && resultIndex === null,
         },
       ];
     }
     case "matching": {
-      const { phase, pairs } = element.data;
+      const { phase } = element.data;
+      const running = phase === "running" || phase === "idle";
       return [
-        { action: { type: "matching.start" }, label: "Start round", icon: Play, disabled: pairs.length < 2 },
-        { action: { type: "matching.shuffle" }, label: "Shuffle pairs", icon: Shuffle, disabled: phase !== "running" },
-        { action: { type: "matching.finish" }, label: "Finish round", icon: Square, disabled: phase !== "running" },
-        { action: { type: "matching.reset" }, label: "Reset round", icon: RotateCcw, disabled: phase === "idle" },
+        { action: { type: "matching.shuffle" }, label: "Shuffle pairs", icon: Shuffle, disabled: !running },
+        { action: { type: "matching.finish" }, label: "Finish round", icon: Square, disabled: !running },
+        { action: { type: "matching.reset" }, label: "Reset round", icon: RotateCcw, disabled: false },
       ];
     }
     case "scramble": {
       const { phase, items } = element.data;
+      const running = phase === "running" || phase === "idle";
       return [
-        {
-          action: { type: "scramble.start" },
-          label: "Start scramble",
-          icon: Play,
-          disabled: items.length === 0 || phase === "running",
-        },
-        { action: { type: "scramble.next" }, label: "Next item", icon: SkipForward, disabled: phase !== "running" },
+        { action: { type: "scramble.next" }, label: "Next item", icon: SkipForward, disabled: !running },
         {
           action: { type: "scramble.reveal" },
           label: "Reveal answers",
           icon: Eye,
           disabled: items.length === 0 || phase === "revealed",
         },
-        { action: { type: "scramble.reset" }, label: "Reset scramble", icon: RotateCcw, disabled: phase === "idle" },
+        { action: { type: "scramble.reset" }, label: "Reset scramble", icon: RotateCcw, disabled: false },
       ];
     }
     case "cloze": {
       const { phase } = element.data;
+      const running = phase === "running" || phase === "idle";
       return [
-        { action: { type: "cloze.start" }, label: "Start cloze", icon: Play, disabled: phase !== "idle" },
-        { action: { type: "cloze.reveal" }, label: "Reveal answers", icon: Eye, disabled: phase !== "running" },
+        { action: { type: "cloze.reveal" }, label: "Reveal answers", icon: Eye, disabled: !running },
         { action: { type: "cloze.finish" }, label: "Finish cloze", icon: Square, disabled: phase === "finished" },
-        { action: { type: "cloze.reset" }, label: "Reset cloze", icon: RotateCcw, disabled: phase === "idle" },
+        { action: { type: "cloze.reset" }, label: "Reset cloze", icon: RotateCcw, disabled: false },
       ];
     }
     case "timer": {
@@ -140,7 +136,7 @@ export function controlSpecs(element: WidgetElement): ControlSpec[] {
 }
 
 function showsAggregate(kind: WidgetKind): boolean {
-  return kind === "quiz" || kind === "matching" || kind === "scramble" || kind === "cloze";
+  return kind === "quiz" || kind === "matching" || kind === "scramble";
 }
 
 /** Live aggregate for one widget: cached value first, then REST, then socket pushes. */

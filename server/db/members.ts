@@ -118,6 +118,16 @@ export async function countStudents(boardId: string, db: Queryable = pool): Prom
   return Number(row?.total ?? 0);
 }
 
+/** Student user ids on a board; teacher practice responses are kept out of the class aggregate. */
+export async function listStudentIds(boardId: string, db: Queryable = pool): Promise<string[]> {
+  const rows = await query<{ user_id: string }>(
+    "SELECT user_id FROM board_members WHERE board_id = $1 AND role = 'student'",
+    [boardId],
+    db,
+  );
+  return rows.map((row) => row.user_id);
+}
+
 /** True when the two users share at least one board (used to gate avatar visibility). */
 export async function sharesBoard(viewerId: string, targetId: string, db: Queryable = pool): Promise<boolean> {
   const row = await queryOne<{ found: number }>(

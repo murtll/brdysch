@@ -4,6 +4,7 @@ import type { ClozeData, FlashcardsData, MatchingData, QuizData, ScrambleData, T
 import {
   WidgetActionError,
   applyWidgetAction,
+  createWidgetData,
   clozeBlanks,
   clozeParts,
   clozePrompt,
@@ -29,6 +30,15 @@ const quiz: QuizData = {
 };
 
 describe("quiz scoring", () => {
+  it("starts live: a fresh quiz is running and advancing an idle legacy quiz works", () => {
+    const fresh: QuizData = { title: "Quiz", questions: quiz.questions, phase: "running", currentIndex: 0 };
+    expect(validateWidgetData("quiz", fresh)).toBeNull();
+
+    // Legacy rows that still carry "idle" behave as running instead of waiting for a removed Start.
+    const legacy: QuizData = { ...quiz, phase: "idle", currentIndex: 0 };
+    expect(applyWidgetAction("quiz", legacy, { type: "quiz.next" }, ctx).data.currentIndex).toBe(1);
+  });
+
   it("counts only correct answers and reports questions.length as maxScore", () => {
     const result = scoreResponse("quiz", quiz, {
       kind: "quiz",
@@ -199,16 +209,22 @@ describe("flashcards navigation", () => {
 });
 
 describe("quiz control guards", () => {
-  it("reset clears the phase and asks for stored responses to be deleted", () => {
-    const result = applyWidgetAction("quiz", quiz, { type: "quiz.reset" }, ctx);
-    expect(result.data.phase).toBe("idle");
+  it("reset returns to the first question, running, and asks for stored responses to be deleted", () => {
+    const result = applyWidgetAction("quiz", { ...quiz, phase: "finished" }, { type: "quiz.reset" }, ctx);
+    expect(result.data.phase).toBe("running");
     expect(result.data.currentIndex).toBe(0);
     expect(result.sideEffect).toBe("delete-responses");
   });
 
-  it("throws when advancing an idle quiz", () => {
-    const idle: QuizData = { ...quiz, phase: "idle", currentIndex: 0 };
-    expect(() => applyWidgetAction("quiz", idle, { type: "quiz.next" }, ctx)).toThrow(WidgetActionError);
+  it("throws when advancing a finished quiz", () => {
+    const finished: QuizData = { ...quiz, phase: "finished", currentIndex: 0 };
+    expect(() => applyWidgetAction("quiz", finished, { type: "quiz.next" }, ctx)).toThrow(WidgetActionError);
+  });
+
+  it("setQuestions restarts the quiz running with cleared answers", () => {
+    const result = applyWidgetAction("quiz", quiz, { type: "quiz.setQuestions", questions: quiz.questions }, ctx);
+    expect(result.data.phase).toBe("running");
+    expect(result.sideEffect).toBe("delete-responses");
   });
 
   it("finishes the quiz when advancing past the last question", () => {
@@ -225,7 +241,7 @@ describe("quiz control guards", () => {
 
 describe("cloze", () => {
   const template = "She ___(goes) to school and they ___(play) football.";
-  const running: ClozeData = { title: "Cloze", template, phase: "running" };
+  const running: ClozeData = { title: "Cloze", template, phase: "running", entries: {}, checks: {} };
 
   it("parses numbered blanks and strips answers from the student prompt", () => {
     expect(clozeBlanks(template)).toEqual([
@@ -254,16 +270,63 @@ describe("cloze", () => {
     ).toEqual({ score: 1, maxScore: 2 });
   });
 
-  it("transitions through phases and resets stored responses with the template", () => {
-    expect(applyWidgetAction("cloze", { ...running, phase: "idle" }, { type: "cloze.start" }, ctx).data.phase).toBe("running");
-    expect(applyWidgetAction("cloze", running, { type: "cloze.reveal" }, ctx).data.phase).toBe("revealed");
-    expect(applyWidgetAction("cloze", running, { type: "cloze.finish" }, ctx).data.phase).toBe("finished");
-    expect(applyWidgetAction("cloze", running, { type: "cloze.reset" }, ctx)).toMatchObject({
-      data: { phase: "idle" },
+  it("is live on creation and treats a legacy idle phase as running", () => {
+    expect(validateWidgetData("cloze", createWidgetData("cloze"))).toBeNull();
+    const legacy: ClozeData = { title: "Cloze", template, phase: "idle" };
+    expect(applyWidgetAction("cloze", legacy, { type: "cloze.input", blankId: "b1", value: "goes" }, ctx).data).toMatchObject({
+      phase: "running",
+      entries: { b1: "goes" },
+    });
+  });
+
+  it("stores shared live entries and a per-blank check with the server timestamp", () => {
+    const typed = applyWidgetAction("cloze", running, { type: "cloze.input", blankId: "b2", value: "pla" }, ctx);
+    expect(typed.data.entries).toEqual({ b2: "pla" });
+
+    const checked = applyWidgetAction("cloze", running, { type: "cloze.check", blankId: "b1", value: "  Goes " }, ctx);
+    expect(checked.data.entries).toEqual({ b1: "  Goes " });
+    expect(checked.data.checks).toEqual({ b1: { correct: true, answer: "goes", at: ctx.now } });
+
+    const wrong = applyWidgetAction("cloze", running, { type: "cloze.check", blankId: "b2", value: "plays" }, ctx);
+    expect(wrong.data.checks).toEqual({ b2: { correct: false, answer: "play", at: ctx.now } });
+
+    // Typing again clears the stale check for that blank only.
+    const retyped = applyWidgetAction(
+      "cloze",
+      checked.data,
+      { type: "cloze.input", blankId: "b1", value: "go" },
+      ctx,
+    );
+    expect(retyped.data.checks).toEqual({});
+  });
+
+  it("rejects unknown blanks, non-string values and edits after the reveal", () => {
+    expect(() =>
+      applyWidgetAction("cloze", running, { type: "cloze.check", blankId: "b9", value: "x" }, ctx),
+    ).toThrow(WidgetActionError);
+    expect(() =>
+      applyWidgetAction("cloze", running, { type: "cloze.check", blankId: "b1", value: 5 as unknown as string }, ctx),
+    ).toThrow(WidgetActionError);
+    const revealed: ClozeData = { ...running, phase: "revealed" };
+    expect(() =>
+      applyWidgetAction("cloze", revealed, { type: "cloze.input", blankId: "b1", value: "x" }, ctx),
+    ).toThrow(WidgetActionError);
+  });
+
+  it("transitions through phases and clears entries, checks and responses on reset or template edit", () => {
+    const filled: ClozeData = {
+      ...running,
+      entries: { b1: "goes" },
+      checks: { b1: { correct: true, answer: "goes", at: 1 } },
+    };
+    expect(applyWidgetAction("cloze", filled, { type: "cloze.reveal" }, ctx).data.phase).toBe("revealed");
+    expect(applyWidgetAction("cloze", filled, { type: "cloze.finish" }, ctx).data.phase).toBe("finished");
+    expect(applyWidgetAction("cloze", filled, { type: "cloze.reset" }, ctx)).toMatchObject({
+      data: { phase: "running", entries: {}, checks: {} },
       sideEffect: "delete-responses",
     });
-    expect(applyWidgetAction("cloze", running, { type: "cloze.setTemplate", template: "a ___ b" }, ctx)).toMatchObject({
-      data: { phase: "idle" },
+    expect(applyWidgetAction("cloze", filled, { type: "cloze.setTemplate", template: "a ___ b" }, ctx)).toMatchObject({
+      data: { phase: "running", template: "a ___ b", entries: {}, checks: {} },
       sideEffect: "delete-responses",
     });
     expect(() => applyWidgetAction("cloze", running, { type: "cloze.next" } as unknown as WidgetAction, ctx)).toThrow(
@@ -271,11 +334,42 @@ describe("cloze", () => {
     );
   });
 
-  it("validates the template shape and allows an empty template on creation", () => {
-    expect(validateWidgetData("cloze", { title: "x", template: "", phase: "idle" })).toBeNull();
-    expect(validateWidgetData("cloze", { title: "x", template: "a ___ b", phase: "idle" })).toBeNull();
-    expect(validateWidgetData("cloze", { title: "x", template: 5, phase: "idle" })).not.toBeNull();
+  it("validates the template shape, entries and checks", () => {
+    expect(validateWidgetData("cloze", { title: "x", template: "", phase: "running" })).toBeNull();
+    expect(validateWidgetData("cloze", { title: "x", template: "a ___ b", phase: "running" })).toBeNull();
+    expect(validateWidgetData("cloze", { ...running, entries: { b1: "goes" }, checks: { b1: { correct: true, answer: "goes", at: 5 } } })).toBeNull();
+    expect(validateWidgetData("cloze", { title: "x", template: 5, phase: "running" })).not.toBeNull();
     expect(validateWidgetData("cloze", { title: "x", template: "a", phase: "nope" })).not.toBeNull();
+    expect(validateWidgetData("cloze", { ...running, entries: { b1: 5 } })).not.toBeNull();
+    expect(validateWidgetData("cloze", { ...running, checks: { b1: { correct: "yes", answer: "goes", at: 1 } } })).not.toBeNull();
+  });
+
+  it("checks off the same rules as the old Start button removal: matching and scramble are live too", () => {
+    const matching: MatchingData = {
+      title: "Pairs",
+      phase: "running",
+      round: 0,
+      leftOrder: [0, 1],
+      rightOrder: [1, 0],
+      pairs: [
+        { id: "p1", left: "a", right: "b" },
+        { id: "p2", left: "c", right: "d" },
+      ],
+    };
+    expect(applyWidgetAction("matching", matching, { type: "matching.reset" }, ctx)).toMatchObject({
+      data: { phase: "running", round: 1 },
+      sideEffect: "new-round",
+    });
+    const scramble: ScrambleData = {
+      title: "Scramble",
+      phase: "running",
+      index: 0,
+      items: [{ id: "i1", mode: "scramble", prompt: "a b", answer: "b a" }],
+    };
+    expect(applyWidgetAction("scramble", scramble, { type: "scramble.reset" }, ctx)).toMatchObject({
+      data: { phase: "running", index: 0 },
+    });
+    expect(applyWidgetAction("scramble", scramble, { type: "scramble.next" }, ctx).data.phase).toBe("revealed");
   });
 });
 

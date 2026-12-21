@@ -23,6 +23,7 @@ import type {
 import { findBoard } from "../db/boards";
 import { getBoardSnapshot, getRole } from "../services/boards";
 import { redactElementForRole } from "../services/elementView";
+import { isInteractiveWidgetAction } from "../../shared/widgets";
 import { createElementAsUser, deleteElementAsUser, updateElementAsUser } from "../services/elements";
 import { applyWidgetControl, getWidgetResponses, submitWidgetResponse } from "../services/widgets";
 import { isStrokeDash } from "../../shared/stroke";
@@ -418,8 +419,8 @@ async function handleWidgetControl(
   }
   const control = action as unknown as WidgetAction;
   let guard: Awaited<ReturnType<typeof gate>>;
-  if (control.type === "flashcards.flip") {
-    // Students may flip a flashcard; the service re-checks the same rule.
+  if (isInteractiveWidgetAction(control.type)) {
+    // Shared widget gestures (flip, cloze typing/check) are open to every member; the service re-checks.
     const boardId = sock.data.boardId;
     const userId = sock.data.user.id;
     const role = boardId === undefined ? null : await deps.getRole(boardId, userId);
@@ -455,7 +456,7 @@ async function handleWidgetControl(
   // A control that invalidates stored answers ("delete-responses", "new-round") must hand peers a
   // fresh aggregate; the service reports that through its sideEffect.
   if (result.sideEffect !== null) await emitAggregate(sock, deps, guard.ctx, elementId);
-  ack({ ok: true, rev: result.rev, element: result.element });
+  ack({ ok: true, rev: result.rev, element: redactElementForRole(result.element, guard.ctx.role) });
 }
 
 async function handleWidgetRespond(

@@ -4,21 +4,32 @@
 import { isElementLocked } from "../../shared/elements";
 import { can } from "../../shared/permissions";
 import type { Element, Role } from "../../shared/types";
-import { clozePrompt } from "../../shared/widgets";
+import { clozePrompt, isWidgetKind } from "../../shared/widgets";
+
+/** Widgets no longer have a disabled "idle" state: legacy rows are served as running. */
+export function normalizeWidgetPhase(element: Element): Element {
+  if (!isWidgetKind(element.kind)) return element;
+  if ((element.data as { phase?: unknown }).phase !== "idle") return element;
+  return { ...element, data: { ...element.data, phase: "running" } } as unknown as Element;
+}
 
 export function redactElementForRole(element: Element, role: Role | null): Element {
-  if (isElementLocked(element) && !can(role, "element:lock")) {
-    return { ...element, data: { locked: true } } as unknown as Element;
+  const normalized = normalizeWidgetPhase(element);
+  if (isElementLocked(normalized) && !can(role, "element:lock")) {
+    return { ...normalized, data: { locked: true } } as unknown as Element;
   }
   if (
-    element.kind === "cloze" &&
+    normalized.kind === "cloze" &&
     !can(role, "widget:control") &&
-    element.data.phase !== "revealed" &&
-    element.data.phase !== "finished"
+    normalized.data.phase !== "revealed" &&
+    normalized.data.phase !== "finished"
   ) {
-    return { ...element, data: { ...element.data, template: clozePrompt(element.data.template) } } as unknown as Element;
+    return {
+      ...normalized,
+      data: { ...normalized.data, template: clozePrompt(normalized.data.template) },
+    } as unknown as Element;
   }
-  return element;
+  return normalized;
 }
 
 export function redactElementsForRole(elements: Element[], role: Role | null): Element[] {
