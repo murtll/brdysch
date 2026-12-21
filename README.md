@@ -172,10 +172,10 @@ Server → client: `element.created/updated/deleted`, `widget.aggregate`, `prese
 
 | Widget | Teacher | Student |
 |---|---|---|
-| Quiz | next / reveal / reset, question editor | inline choices, each pick shows right/wrong then a **Next question** button; own score on the last question |
+| Quiz | next / reveal / reset, question editor | inline choices, each pick shows right/wrong then a **Next question** button; own score moves to the widget footer when the quiz is finished, with a green custom tick; reset returns to the first question and clears all answers |
 | Flashcards | next / prev / shuffle, card editor | click the card to flip it (shared live) |
 | Wheel | spin (server picks the segment, deterministic rotation), segment editor | sees the same result |
-| Matching | shuffle / reset, pair editor | inline click-to-pair; a correct pair turns green (both sides) and locks, a wrong pair flashes red for 1 s and stays open |
+| Matching | shuffle / reset, pair editor | inline click-to-pair; selecting a left item highlights only that item, a correct pair turns green (both sides) and locks, a wrong pair flashes red for 1 s and stays open |
 | Word scramble | next / reveal / reset, prompt+answer editor | inline tiles or typing, Enter checks it and advances automatically |
 | Fill the gaps | reveal / reset, `She ___(goes) to school` template editor | shared live blanks visible to teacher and students; Enter checks the blank (green/red), wrong answers raise a 3 s hint with the correct answer that reappears on hover; answers stay hidden until reveal |
 

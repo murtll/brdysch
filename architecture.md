@@ -550,7 +550,7 @@ All widgets render inside `WidgetFrame` (title bar; control strip only when `can
 - Live on creation (`phase` starts `running`; legacy `idle`/`finished` treated as running). Controls: **Next** (`running`, index+1 clamped at the last question), **Reveal** (`running→revealed`), **Reset** (`→running`, index 0, `round+1`, `sideEffect:'delete-responses'`).
 - Participant: the card shows the current question inline; each click upserts one `questionId` answer (`widget.respond`, `round=0`), the server verdict highlights right/wrong and a **Next question** button appears (no automatic advance). Teachers answer like students; only students (`expected`) count toward the aggregate.
 - Scoring: `score = count(correct)`, `maxScore = questions.length`, stored per `(elementId,userId,round=0)` in `widget_responses.payload`.
-- Footer: `responded/expected answered · avgScore/maxScore`; after the last question each participant sees their own score.
+- Footer: when the quiz is finished the participant's own score (`Your score: s/m`) is drawn in the footer with a custom green check in the control-icon style; the teacher-only aggregate footer is not used for quiz (the old `responded/expected · avg · perfect` line is gone).
 ### 16.2 Flashcards (`flashcards`)
 
 - Data: `{title, cards[], order, index, flipped}`.
@@ -568,7 +568,7 @@ All widgets render inside `WidgetFrame` (title bar; control strip only when `can
 
 - Data: `{title, pairs[2..12], round, leftOrder, rightOrder, phase}`.
 - Live on creation. Controls: **Shuffle** (increments `round`, clears that round's responses, shuffles both orders, `sideEffect:'new-round'`), **Reset** (new round, `running`, shuffled, `sideEffect:'new-round'`).
-- Participant: the card shows two columns in `leftOrder`/`rightOrder`; click a left item then a right item → `matching.attempt {leftId, rightId}` (open to every member). A correct pair is appended to `data.resolved` and both sides turn green and become unclickable; a wrong pair sets `data.lastAttempt = {leftId, rightId, correct:false, at}` and flashes red on every client for 1 s, then clears so the pair can be retried.
+- Participant: the card shows two columns in `leftOrder`/`rightOrder`; clicking a left item highlights only that left item (right items share pair ids, so the selection ring must not leak across columns), then a right item → `matching.attempt {leftId, rightId}` (open to every member). A correct pair is appended to `data.resolved` and both sides turn green and become unclickable; a wrong pair sets `data.lastAttempt = {leftId, rightId, correct:false, at}` and flashes red on every client for 1 s, then clears so the pair can be retried.
 - Scoring: there is no submit; `data.resolved` is the solved count (`maxScore = pairs.length`).
 ### 16.5 Word scramble / gap-fill (`scramble`)
 

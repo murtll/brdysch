@@ -11,6 +11,28 @@ import { useUiStore } from "@/store/uiStore";
 import { WidgetFrame } from "@/widgets/WidgetFrame";
 import { useOwnResponse } from "@/widgets/useOwnResponse";
 
+/** Completion mark in the control-icon style: a custom green tick, never an emoji. */
+function QuizDoneMark() {
+  return (
+    <span
+      role="img"
+      aria-label="Quiz complete"
+      title="Quiz complete"
+      className="inline-flex h-5 w-5 shrink-0 items-center justify-center rounded border border-emerald-300 bg-emerald-50 text-emerald-600"
+    >
+      <svg viewBox="0 0 16 16" className="h-3 w-3" fill="none" aria-hidden="true">
+        <path
+          d="M3.2 8.4 L6.4 11.4 L12.8 4.6"
+          stroke="currentColor"
+          strokeWidth="2"
+          strokeLinecap="round"
+          strokeLinejoin="round"
+        />
+      </svg>
+    </span>
+  );
+}
+
 export function QuizWidget({ element }: { element: QuizElement }) {
   const data = element.data;
   const role = useBoardStore((s) => s.role);
@@ -25,10 +47,12 @@ export function QuizWidget({ element }: { element: QuizElement }) {
   const round = data.round ?? 0;
   const own = useOwnResponse(element.id, `${round}:${refreshTick}`);
 
-  // A reset or question edit starts a new round; drop the previous round's local picks and verdicts.
+  // A reset or question edit starts a new round: clear local picks/verdicts and go back to its first question.
   useEffect(() => {
     setPicks({});
     setVerdicts({});
+    setLocalIndex(data.currentIndex);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [round]);
 
   useEffect(() => {
@@ -64,7 +88,11 @@ export function QuizWidget({ element }: { element: QuizElement }) {
     return choice === q.correctIndex;
   };
 
+  const verdictOf = (q: QuizQuestion): boolean | null => isCorrect(q);
   const answeredAll = total > 0 && data.questions.every((q) => ownChoice(q.id) !== null);
+  const finished = answeredAll;
+  const questionAnswered = question !== null && verdictOf(question) !== null;
+  const showScore = own !== null && (answeredAll || (questionAnswered && isLastQuestion));
 
   // A click answers the question currently shown; the server stores and scores it. The card stays
   // on this question so the participant sees whether they were right and can advance deliberately.
@@ -91,10 +119,20 @@ export function QuizWidget({ element }: { element: QuizElement }) {
       .finally(() => setSaving(false));
   };
 
-  const verdictOf = (q: QuizQuestion): boolean | null => isCorrect(q);
-
   return (
-    <WidgetFrame element={element}>
+    <WidgetFrame
+      element={element}
+      footer={
+        showScore && own !== null ? (
+          <>
+            <span className="font-medium text-neutral-700">
+              Your score: {own.score}/{own.maxScore}
+            </span>
+            {finished ? <QuizDoneMark /> : null}
+          </>
+        ) : undefined
+      }
+    >
       <div className="flex min-h-0 flex-1 flex-col gap-2 overflow-auto p-3">
         {total === 0 ? (
           <p className="text-sm text-neutral-500">No questions yet.</p>
@@ -173,11 +211,6 @@ export function QuizWidget({ element }: { element: QuizElement }) {
                   Next question
                 </button>
               </div>
-            ) : null}
-            {answeredAll || (verdictOf(question) !== null && isLastQuestion) ? (
-              <p className="text-xs font-medium text-neutral-700">
-                {own === null ? "All questions answered." : `Your score: ${own.score}/${own.maxScore}`}
-              </p>
             ) : null}
           </>
         )}

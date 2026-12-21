@@ -132,7 +132,7 @@ export function controlSpecs(element: WidgetElement): ControlSpec[] {
 }
 
 function showsAggregate(kind: WidgetKind): boolean {
-  return kind === "quiz" || kind === "scramble";
+  return kind === "scramble";
 }
 
 /** Live aggregate for one widget: cached value first, then REST, then socket pushes. */
@@ -168,9 +168,11 @@ export function useWidgetAggregate(elementId: Id, enabled: boolean): WidgetAggre
 export interface WidgetFrameProps {
   element: WidgetElement;
   children: ReactNode;
+  /** Replaces the default aggregate footer; rendered for every role, not just teachers. */
+  footer?: ReactNode;
 }
 
-export function WidgetFrame({ element, children }: WidgetFrameProps) {
+export function WidgetFrame({ element, children, footer }: WidgetFrameProps) {
   const role = useBoardStore((s) => s.role);
   const connection = useBoardStore((s) => s.connection);
   const pushToast = useUiStore((s) => s.pushToast);
@@ -234,7 +236,11 @@ export function WidgetFrame({ element, children }: WidgetFrameProps) {
 
       <div className="relative flex min-h-0 flex-1 flex-col overflow-hidden">{children}</div>
 
-      {showControls && aggregate !== null ? (
+      {footer !== undefined ? (
+        <footer className="flex shrink-0 flex-wrap items-center gap-x-2 gap-y-1 border-t border-neutral-200 bg-neutral-50 px-3 py-1.5 text-[11px] text-neutral-600">
+          {footer}
+        </footer>
+      ) : showControls && aggregate !== null ? (
         <footer className="flex shrink-0 flex-wrap items-center gap-x-3 gap-y-1 border-t border-neutral-200 bg-neutral-50 px-3 py-1.5 text-[11px] text-neutral-600">
           <span>
             {aggregate.responded}/{aggregate.expected} answered

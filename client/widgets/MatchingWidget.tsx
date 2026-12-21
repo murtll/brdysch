@@ -1,5 +1,5 @@
 import { useEffect, useState } from "react";
-import { ArrowRight, Check } from "lucide-react";
+import { Check } from "lucide-react";
 
 import { can } from "@shared/permissions";
 import type { Id, MatchPair, MatchingElement } from "@shared/types";
@@ -79,12 +79,15 @@ export function MatchingWidget({ element }: { element: MatchingElement }) {
   const flashKey = (pairId: Id): number =>
     flashing !== null && (flashing.leftId === pairId || flashing.rightId === pairId) ? flashing.at : 0;
 
-  const itemClass = (pair: MatchPair): string => {
+  const itemClass = (pair: MatchPair, side: "left" | "right"): string => {
     if (resolved.has(pair.id)) return "border-emerald-300 bg-emerald-50 text-emerald-900";
     if (flashing !== null && (flashing.leftId === pair.id || flashing.rightId === pair.id)) {
       return "matching-wrong-flash border-red-400 bg-red-50 text-red-900";
     }
-    if (selectedLeft === pair.id) return "border-blue-400 bg-blue-50 text-blue-900 ring-2 ring-blue-400";
+    // Both columns share pair ids, so the selection ring belongs to the left side only.
+    if (side === "left" && selectedLeft === pair.id) {
+      return "border-blue-400 bg-blue-50 text-blue-900 ring-2 ring-blue-400";
+    }
     return "border-neutral-200 bg-white text-neutral-800";
   };
 
@@ -115,7 +118,7 @@ export function MatchingWidget({ element }: { element: MatchingElement }) {
                         onClick={() => pickLeft(pair.id)}
                         className={[
                           "flex w-full items-center gap-1 truncate rounded border px-2 py-1 text-left text-sm transition-colors",
-                          itemClass(pair),
+                          itemClass(pair, "left"),
                           editable && !solved ? "cursor-pointer hover:border-neutral-400" : "cursor-default disabled:opacity-90",
                         ].join(" ")}
                       >
@@ -142,13 +145,10 @@ export function MatchingWidget({ element }: { element: MatchingElement }) {
                         onClick={() => pickRight(pair.id)}
                         className={[
                           "flex w-full items-center gap-1 truncate rounded border px-2 py-1 text-left text-sm transition-colors",
-                          itemClass(pair),
+                          itemClass(pair, "right"),
                           editable && !solved ? "cursor-pointer hover:border-neutral-400" : "cursor-default disabled:opacity-90",
                         ].join(" ")}
                       >
-                        {selectedLeft !== null && !solved ? (
-                          <ArrowRight className="h-3 w-3 shrink-0 text-neutral-400" aria-hidden />
-                        ) : null}
                         <span className="min-w-0 flex-1 truncate">{pair.right}</span>
                         {solved ? <Check className="h-3.5 w-3.5 shrink-0 text-emerald-600" aria-hidden /> : null}
                       </button>
