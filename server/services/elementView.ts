@@ -1,10 +1,10 @@
 // What a given role is allowed to receive for an element. Students must not see locked fragments
-// or cloze answers before the reveal; the server strips both before the payload leaves the process.
+// or fill-the-gaps answers before the reveal; the server strips both before the payload leaves the process.
 
 import { isElementLocked } from "../../shared/elements";
 import { can } from "../../shared/permissions";
 import type { Element, Role } from "../../shared/types";
-import { clozePrompt, isWidgetKind, normalizeWidgetData } from "../../shared/widgets";
+import { fillGapsPrompt, isWidgetKind, normalizeWidgetData } from "../../shared/widgets";
 
 /** Widgets no longer have disabled "idle"/"finished" phases: legacy rows are normalized on read. */
 export function normalizeWidgetPhase(element: Element): Element {
@@ -20,13 +20,13 @@ export function redactElementForRole(element: Element, role: Role | null): Eleme
     return { ...normalized, data: { locked: true } } as unknown as Element;
   }
   if (
-    normalized.kind === "cloze" &&
+    normalized.kind === "fill-gaps" &&
     !can(role, "widget:control") &&
     normalized.data.phase !== "revealed"
   ) {
     return {
       ...normalized,
-      data: { ...normalized.data, template: clozePrompt(normalized.data.template) },
+      data: { ...normalized.data, template: fillGapsPrompt(normalized.data.template) },
     } as unknown as Element;
   }
   return normalized;

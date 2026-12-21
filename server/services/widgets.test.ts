@@ -17,7 +17,7 @@ const STUDENT: Id = "user-student";
 const QUIZ_ID = "el-quiz";
 const MATCHING_ID = "el-matching";
 const SCRAMBLE_ID = "el-scramble";
-const CLOZE_ID = "el-cloze";
+const FILL_GAPS_ID = "el-fillGaps";
 
 let schema: TestSchema;
 let store: typeof DbModule;
@@ -113,7 +113,7 @@ beforeAll(async () => {
     }),
   );
   await elementsDb.insertElementRow(
-    widget("cloze", CLOZE_ID, { title: "Gaps", phase: "running", template: "She ___(goes) to school. They ___(play)." }),
+    widget("fill-gaps", FILL_GAPS_ID, { title: "Gaps", phase: "running", template: "She ___(goes) to school. They ___(play)." }),
   );
   await elementsDb.insertElementRow(
     widget("scramble", SCRAMBLE_ID, {
@@ -183,20 +183,20 @@ describe("scoring a valid response", () => {
     expect(result.aggregate).toMatchObject({ round: 1, avgScore: 2, maxScore: 3, correctCount: 0 });
   });
 
-  it("scores cloze blanks against the template answers and rejects malformed cloze payloads", async () => {
+  it("scores fill-gaps blanks against the template answers and rejects malformed payloads", async () => {
     const ok = await respond(
-      { kind: "cloze", answers: [{ blankId: "b1", response: "goes" }, { blankId: "b2", response: "played" }] },
-      CLOZE_ID,
+      { kind: "fill-gaps", answers: [{ blankId: "b1", response: "goes" }, { blankId: "b2", response: "played" }] },
+      FILL_GAPS_ID,
     );
     expect(ok).toMatchObject({ ok: true });
     if (ok.ok) expect(ok.aggregate).toMatchObject({ avgScore: 1, maxScore: 2, responded: 1 });
 
     for (const bad of [
-      { kind: "cloze", answers: null },
-      { kind: "cloze", answers: [{}] },
-      { kind: "cloze", answers: [{ blankId: "b1", response: 5 }] },
+      { kind: "fill-gaps", answers: null },
+      { kind: "fill-gaps", answers: [{}] },
+      { kind: "fill-gaps", answers: [{ blankId: "b1", response: 5 }] },
     ]) {
-      expect(await respond(bad as unknown as WidgetResponsePayload, CLOZE_ID)).toEqual({ ok: false, error: "validation_error" });
+      expect(await respond(bad as unknown as WidgetResponsePayload, FILL_GAPS_ID)).toEqual({ ok: false, error: "validation_error" });
     }
   });
 
@@ -304,43 +304,77 @@ describe("response guards", () => {
     expect(closed).toEqual({ ok: false, error: "conflict" });
   });
 
-  it("merges concurrent cloze edits instead of dropping the second writer", async () => {
+  it("merges concurrent fill-gaps edits instead of dropping the second writer", async () => {
     const [first, second] = await Promise.all([
       widgets.applyWidgetControl({
         userId: STUDENT,
         boardId: BOARD,
-        elementId: CLOZE_ID,
-        action: { type: "cloze.input", blankId: "b1", value: "goes" },
+        elementId: FILL_GAPS_ID,
+        action: { type: "fill-gaps.input", blankId: "b1", value: "goes" },
       }),
       widgets.applyWidgetControl({
         userId: TEACHER,
         boardId: BOARD,
-        elementId: CLOZE_ID,
-        action: { type: "cloze.input", blankId: "b2", value: "play" },
+        elementId: FILL_GAPS_ID,
+        action: { type: "fill-gaps.input", blankId: "b2", value: "play" },
       }),
     ]);
     expect(first).toMatchObject({ ok: true });
     expect(second).toMatchObject({ ok: true });
-    const stored = await elementsDb.findElement(CLOZE_ID);
+    const stored = await elementsDb.findElement(FILL_GAPS_ID);
     expect(stored?.data).toMatchObject({ entries: { b1: "goes", b2: "play" } });
   });
 
-  it("lets the teacher check a cloze blank and keeps teacher practice out of the aggregate", async () => {
+  it("locks a checked fill-gaps blank until the widget is reset", async () => {
+    const checked = await widgets.applyWidgetControl({
+      userId: STUDENT,
+      boardId: BOARD,
+      elementId: FILL_GAPS_ID,
+      action: { type: "fill-gaps.check", blankId: "b1", value: "goes" },
+    });
+    expect(checked).toMatchObject({ ok: true });
+
+    const retype = await widgets.applyWidgetControl({
+      userId: TEACHER,
+      boardId: BOARD,
+      elementId: FILL_GAPS_ID,
+      action: { type: "fill-gaps.input", blankId: "b1", value: "went" },
+    });
+    expect(retype).toEqual({ ok: false, error: "conflict" });
+
+    const reset = await widgets.applyWidgetControl({
+      userId: TEACHER,
+      boardId: BOARD,
+      elementId: FILL_GAPS_ID,
+      action: { type: "fill-gaps.reset" },
+    });
+    expect(reset).toMatchObject({ ok: true });
+
+    const afterReset = await widgets.applyWidgetControl({
+      userId: STUDENT,
+      boardId: BOARD,
+      elementId: FILL_GAPS_ID,
+      action: { type: "fill-gaps.input", blankId: "b1", value: "went" },
+    });
+    expect(afterReset).toMatchObject({ ok: true });
+  });
+
+  it("lets the teacher check a fill-gaps blank and keeps teacher practice out of the aggregate", async () => {
     const checked = await widgets.applyWidgetControl({
       userId: TEACHER,
       boardId: BOARD,
-      elementId: CLOZE_ID,
-      action: { type: "cloze.check", blankId: "b1", value: "goes" },
+      elementId: FILL_GAPS_ID,
+      action: { type: "fill-gaps.check", blankId: "b1", value: "goes" },
     });
     expect(checked).toMatchObject({ ok: true });
-    const stored = await elementsDb.findElement(CLOZE_ID);
+    const stored = await elementsDb.findElement(FILL_GAPS_ID);
     expect(stored?.data).toMatchObject({ checks: { b1: { correct: true, answer: "goes" } } });
 
     const teacherResponse = await widgets.submitWidgetResponse({
       userId: TEACHER,
       boardId: BOARD,
-      elementId: CLOZE_ID,
-      response: { kind: "cloze", answers: [{ blankId: "b1", response: "goes" }] },
+      elementId: FILL_GAPS_ID,
+      response: { kind: "fill-gaps", answers: [{ blankId: "b1", response: "goes" }] },
     });
     expect(teacherResponse).toMatchObject({ ok: true });
     if (teacherResponse.ok) expect(teacherResponse.aggregate).toMatchObject({ responded: 0, expected: 1 });

@@ -304,7 +304,7 @@ describe("element.create", () => {
   });
 });
 
-describe("locked fragments and cloze answers", () => {
+describe("locked fragments and fill-gaps answers", () => {
   it("hides a locked element's data from students and refuses their edits and deletes", async () => {
     await joinSocket(teacherSock);
     await joinSocket(studentSock);
@@ -340,12 +340,12 @@ describe("locked fragments and cloze answers", () => {
     expect(remove).toEqual({ ok: false, error: "forbidden" });
   });
 
-  it("strips cloze answers for students until the teacher reveals them", async () => {
+  it("strips fill-gaps answers for students until the teacher reveals them", async () => {
     await joinSocket(teacherSock);
     await joinSocket(studentSock);
     const [created] = await teacherSock.send("element.create", {
-      element: createElement("cloze", {
-        id: "el-cloze",
+      element: createElement("fill-gaps", {
+        id: "el-fillGaps",
         boardId: BOARD,
         createdBy: TEACHER.id,
         x: 0,
@@ -358,17 +358,17 @@ describe("locked fragments and cloze answers", () => {
     const studentView = studentSock.payloads("element.created")[0] as { element: Element };
     expect(studentView.element.data).toMatchObject({ template: "She ___ to school.", phase: "running" });
 
-    await teacherSock.send("widget.control", { elementId: "el-cloze", action: { type: "cloze.reveal" } });
+    await teacherSock.send("widget.control", { elementId: "el-fillGaps", action: { type: "fill-gaps.reveal" } });
     const revealed = studentSock.payloads("element.updated").at(-1) as { element: Element };
     expect(revealed.element.data).toMatchObject({ template: "She ___(goes) to school.", phase: "revealed" });
   });
 
-  it("accepts cloze typing and checks from a student without leaking the key in the ack", async () => {
+  it("accepts fill-gaps typing and checks from a student without leaking the key in the ack", async () => {
     await joinSocket(teacherSock);
     await joinSocket(studentSock);
     const [created] = await teacherSock.send("element.create", {
-      element: createElement("cloze", {
-        id: "el-cloze-live",
+      element: createElement("fill-gaps", {
+        id: "el-fillGaps-live",
         boardId: BOARD,
         createdBy: TEACHER.id,
         x: 0,
@@ -379,8 +379,8 @@ describe("locked fragments and cloze answers", () => {
     expect(created).toMatchObject({ ok: true });
 
     const [typed] = await studentSock.send("widget.control", {
-      elementId: "el-cloze-live",
-      action: { type: "cloze.input", blankId: "b1", value: "go" },
+      elementId: "el-fillGaps-live",
+      action: { type: "fill-gaps.input", blankId: "b1", value: "go" },
     });
     expect(typed).toMatchObject({ ok: true, element: { data: { phase: "running", entries: { b1: "go" } } } });
     // The student's own ack and the teacher's broadcast never include the answer key.
@@ -389,8 +389,8 @@ describe("locked fragments and cloze answers", () => {
     expect(teacherView.element.data).toMatchObject({ template: "She ___(goes) to school and they ___(play)." });
 
     const [checked] = await studentSock.send("widget.control", {
-      elementId: "el-cloze-live",
-      action: { type: "cloze.check", blankId: "b1", value: "go" },
+      elementId: "el-fillGaps-live",
+      action: { type: "fill-gaps.check", blankId: "b1", value: "go" },
     });
     expect(checked).toMatchObject({ ok: true });
     expect((checked as MutOk).element?.data).toMatchObject({
@@ -400,8 +400,8 @@ describe("locked fragments and cloze answers", () => {
 
     // Structural controls (reset, reveal, template edits) stay teacher-only for students.
     const [reset] = await studentSock.send("widget.control", {
-      elementId: "el-cloze-live",
-      action: { type: "cloze.reset" },
+      elementId: "el-fillGaps-live",
+      action: { type: "fill-gaps.reset" },
     });
     expect(reset).toEqual({ ok: false, error: "forbidden" });
   });
@@ -519,14 +519,14 @@ describe("automatic answer checks and student gestures", () => {
   });
 });
 
-describe("cloze creation", () => {
-  it("accepts a default cloze element straight from the picker", async () => {
+describe("fill-gaps creation", () => {
+  it("accepts a default fill-gaps element straight from the picker", async () => {
     await joinSocket(teacherSock);
     const [ack] = await teacherSock.send("element.create", {
-      element: createElement("cloze", { id: "el-cloze-new", boardId: BOARD, createdBy: TEACHER.id, x: 0, y: 0 }),
+      element: createElement("fill-gaps", { id: "el-fillGaps-new", boardId: BOARD, createdBy: TEACHER.id, x: 0, y: 0 }),
     });
     expect(ack).toMatchObject({ ok: true });
-    expect((ack as MutOk).element).toMatchObject({ kind: "cloze" });
+    expect((ack as MutOk).element).toMatchObject({ kind: "fill-gaps" });
   });
 });
 

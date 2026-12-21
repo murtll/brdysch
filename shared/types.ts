@@ -130,10 +130,10 @@ export type ElementKind =
   | "wheel"
   | "matching"
   | "scramble"
-  | "cloze"
+  | "fill-gaps"
   | "timer";
 
-export type WidgetKind = "quiz" | "flashcards" | "wheel" | "matching" | "scramble" | "cloze" | "timer";
+export type WidgetKind = "quiz" | "flashcards" | "wheel" | "matching" | "scramble" | "fill-gaps" | "timer";
 
 export interface ElementBase {
   id: Id;
@@ -299,14 +299,14 @@ export interface ScrambleData {
   round?: number;
 }
 
-export interface ClozeCheck {
+export interface FillGapsCheck {
   correct: boolean;
   /** Correct answer for the blank, returned with the check so clients can show the hint. */
   answer: string;
   /** Server timestamp of the check; drives the 3-second hint animation on every client. */
   at: number;
 }
-export interface ClozeData {
+export interface FillGapsData {
   title: string;
   template: string;
   /** "idle"/"finished" are legacy values; elements are live and end at "revealed". */
@@ -314,7 +314,7 @@ export interface ClozeData {
   /** Shared live answers per blank id; absent on older elements. */
   entries?: Record<Id, string>;
   /** Last check result per blank id; absent on older elements. */
-  checks?: Record<Id, ClozeCheck>;
+  checks?: Record<Id, FillGapsCheck>;
   /** Bumped by reset and template edits; absent on older elements. Lets clients drop stale local drafts. */
   round?: number;
 }
@@ -350,9 +350,9 @@ export interface ScrambleElement extends ElementBase {
   kind: "scramble";
   data: ScrambleData;
 }
-export interface ClozeElement extends ElementBase {
-  kind: "cloze";
-  data: ClozeData;
+export interface FillGapsElement extends ElementBase {
+  kind: "fill-gaps";
+  data: FillGapsData;
 }
 export interface TimerElement extends ElementBase {
   kind: "timer";
@@ -365,7 +365,7 @@ export type WidgetElement =
   | WheelElement
   | MatchingElement
   | ScrambleElement
-  | ClozeElement
+  | FillGapsElement
   | TimerElement;
 
 export type Element =
@@ -405,11 +405,11 @@ export type WidgetAction =
   | { type: "scramble.reveal" }
   | { type: "scramble.reset" }
   | { type: "scramble.setItems"; items: ScrambleItem[] }
-  | { type: "cloze.reveal" }
-  | { type: "cloze.reset" }
-  | { type: "cloze.setTemplate"; template: string }
-  | { type: "cloze.input"; blankId: Id; value: string }
-  | { type: "cloze.check"; blankId: Id; value: string }
+  | { type: "fill-gaps.reveal" }
+  | { type: "fill-gaps.reset" }
+  | { type: "fill-gaps.setTemplate"; template: string }
+  | { type: "fill-gaps.input"; blankId: Id; value: string }
+  | { type: "fill-gaps.check"; blankId: Id; value: string }
   | { type: "timer.start" }
   | { type: "timer.pause" }
   | { type: "timer.reset" }
@@ -420,7 +420,7 @@ export type WidgetResponsePayload =
   | { kind: "quiz"; answers: { questionId: Id; choiceIndex: number }[] }
   | { kind: "matching"; matches: { leftId: Id; rightId: Id }[] }
   | { kind: "scramble"; items: { itemId: Id; response: string }[] }
-  | { kind: "cloze"; answers: { blankId: Id; response: string }[] };
+  | { kind: "fill-gaps"; answers: { blankId: Id; response: string }[] };
 
 export interface WidgetResponse {
   boardId: Id;

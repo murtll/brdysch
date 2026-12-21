@@ -1,6 +1,6 @@
 import type { WidgetElement } from "@shared/types";
 
-import { ClozeWidget } from "@/widgets/ClozeWidget";
+import { FillGapsWidget } from "@/widgets/FillGapsWidget";
 import { FlashcardsWidget } from "@/widgets/FlashcardsWidget";
 import { MatchingWidget } from "@/widgets/MatchingWidget";
 import { QuizWidget } from "@/widgets/QuizWidget";
@@ -20,8 +20,8 @@ export function WidgetView({ element }: { element: WidgetElement }) {
       return <MatchingWidget element={element} />;
     case "scramble":
       return <ScrambleWidget element={element} />;
-    case "cloze":
-      return <ClozeWidget element={element} />;
+    case "fill-gaps":
+      return <FillGapsWidget element={element} />;
     case "timer":
       return <TimerWidget element={element} />;
   }

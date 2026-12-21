@@ -1,14 +1,14 @@
 import { describe, expect, it } from "vitest";
 
-import type { ClozeData, FlashcardsData, MatchingData, QuizData, ScrambleData, TimerData, WidgetAction } from "./types";
+import type { FillGapsData, FlashcardsData, MatchingData, QuizData, ScrambleData, TimerData, WidgetAction } from "./types";
 import {
   WidgetActionError,
   applyWidgetAction,
   createWidgetData,
   normalizeWidgetData,
-  clozeBlanks,
-  clozeParts,
-  clozePrompt,
+  fillGapsBlanks,
+  fillGapsParts,
+  fillGapsPrompt,
   normalizeAnswer,
   pickWheelIndex,
   scoreResponse,
@@ -232,7 +232,7 @@ describe("quiz control guards", () => {
     // Legacy rows arrive from the database untyped, so the casts mirror what storage can hold.
     expect(normalizeWidgetData("quiz", { ...quiz, phase: "idle" } as QuizData).phase).toBe("running");
     expect(normalizeWidgetData("quiz", { ...quiz, phase: "finished" } as unknown as QuizData).phase).toBe("revealed");
-    expect(normalizeWidgetData("cloze", { title: "x", template: "a ___ b", phase: "finished" } as unknown as ClozeData).phase).toBe("revealed");
+    expect(normalizeWidgetData("fill-gaps", { title: "x", template: "a ___ b", phase: "finished" } as unknown as FillGapsData).phase).toBe("revealed");
     expect(normalizeWidgetData("matching", {
       title: "Pairs", pairs: [], round: 0, leftOrder: [], rightOrder: [], phase: "finished",
     } as unknown as MatchingData).phase).toBe("running");
@@ -251,17 +251,17 @@ describe("quiz control guards", () => {
   });
 });
 
-describe("cloze", () => {
+describe("fill-gaps", () => {
   const template = "She ___(goes) to school and they ___(play) football.";
-  const running: ClozeData = { title: "Cloze", template, phase: "running", entries: {}, checks: {} };
+  const running: FillGapsData = { title: "Fill the gaps", template, phase: "running", entries: {}, checks: {} };
 
   it("parses numbered blanks and strips answers from the student prompt", () => {
-    expect(clozeBlanks(template)).toEqual([
+    expect(fillGapsBlanks(template)).toEqual([
       { id: "b1", answer: "goes" },
       { id: "b2", answer: "play" },
     ]);
-    expect(clozePrompt(template)).toBe("She ___ to school and they ___ football.");
-    expect(clozeParts("a ___(x) b ___ c")).toEqual([
+    expect(fillGapsPrompt(template)).toBe("She ___ to school and they ___ football.");
+    expect(fillGapsParts("a ___(x) b ___ c")).toEqual([
       { kind: "text", text: "a " },
       { kind: "blank", blank: { id: "b1", answer: "x" } },
       { kind: "text", text: " b " },
@@ -272,8 +272,8 @@ describe("cloze", () => {
 
   it("scores each blank 1 or 0 after normalising case and spacing", () => {
     expect(
-      scoreResponse("cloze", running, {
-        kind: "cloze",
+      scoreResponse("fill-gaps", running, {
+        kind: "fill-gaps",
         answers: [
           { blankId: "b1", response: "  GOES " },
           { blankId: "b2", response: "plays" },
@@ -283,76 +283,80 @@ describe("cloze", () => {
   });
 
   it("is live on creation and treats a legacy idle phase as running", () => {
-    expect(validateWidgetData("cloze", createWidgetData("cloze"))).toBeNull();
-    const legacy: ClozeData = { title: "Cloze", template, phase: "idle" };
-    expect(applyWidgetAction("cloze", legacy, { type: "cloze.input", blankId: "b1", value: "goes" }, ctx).data).toMatchObject({
+    expect(validateWidgetData("fill-gaps", createWidgetData("fill-gaps"))).toBeNull();
+    const legacy: FillGapsData = { title: "FillGaps", template, phase: "idle" };
+    expect(applyWidgetAction("fill-gaps", legacy, { type: "fill-gaps.input", blankId: "b1", value: "goes" }, ctx).data).toMatchObject({
       phase: "running",
       entries: { b1: "goes" },
     });
   });
 
   it("stores shared live entries and a per-blank check with the server timestamp", () => {
-    const typed = applyWidgetAction("cloze", running, { type: "cloze.input", blankId: "b2", value: "pla" }, ctx);
+    const typed = applyWidgetAction("fill-gaps", running, { type: "fill-gaps.input", blankId: "b2", value: "pla" }, ctx);
     expect(typed.data.entries).toEqual({ b2: "pla" });
 
-    const checked = applyWidgetAction("cloze", running, { type: "cloze.check", blankId: "b1", value: "  Goes " }, ctx);
+    const checked = applyWidgetAction("fill-gaps", running, { type: "fill-gaps.check", blankId: "b1", value: "  Goes " }, ctx);
     expect(checked.data.entries).toEqual({ b1: "  Goes " });
     expect(checked.data.checks).toEqual({ b1: { correct: true, answer: "goes", at: ctx.now } });
 
-    const wrong = applyWidgetAction("cloze", running, { type: "cloze.check", blankId: "b2", value: "plays" }, ctx);
+    const wrong = applyWidgetAction("fill-gaps", running, { type: "fill-gaps.check", blankId: "b2", value: "plays" }, ctx);
     expect(wrong.data.checks).toEqual({ b2: { correct: false, answer: "play", at: ctx.now } });
 
-    // Typing again clears the stale check for that blank only.
-    const retyped = applyWidgetAction(
-      "cloze",
-      checked.data,
-      { type: "cloze.input", blankId: "b1", value: "go" },
-      ctx,
-    );
-    expect(retyped.data.checks).toEqual({});
+    // A checked blank is locked: neither typing nor a second check is accepted until a reset.
+    expect(() =>
+      applyWidgetAction("fill-gaps", checked.data, { type: "fill-gaps.input", blankId: "b1", value: "go" }, ctx),
+    ).toThrow(WidgetActionError);
+    expect(() =>
+      applyWidgetAction("fill-gaps", wrong.data, { type: "fill-gaps.check", blankId: "b2", value: "play" }, ctx),
+    ).toThrow(WidgetActionError);
+    // The other blank stays open until it too is checked.
+    expect(applyWidgetAction("fill-gaps", checked.data, { type: "fill-gaps.input", blankId: "b2", value: "play" }, ctx).data.entries).toEqual({
+      b1: "  Goes ",
+      b2: "play",
+    });
   });
 
   it("rejects unknown blanks, non-string values and edits after the reveal", () => {
     expect(() =>
-      applyWidgetAction("cloze", running, { type: "cloze.check", blankId: "b9", value: "x" }, ctx),
+      applyWidgetAction("fill-gaps", running, { type: "fill-gaps.check", blankId: "b9", value: "x" }, ctx),
     ).toThrow(WidgetActionError);
     expect(() =>
-      applyWidgetAction("cloze", running, { type: "cloze.check", blankId: "b1", value: 5 as unknown as string }, ctx),
+      applyWidgetAction("fill-gaps", running, { type: "fill-gaps.check", blankId: "b1", value: 5 as unknown as string }, ctx),
     ).toThrow(WidgetActionError);
-    const revealed: ClozeData = { ...running, phase: "revealed" };
+    const revealed: FillGapsData = { ...running, phase: "revealed" };
     expect(() =>
-      applyWidgetAction("cloze", revealed, { type: "cloze.input", blankId: "b1", value: "x" }, ctx),
+      applyWidgetAction("fill-gaps", revealed, { type: "fill-gaps.input", blankId: "b1", value: "x" }, ctx),
     ).toThrow(WidgetActionError);
   });
 
   it("transitions through phases and clears entries, checks and responses on reset or template edit", () => {
-    const filled: ClozeData = {
+    const filled: FillGapsData = {
       ...running,
       entries: { b1: "goes" },
       checks: { b1: { correct: true, answer: "goes", at: 1 } },
     };
-    expect(applyWidgetAction("cloze", filled, { type: "cloze.reveal" }, ctx).data.phase).toBe("revealed");
-    expect(applyWidgetAction("cloze", filled, { type: "cloze.reset" }, ctx)).toMatchObject({
+    expect(applyWidgetAction("fill-gaps", filled, { type: "fill-gaps.reveal" }, ctx).data.phase).toBe("revealed");
+    expect(applyWidgetAction("fill-gaps", filled, { type: "fill-gaps.reset" }, ctx)).toMatchObject({
       data: { phase: "running", entries: {}, checks: {} },
       sideEffect: "delete-responses",
     });
-    expect(applyWidgetAction("cloze", filled, { type: "cloze.setTemplate", template: "a ___ b" }, ctx)).toMatchObject({
+    expect(applyWidgetAction("fill-gaps", filled, { type: "fill-gaps.setTemplate", template: "a ___ b" }, ctx)).toMatchObject({
       data: { phase: "running", template: "a ___ b", entries: {}, checks: {} },
       sideEffect: "delete-responses",
     });
-    expect(() => applyWidgetAction("cloze", running, { type: "cloze.next" } as unknown as WidgetAction, ctx)).toThrow(
+    expect(() => applyWidgetAction("fill-gaps", running, { type: "fill-gaps.next" } as unknown as WidgetAction, ctx)).toThrow(
       WidgetActionError,
     );
   });
 
   it("validates the template shape, entries and checks", () => {
-    expect(validateWidgetData("cloze", { title: "x", template: "", phase: "running" })).toBeNull();
-    expect(validateWidgetData("cloze", { title: "x", template: "a ___ b", phase: "running" })).toBeNull();
-    expect(validateWidgetData("cloze", { ...running, entries: { b1: "goes" }, checks: { b1: { correct: true, answer: "goes", at: 5 } } })).toBeNull();
-    expect(validateWidgetData("cloze", { title: "x", template: 5, phase: "running" })).not.toBeNull();
-    expect(validateWidgetData("cloze", { title: "x", template: "a", phase: "nope" })).not.toBeNull();
-    expect(validateWidgetData("cloze", { ...running, entries: { b1: 5 } })).not.toBeNull();
-    expect(validateWidgetData("cloze", { ...running, checks: { b1: { correct: "yes", answer: "goes", at: 1 } } })).not.toBeNull();
+    expect(validateWidgetData("fill-gaps", { title: "x", template: "", phase: "running" })).toBeNull();
+    expect(validateWidgetData("fill-gaps", { title: "x", template: "a ___ b", phase: "running" })).toBeNull();
+    expect(validateWidgetData("fill-gaps", { ...running, entries: { b1: "goes" }, checks: { b1: { correct: true, answer: "goes", at: 5 } } })).toBeNull();
+    expect(validateWidgetData("fill-gaps", { title: "x", template: 5, phase: "running" })).not.toBeNull();
+    expect(validateWidgetData("fill-gaps", { title: "x", template: "a", phase: "nope" })).not.toBeNull();
+    expect(validateWidgetData("fill-gaps", { ...running, entries: { b1: 5 } })).not.toBeNull();
+    expect(validateWidgetData("fill-gaps", { ...running, checks: { b1: { correct: "yes", answer: "goes", at: 1 } } })).not.toBeNull();
   });
 
   it("checks off the same rules as the old Start button removal: matching and scramble are live too", () => {

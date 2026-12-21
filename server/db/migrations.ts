@@ -151,4 +151,10 @@ CREATE TABLE IF NOT EXISTS widget_responses (
   PRIMARY KEY (element_id, user_id, round)
 );
 CREATE INDEX IF NOT EXISTS idx_widget_responses_board ON widget_responses (board_id, element_id);
+
+-- The cloze widget was renamed to fill-gaps; older rows keep their data, only the kind moves.
+UPDATE elements SET kind = 'fill-gaps' WHERE kind = 'cloze';
+UPDATE widget_responses
+   SET payload = jsonb_set(payload, '{kind}', '"fill-gaps"')
+ WHERE payload->>'kind' = 'cloze';
 `;

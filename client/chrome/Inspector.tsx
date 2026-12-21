@@ -13,7 +13,7 @@ import { can } from "@shared/permissions";
 import type {
   ArrowElement,
   AudioElement,
-  ClozeElement,
+  FillGapsElement,
   Element,
   ElementPatch,
   Flashcard,
@@ -37,7 +37,7 @@ import type {
   WidgetElement,
 } from "@shared/types";
 import type { StrokeDash } from "@shared/stroke";
-import { clozeBlanks, formatDuration, timerModeOf, type TimerMode } from "@shared/widgets";
+import { fillGapsBlanks, formatDuration, timerModeOf, type TimerMode } from "@shared/widgets";
 import { clsx } from "clsx";
 import {
   ArrowDownToLine,
@@ -1218,19 +1218,19 @@ function ScrambleEditor({
   );
 }
 
-function ClozeEditor({
+function FillGapsEditor({
   element,
   disabled,
   controlDisabled,
   patch,
-}: EditorProps<ClozeElement> & { controlDisabled: boolean }) {
+}: EditorProps<FillGapsElement> & { controlDisabled: boolean }) {
   const [template, setTemplate] = useState(element.data.template);
   useEffect(() => setTemplate(element.data.template), [element.data.template]);
-  const blanks = clozeBlanks(template);
+  const blanks = fillGapsBlanks(template);
 
   const commit = (next: string) => {
     setTemplate(next);
-    void emitWidgetControl(element.id, { type: "cloze.setTemplate", template: next });
+    void emitWidgetControl(element.id, { type: "fill-gaps.setTemplate", template: next });
   };
 
   return (
@@ -1329,8 +1329,8 @@ function WidgetEditor({
       return (
         <ScrambleEditor element={element} disabled={disabled} controlDisabled={controlDisabled} patch={patch} />
       );
-    case "cloze":
-      return <ClozeEditor element={element} disabled={disabled} controlDisabled={controlDisabled} patch={patch} />;
+    case "fill-gaps":
+      return <FillGapsEditor element={element} disabled={disabled} controlDisabled={controlDisabled} patch={patch} />;
     case "timer":
       return <TimerEditor element={element} disabled={disabled} controlDisabled={controlDisabled} patch={patch} />;
     default:
@@ -1345,7 +1345,7 @@ const WIDGET_ONLY_RESPONDER: Record<string, true> = {
   wheel: true,
   matching: true,
   scramble: true,
-  cloze: true,
+  "fill-gaps": true,
   timer: true,
 };
 

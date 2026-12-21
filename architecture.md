@@ -76,7 +76,7 @@ client/:   main.tsx App.tsx routes.tsx index.css                                
                      ImageView,AudioView,VideoView,TextEditor}.tsx                      [C]
            media/{MediaDialog.tsx,useMediaRecorder.ts,uploadMedia.ts}                   [C]
            widgets/{WidgetView,WidgetFrame,QuizWidget,FlashcardsWidget,WheelWidget,
-                    MatchingWidget,ClozeWidget,ScrambleWidget,TimerWidget,WidgetPicker}.tsx [D]
+                    MatchingWidget,FillGapsWidget,ScrambleWidget,TimerWidget,WidgetPicker}.tsx [D]
 ```
 
 Placeholder-only files that must exist but stay minimal: `client/index.css`, `client/components/{Spinner,Avatar}.tsx`, `client/api/widgets.ts`.
@@ -577,13 +577,13 @@ All widgets render inside `WidgetFrame` (title bar; control strip only when `can
 - Student sheet for `items[index]`: `scramble` → tiles from `scrambleTiles(prompt, rng)` (split on spaces, shuffled client-side; tap to append/remove; answer = joined tiles); `gapfill` → `<input>` with `___` rendered as a blank slot.
 - Scoring: `normalizeAnswer(s) = s.toLowerCase().trim().replace(/\s+/g,' ').replace(/[.,!?;:]$/,'')`; per item 1/0; `maxScore = items.length`.
 - Footer: answered count + average; after `revealed` the canvas shows the correct answer.
-### 16.5b Text with blanks (`cloze`)
+### 16.5b Fill the gaps (`fill-gaps`)
 
 - Data: `{title, template, phase: "idle"|"running"|"revealed", entries?, checks?, round?}`.
-- Template syntax: `___` is a blank, `___(answer)` carries its answer; blanks are numbered `b1…` left to right by `clozeBlanks(template)`.
-- Live on creation (`running`; legacy `idle`/`finished` treated as running). Controls: **Reveal** (`running→revealed`), **Reset** (`→running`, clears entries/checks, `round+1`, `sideEffect:'delete-responses'`), template edits via `cloze.setTemplate` (also clears and `delete-responses`).
-- Participant: inline shared inputs on the card (`data.entries`) visible to teacher and students in realtime via `cloze.input`; pressing Enter runs `cloze.check`, which records `data.checks[blankId] = {correct, answer, at}`: the field turns green or red and a hint with the correct answer pops at the top for 3 s, then only on hover of the red field. Reset/template edits clear entries and checks.
-- **Server redaction**: students receive `clozePrompt(template)` (answers stripped) until `phase` is `revealed`; teachers always see the full template.
+- Template syntax: `___` is a blank, `___(answer)` carries its answer; blanks are numbered `b1…` left to right by `fillGapsBlanks(template)`.
+- Live on creation (`running`; legacy `idle`/`finished` treated as running). Controls: **Reveal** (`running→revealed`), **Reset** (`→running`, clears entries/checks, `round+1`, `sideEffect:'delete-responses'`), template edits via `fill-gaps.setTemplate` (also clears and `delete-responses`).
+- Participant: inline shared inputs on the card (`data.entries`) visible to teacher and students in realtime via `fill-gaps.input`; pressing Enter runs `fill-gaps.check`, which records `data.checks[blankId] = {correct, answer, at}`: the field turns green or red and a hint with the correct answer pops at the top for 3 s, then only on hover of the red field. Reset/template edits clear entries and checks.
+- **Server redaction**: students receive `fillGapsPrompt(template)` (answers stripped) until `phase` is `revealed`; teachers always see the full template.
 
 ### 16.6 Countdown timer (`timer`)
 

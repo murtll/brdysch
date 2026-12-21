@@ -1,8 +1,9 @@
 import { useEffect, useMemo, useReducer, useRef, useState } from "react";
+import { createPortal } from "react-dom";
 
 import { can } from "@shared/permissions";
-import type { ClozeCheck, ClozeElement, Id, WidgetAction } from "@shared/types";
-import { clozeParts, isActivePhase, type ClozeBlank } from "@shared/widgets";
+import type { FillGapsCheck, FillGapsElement, Id, WidgetAction } from "@shared/types";
+import { fillGapsParts, isActivePhase, type FillGapsBlank } from "@shared/widgets";
 
 import { emitWidgetControl } from "@/realtime/socket";
 import { useBoardStore } from "@/store/boardStore";
@@ -13,11 +14,13 @@ import { WidgetFrame } from "@/widgets/WidgetFrame";
 const INPUT_PATCH_MS = 120;
 /** How long the correct-answer hint stays after an incorrect check. */
 const HINT_MS = 3000;
+/** Gap between the hint bubble and the top edge of its field. */
+const HINT_GAP_PX = 6;
 
 type Pending = { value: string; sent: string | null; baseline: string };
 
-function latestWrongCheck(checks: Record<Id, ClozeCheck>): { id: Id; check: ClozeCheck } | null {
-  let found: { id: Id; check: ClozeCheck } | null = null;
+function latestWrongCheck(checks: Record<Id, FillGapsCheck>): { id: Id; check: FillGapsCheck } | null {
+  let found: { id: Id; check: FillGapsCheck } | null = null;
   for (const [id, check] of Object.entries(checks)) {
     if (check.correct) continue;
     if (found === null || check.at > found.check.at) found = { id, check };
@@ -25,7 +28,43 @@ function latestWrongCheck(checks: Record<Id, ClozeCheck>): { id: Id; check: Cloz
   return found;
 }
 
-export function ClozeWidget({ element }: { element: ClozeElement }) {
+/** A hint bubble anchored directly above one field; portalled so the widget frame cannot clip it. */
+function HintBubble({ anchor, text, popKey }: { anchor: HTMLElement | null; text: string; popKey: string }) {
+  const [box, setBox] = useState<{ left: number; top: number } | null>(null);
+
+  useEffect(() => {
+    if (anchor === null) {
+      setBox(null);
+      return;
+    }
+    const update = (): void => {
+      const rect = anchor.getBoundingClientRect();
+      setBox({ left: rect.left + rect.width / 2, top: rect.top - HINT_GAP_PX });
+    };
+    update();
+    window.addEventListener("resize", update);
+    window.addEventListener("scroll", update, true);
+    return () => {
+      window.removeEventListener("resize", update);
+      window.removeEventListener("scroll", update, true);
+    };
+  }, [anchor, popKey]);
+
+  if (anchor === null || box === null) return null;
+  return createPortal(
+    <div
+      key={popKey}
+      role="status"
+      className="widget-hint-pop pointer-events-none fixed z-[70] -translate-x-1/2 -translate-y-full whitespace-nowrap rounded-pill border border-red-200 bg-white px-3 py-1 text-xs font-medium text-red-700 shadow-md"
+      style={{ left: box.left, top: box.top }}
+    >
+      Correct answer: {text}
+    </div>,
+    document.body,
+  );
+}
+
+export function FillGapsWidget({ element }: { element: FillGapsElement }) {
   const data = element.data;
   const role = useBoardStore((s) => s.role);
   const connection = useBoardStore((s) => s.connection);
@@ -43,8 +82,10 @@ export function ClozeWidget({ element }: { element: ClozeElement }) {
   const timerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   // Server actions are chained so a check never overtakes the typing it follows.
   const queueRef = useRef<Promise<void>>(Promise.resolve());
+  const inputRefs = useRef(new Map<Id, HTMLInputElement>());
   const [, rerender] = useReducer((n: number) => n + 1, 0);
   const [hoveredBlank, setHoveredBlank] = useState<Id | null>(null);
+  const [hintAnchor, setHintAnchor] = useState<HTMLInputElement | null>(null);
 
   const enqueue = (action: WidgetAction, onFail?: () => void): void => {
     queueRef.current = queueRef.current
@@ -62,7 +103,7 @@ export function ClozeWidget({ element }: { element: ClozeElement }) {
       if (pending.sent === pending.value) continue;
       pending.sent = pending.value;
       const sent = pending.value;
-      enqueue({ type: "cloze.input", blankId, value: sent }, () => {
+      enqueue({ type: "fill-gaps.input", blankId, value: sent }, () => {
         // A rejected edit falls back to the last server value instead of leaving a phantom.
         if (pendingRef.current[blankId]?.sent === sent) {
           delete pendingRef.current[blankId];
@@ -113,8 +154,8 @@ export function ClozeWidget({ element }: { element: ClozeElement }) {
     rerender();
   }, [round]);
 
-  const parts = clozeParts(data.template);
-  const blanks: ClozeBlank[] = parts.flatMap((part) => (part.kind === "blank" ? [part.blank] : []));
+  const parts = fillGapsParts(data.template);
+  const blanks: FillGapsBlank[] = parts.flatMap((part) => (part.kind === "blank" ? [part.blank] : []));
 
   const valueOf = (blankId: Id): string => {
     const pending = pendingRef.current[blankId];
@@ -122,7 +163,7 @@ export function ClozeWidget({ element }: { element: ClozeElement }) {
   };
 
   const onType = (blankId: Id, value: string): void => {
-    if (!editable) return;
+    if (!editable || checks[blankId] !== undefined) return;
     const existing = pendingRef.current[blankId];
     pendingRef.current[blankId] = {
       value,
@@ -134,7 +175,7 @@ export function ClozeWidget({ element }: { element: ClozeElement }) {
   };
 
   const check = (blankId: Id, value: string): void => {
-    if (!editable || value.trim().length === 0) return;
+    if (!editable || checks[blankId] !== undefined || value.trim().length === 0) return;
     flush();
     if (timerRef.current !== null) {
       clearTimeout(timerRef.current);
@@ -146,7 +187,7 @@ export function ClozeWidget({ element }: { element: ClozeElement }) {
       baseline: pendingRef.current[blankId]?.baseline ?? (entries[blankId] ?? ""),
     };
     rerender();
-    enqueue({ type: "cloze.check", blankId, value }, () => {
+    enqueue({ type: "fill-gaps.check", blankId, value }, () => {
       if (pendingRef.current[blankId]?.sent === value) {
         delete pendingRef.current[blankId];
         rerender();
@@ -178,6 +219,12 @@ export function ClozeWidget({ element }: { element: ClozeElement }) {
       ? { id: wrong.id, check: wrong.check }
       : null;
 
+  // The hint floats directly above its own field: re-resolve the anchor whenever the target changes.
+  const hintId = hint?.id ?? null;
+  useEffect(() => {
+    setHintAnchor(hintId === null ? null : (inputRefs.current.get(hintId) ?? null));
+  }, [hintId, hintTick, checks]);
+
   const fieldClass = (blankId: Id): string => {
     const result = checks[blankId];
     if (result === undefined) return "border-neutral-300 bg-white text-neutral-900";
@@ -189,17 +236,11 @@ export function ClozeWidget({ element }: { element: ClozeElement }) {
   return (
     <WidgetFrame element={element}>
       <div className="relative flex min-h-0 flex-1 flex-col">
-        {hint !== null ? (
-          <div className="pointer-events-none absolute left-1/2 top-2 z-20 -translate-x-1/2">
-            <p
-              key={`${hint.id}:${hint.check.at}`}
-              role="status"
-              className="widget-hint-pop whitespace-nowrap rounded-pill border border-red-200 bg-white px-3 py-1 text-xs font-medium text-red-700 shadow-md"
-            >
-              Correct answer: {hint.check.answer.length > 0 ? hint.check.answer : "—"}
-            </p>
-          </div>
-        ) : null}
+        <HintBubble
+          anchor={hintAnchor}
+          text={hint !== null && hint.check.answer.length > 0 ? hint.check.answer : "—"}
+          popKey={`${hint?.id ?? ""}:${hint?.check.at ?? 0}`}
+        />
         <div className="flex min-h-0 flex-1 flex-col gap-2 overflow-auto p-3">
           {blanks.length === 0 ? (
             <p className="text-sm text-neutral-500">No blanks yet. Add ___ blanks in the inspector.</p>
@@ -231,19 +272,30 @@ export function ClozeWidget({ element }: { element: ClozeElement }) {
                     );
                   }
                   const value = valueOf(blankId);
+                  const answered = checks[blankId] !== undefined;
+                  const canType = editable && !answered;
                   return (
                     <input
                       key={blankId}
+                      ref={(node) => {
+                        if (node) inputRefs.current.set(blankId, node);
+                        else inputRefs.current.delete(blankId);
+                      }}
                       type="text"
                       value={value}
                       aria-label={`Blank ${index + 1}`}
                       placeholder="…"
-                      disabled={!editable}
+                      readOnly={!canType}
+                      aria-disabled={!canType || undefined}
+                      tabIndex={canType ? 0 : -1}
                       data-interactive
-                      onChange={(event) => onType(blankId, event.target.value)}
+                      onChange={(event) => {
+                        if (!canType) return;
+                        onType(blankId, event.target.value);
+                      }}
                       onKeyDown={(event) => {
                         event.stopPropagation();
-                        if (event.key !== "Enter") return;
+                        if (event.key !== "Enter" || !canType) return;
                         event.preventDefault();
                         check(blankId, event.currentTarget.value);
                       }}
@@ -252,7 +304,8 @@ export function ClozeWidget({ element }: { element: ClozeElement }) {
                       }}
                       onPointerLeave={() => setHoveredBlank((current) => (current === blankId ? null : current))}
                       className={[
-                        "mx-1 inline-block w-28 rounded border px-1.5 py-0.5 text-sm align-baseline outline-none transition-colors duration-200 focus:border-blue-400 disabled:opacity-90",
+                        "mx-1 inline-block w-28 rounded border px-1.5 py-0.5 text-sm align-baseline outline-none transition-colors duration-200 focus:border-blue-400",
+                        canType ? "cursor-text" : "cursor-default",
                         fieldClass(blankId),
                       ].join(" ")}
                     />

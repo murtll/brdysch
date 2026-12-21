@@ -42,7 +42,7 @@ const ELEMENT_KINDS: Record<ElementKind, true> = {
   wheel: true,
   matching: true,
   scramble: true,
-  cloze: true,
+  "fill-gaps": true,
   timer: true,
 };
 

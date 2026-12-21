@@ -205,7 +205,7 @@ const elements: Element[] = [
   },
   {
     ...meta("seed-el-13", 11, 12),
-    kind: "cloze",
+    kind: "fill-gaps",
     x: 3056,
     y: 224,
     w: 460,

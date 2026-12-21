@@ -34,7 +34,7 @@ const KIND_META: { [K in WidgetKind]: { label: string; icon: LucideIcon } } = {
   wheel: { label: "Wheel", icon: CircleDot },
   matching: { label: "Matching", icon: Grid2x2 },
   scramble: { label: "Scramble", icon: ArrowLeftRight },
-  cloze: { label: "Fill the gaps", icon: FileText },
+  "fill-gaps": { label: "Fill the gaps", icon: FileText },
   timer: { label: "Timer", icon: Timer },
 };
 
@@ -110,12 +110,12 @@ export function controlSpecs(element: WidgetElement): ControlSpec[] {
         { action: { type: "scramble.reset" }, label: "Reset scramble", icon: RotateCcw, disabled: false },
       ];
     }
-    case "cloze": {
+    case "fill-gaps": {
       const { phase } = element.data;
       const running = phase === "running" || phase === "idle";
       return [
-        { action: { type: "cloze.reveal" }, label: "Reveal answers", icon: Eye, disabled: !running },
-        { action: { type: "cloze.reset" }, label: "Reset cloze", icon: RotateCcw, disabled: false },
+        { action: { type: "fill-gaps.reveal" }, label: "Reveal answers", icon: Eye, disabled: !running },
+        { action: { type: "fill-gaps.reset" }, label: "Reset fill the gaps", icon: RotateCcw, disabled: false },
       ];
     }
     case "timer": {

@@ -4,8 +4,8 @@
 import { FLASHCARD_BACK_COLOR, FLASHCARD_FRONT_COLOR, WHEEL_DURATION_MS } from "./constants";
 import { isHexColor } from "./richtext";
 import type {
-  ClozeCheck,
-  ClozeData,
+  FillGapsCheck,
+  FillGapsData,
   MatchAttempt,
   FlashcardsData,
   Flashcard,
@@ -31,7 +31,7 @@ export interface WidgetDataMap {
   wheel: WheelData;
   matching: MatchingData;
   scramble: ScrambleData;
-  cloze: ClozeData;
+  "fill-gaps": FillGapsData;
   timer: TimerData;
 }
 export type WidgetData = WidgetDataMap[WidgetKind];
@@ -85,7 +85,7 @@ const WIDGET_DEFAULTS: { [K in WidgetKind]: () => WidgetDataMap[K] } = {
     lastAttempt: null,
   }),
   scramble: () => ({ title: "Word scramble", items: [], index: 0, phase: "running", round: 0 }),
-  cloze: () => ({
+  "fill-gaps": () => ({
     title: "Fill the gaps",
     template: "She ___(goes) to school every day.",
     phase: "running",
@@ -118,8 +118,8 @@ export function isActivePhase(phase: string): boolean {
 /** Gestures any participant (teacher included) may send through `widget.control`. */
 const INTERACTIVE_ACTIONS: Record<string, true> = {
   "flashcards.flip": true,
-  "cloze.input": true,
-  "cloze.check": true,
+  "fill-gaps.input": true,
+  "fill-gaps.check": true,
   "matching.attempt": true,
 };
 
@@ -129,13 +129,13 @@ export function isInteractiveWidgetAction(type: string): boolean {
 
 /**
  * Legacy phases from older elements: "idle" (a removed Start button) is live, and "finished"
- * (a removed Finish button) means answers revealed for quiz/cloze and a live round for matching.
+ * (a removed Finish button) means answers revealed for quiz/fill-gaps and a live round for matching.
  */
 export function normalizeWidgetData<K extends WidgetKind>(kind: K, data: WidgetDataMap[K]): WidgetDataMap[K] {
   const phase = (data as { phase?: unknown }).phase;
   if (phase === "idle") return { ...data, phase: "running" };
   if (phase === "finished") {
-    if (kind === "quiz" || kind === "cloze") return { ...data, phase: "revealed" };
+    if (kind === "quiz" || kind === "fill-gaps") return { ...data, phase: "revealed" };
     if (kind === "matching") return { ...data, phase: "running" };
   }
   return data;
@@ -176,8 +176,8 @@ function applyUnsafe(kind: WidgetKind, data: WidgetData, action: WidgetAction, c
       return matchingAction(data as MatchingData, action, ctx);
     case "scramble":
       return scrambleAction(data as ScrambleData, action);
-    case "cloze":
-      return clozeAction(data as ClozeData, action, ctx);
+    case "fill-gaps":
+      return fillGapsAction(data as FillGapsData, action, ctx);
     case "timer":
       return timerAction(data as TimerData, action, ctx);
   }
@@ -398,27 +398,27 @@ function scrambleAction(data: ScrambleData, action: WidgetAction): ActionResult 
   }
 }
 
-const MAX_CLOZE_VALUE = 500;
+const MAX_FILL_GAPS_VALUE = 500;
 
-function clozeBlankOf(template: string, blankId: unknown): ClozeBlank {
+function fillGapsBlankOf(template: string, blankId: unknown): FillGapsBlank {
   if (typeof blankId !== "string") throw new WidgetActionError("Blank id is missing");
-  const blank = clozeBlanks(template).find((entry) => entry.id === blankId);
+  const blank = fillGapsBlanks(template).find((entry) => entry.id === blankId);
   if (!blank) throw new WidgetActionError("Unknown blank");
   return blank;
 }
 
-function clozeValue(value: unknown): string {
+function fillGapsValue(value: unknown): string {
   if (typeof value !== "string") throw new WidgetActionError("Answer must be a string");
-  if (value.length > MAX_CLOZE_VALUE) throw new WidgetActionError("Answer is too long");
+  if (value.length > MAX_FILL_GAPS_VALUE) throw new WidgetActionError("Answer is too long");
   return value;
 }
 
-function clozeAction(data: ClozeData, action: WidgetAction, ctx: WidgetActionContext): ActionResult {
+function fillGapsAction(data: FillGapsData, action: WidgetAction, ctx: WidgetActionContext): ActionResult {
   const current = data;
   const entries = current.entries ?? {};
   const checks = current.checks ?? {};
   // Edits replace the stored template, so blanks and their entries/checks stay in lockstep.
-  const cleared = (template: string): ClozeData => ({
+  const cleared = (template: string): FillGapsData => ({
     ...current,
     template,
     phase: "running",
@@ -427,29 +427,29 @@ function clozeAction(data: ClozeData, action: WidgetAction, ctx: WidgetActionCon
     round: (current.round ?? 0) + 1,
   });
   switch (action.type) {
-    case "cloze.reveal": {
-      if (current.phase !== "running") throw new WidgetActionError("Only a running cloze can be revealed");
+    case "fill-gaps.reveal": {
+      if (current.phase !== "running") throw new WidgetActionError("Only a running fill-the-gaps widget can be revealed");
       return { data: { ...current, phase: "revealed" }, sideEffect: null };
     }
-    case "cloze.reset":
+    case "fill-gaps.reset":
       return { data: cleared(current.template), sideEffect: "delete-responses" };
-    case "cloze.setTemplate": {
-      if (clozeBlanks(action.template).length === 0) throw new WidgetActionError("Add at least one blank");
+    case "fill-gaps.setTemplate": {
+      if (fillGapsBlanks(action.template).length === 0) throw new WidgetActionError("Add at least one blank");
       return { data: cleared(action.template), sideEffect: "delete-responses" };
     }
-    case "cloze.input": {
-      if (current.phase !== "running") throw new WidgetActionError("Cloze is not editable");
-      const blank = clozeBlankOf(current.template, action.blankId);
-      const value = clozeValue(action.value);
-      const nextChecks = { ...checks };
-      delete nextChecks[blank.id];
-      return { data: { ...current, entries: { ...entries, [blank.id]: value }, checks: nextChecks }, sideEffect: null };
+    case "fill-gaps.input": {
+      if (current.phase !== "running") throw new WidgetActionError("Fill the gaps is not editable");
+      const blank = fillGapsBlankOf(current.template, action.blankId);
+      if (checks[blank.id] !== undefined) throw new WidgetActionError("This blank is already checked");
+      const value = fillGapsValue(action.value);
+      return { data: { ...current, entries: { ...entries, [blank.id]: value } }, sideEffect: null };
     }
-    case "cloze.check": {
-      if (current.phase !== "running") throw new WidgetActionError("Cloze is not editable");
-      const blank = clozeBlankOf(current.template, action.blankId);
-      const value = clozeValue(action.value);
-      const check: ClozeCheck = {
+    case "fill-gaps.check": {
+      if (current.phase !== "running") throw new WidgetActionError("Fill the gaps is not editable");
+      const blank = fillGapsBlankOf(current.template, action.blankId);
+      if (checks[blank.id] !== undefined) throw new WidgetActionError("This blank is already checked");
+      const value = fillGapsValue(action.value);
+      const check: FillGapsCheck = {
         correct: normalizeAnswer(value) === normalizeAnswer(blank.answer),
         answer: blank.answer,
         at: ctx.now,
@@ -460,7 +460,7 @@ function clozeAction(data: ClozeData, action: WidgetAction, ctx: WidgetActionCon
       };
     }
     default:
-      throw new WidgetActionError(`Unsupported cloze action "${action.type}"`);
+      throw new WidgetActionError(`Unsupported fill-gaps action "${action.type}"`);
   }
 }
 
@@ -541,8 +541,8 @@ export function scoreResponse(kind: WidgetKind, data: WidgetData, payload: Widge
       return scoreMatching(data as MatchingData, payload as Extract<WidgetResponsePayload, { kind: "matching" }>);
     case "scramble":
       return scoreScramble(data as ScrambleData, payload as Extract<WidgetResponsePayload, { kind: "scramble" }>);
-    case "cloze":
-      return scoreCloze(data as ClozeData, payload as Extract<WidgetResponsePayload, { kind: "cloze" }>);
+    case "fill-gaps":
+      return scoreFillGaps(data as FillGapsData, payload as Extract<WidgetResponsePayload, { kind: "fill-gaps" }>);
     default:
       return { score: 0, maxScore: 0 };
   }
@@ -582,8 +582,8 @@ function scoreScramble(data: ScrambleData, payload: Extract<WidgetResponsePayloa
   return { score, maxScore: data.items.length };
 }
 
-function scoreCloze(data: ClozeData, payload: Extract<WidgetResponsePayload, { kind: "cloze" }>): ScoreResult {
-  const blanks = clozeBlanks(data.template);
+function scoreFillGaps(data: FillGapsData, payload: Extract<WidgetResponsePayload, { kind: "fill-gaps" }>): ScoreResult {
+  const blanks = fillGapsBlanks(data.template);
   const responses = new Map<Id, string>();
   for (const answer of payload.answers) responses.set(answer.blankId, answer.response);
   let score = 0;
@@ -636,8 +636,8 @@ export function maxScoreFor(kind: WidgetKind, data: WidgetData): number {
       return (data as MatchingData).pairs.length;
     case "scramble":
       return (data as ScrambleData).items.length;
-    case "cloze":
-      return clozeBlanks((data as ClozeData).template).length;
+    case "fill-gaps":
+      return fillGapsBlanks((data as FillGapsData).template).length;
     default:
       return 0;
   }
@@ -812,33 +812,33 @@ function checkScrambleData(data: Fields): string | null {
   return checkPosition(data["index"], "index", items.length);
 }
 
-const CLOZE_KEY_RE = /^[A-Za-z0-9_-]{1,64}$/;
-const MAX_CLOZE_ENTRIES = 200;
+const FILL_GAPS_KEY_RE = /^[A-Za-z0-9_-]{1,64}$/;
+const MAX_FILL_GAPS_ENTRIES = 200;
 
-function checkClozeEntries(value: unknown): string | null {
+function checkFillGapsEntries(value: unknown): string | null {
   if (value === undefined) return null;
   if (!isFields(value)) return "entries must be an object";
   const keys = Object.keys(value);
-  if (keys.length > MAX_CLOZE_ENTRIES) return "too many entries";
+  if (keys.length > MAX_FILL_GAPS_ENTRIES) return "too many entries";
   for (const key of keys) {
-    if (!CLOZE_KEY_RE.test(key)) return "entry id is invalid";
+    if (!FILL_GAPS_KEY_RE.test(key)) return "entry id is invalid";
     const entry = value[key];
-    if (typeof entry !== "string" || entry.length > MAX_CLOZE_VALUE) return "entry must be a short string";
+    if (typeof entry !== "string" || entry.length > MAX_FILL_GAPS_VALUE) return "entry must be a short string";
   }
   return null;
 }
 
-function checkClozeChecks(value: unknown): string | null {
+function checkFillGapsChecks(value: unknown): string | null {
   if (value === undefined) return null;
   if (!isFields(value)) return "checks must be an object";
   const keys = Object.keys(value);
-  if (keys.length > MAX_CLOZE_ENTRIES) return "too many checks";
+  if (keys.length > MAX_FILL_GAPS_ENTRIES) return "too many checks";
   for (const key of keys) {
-    if (!CLOZE_KEY_RE.test(key)) return "check id is invalid";
+    if (!FILL_GAPS_KEY_RE.test(key)) return "check id is invalid";
     const check = value[key];
     if (!isFields(check)) return "check must be an object";
     if (typeof check["correct"] !== "boolean") return "check correctness must be a boolean";
-    if (typeof check["answer"] !== "string" || check["answer"].length > MAX_CLOZE_VALUE) {
+    if (typeof check["answer"] !== "string" || check["answer"].length > MAX_FILL_GAPS_VALUE) {
       return "check answer must be a short string";
     }
     if (!isCount(check["at"])) return "check time must be a number";
@@ -846,14 +846,14 @@ function checkClozeChecks(value: unknown): string | null {
   return null;
 }
 
-function checkClozeData(data: Fields): string | null {
+function checkFillGapsData(data: Fields): string | null {
   if (typeof data["template"] !== "string") return "template must be a string";
   // An empty template is allowed (like an empty quiz): the widget can be placed and filled in later.
   if (data["template"].length > 10_000) return "template is too long";
   const phaseError = checkEnum(data["phase"], "phase", ["idle", "running", "revealed"]);
   if (phaseError !== null) return phaseError;
   if (data["round"] !== undefined && !isInteger(data["round"])) return "round must be a non-negative integer";
-  return checkClozeEntries(data["entries"]) ?? checkClozeChecks(data["checks"]);
+  return checkFillGapsEntries(data["entries"]) ?? checkFillGapsChecks(data["checks"]);
 }
 
 function checkTimerData(data: Fields): string | null {
@@ -890,8 +890,8 @@ export function validateWidgetData(kind: WidgetKind, data: unknown): string | nu
       return checkMatchingData(data);
     case "scramble":
       return checkScrambleData(data);
-    case "cloze":
-      return checkClozeData(data);
+    case "fill-gaps":
+      return checkFillGapsData(data);
     case "timer":
       return checkTimerData(data);
   }
@@ -899,35 +899,35 @@ export function validateWidgetData(kind: WidgetKind, data: unknown): string | nu
 
 // ---------- Text helpers ----------
 
-/** A blank in a cloze template: `___` or `___(answer)`, numbered left to right. */
-export interface ClozeBlank {
+/** A blank in a fill-the-gaps template: `___` or `___(answer)`, numbered left to right. */
+export interface FillGapsBlank {
   id: Id;
   answer: string;
 }
 
-const CLOZE_BLANK_RE = /_{3,}(?:\(([^)]*)\))?/g;
+const FILL_GAPS_BLANK_RE = /_{3,}(?:\(([^)]*)\))?/g;
 
-export function clozeBlanks(template: string): ClozeBlank[] {
-  const blanks: ClozeBlank[] = [];
-  for (const match of template.matchAll(CLOZE_BLANK_RE)) {
+export function fillGapsBlanks(template: string): FillGapsBlank[] {
+  const blanks: FillGapsBlank[] = [];
+  for (const match of template.matchAll(FILL_GAPS_BLANK_RE)) {
     blanks.push({ id: `b${blanks.length + 1}`, answer: (match[1] ?? "").trim() });
   }
   return blanks;
 }
 
 /** The template as students see it: answers in parentheses stripped, blank underscores kept. */
-export function clozePrompt(template: string): string {
-  return template.replace(CLOZE_BLANK_RE, "___");
+export function fillGapsPrompt(template: string): string {
+  return template.replace(FILL_GAPS_BLANK_RE, "___");
 }
 
-export type ClozePart = { kind: "text"; text: string } | { kind: "blank"; blank: ClozeBlank };
+export type FillGapsPart = { kind: "text"; text: string } | { kind: "blank"; blank: FillGapsBlank };
 
 /** Splits a template into plain-text segments and blanks in reading order. */
-export function clozeParts(template: string): ClozePart[] {
-  const parts: ClozePart[] = [];
+export function fillGapsParts(template: string): FillGapsPart[] {
+  const parts: FillGapsPart[] = [];
   let cursor = 0;
   let index = 0;
-  for (const match of template.matchAll(CLOZE_BLANK_RE)) {
+  for (const match of template.matchAll(FILL_GAPS_BLANK_RE)) {
     const start = match.index ?? 0;
     if (start > cursor) parts.push({ kind: "text", text: template.slice(cursor, start) });
     parts.push({ kind: "blank", blank: { id: `b${index + 1}`, answer: (match[1] ?? "").trim() } });

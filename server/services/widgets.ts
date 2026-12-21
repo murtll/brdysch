@@ -13,7 +13,7 @@ import type {
 import {
   aggregateStats,
   applyWidgetAction,
-  clozeBlanks,
+  fillGapsBlanks,
   isActivePhase,
   isInteractiveWidgetAction,
   isWidgetKind,
@@ -41,7 +41,7 @@ function acceptsResponses(element: WidgetElement): boolean {
     case "matching":
     case "scramble":
       return isActivePhase(element.data.phase);
-    case "cloze":
+    case "fill-gaps":
       return isActivePhase(element.data.phase) || element.data.phase === "revealed";
     default:
       return false;
@@ -128,10 +128,10 @@ function checkScrambleResponses(items: unknown): string | null {
   return null;
 }
 
-function checkClozeAnswers(template: string, answers: unknown): string | null {
+function checkFillGapsAnswers(template: string, answers: unknown): string | null {
   const entriesError = checkEntries(answers, "answers");
   if (entriesError !== null) return entriesError;
-  const blankCount = clozeBlanks(template).length;
+  const blankCount = fillGapsBlanks(template).length;
   for (const answer of answers as unknown[]) {
     if (!isFields(answer)) return "each answer must be an object";
     if (!isIdentifier(answer["blankId"])) return "blankId must be a non-empty string";
@@ -152,7 +152,7 @@ function validateResponse(element: WidgetElement, payload: WidgetResponsePayload
   if (element.kind === "quiz" && payload.kind === "quiz") return checkQuizAnswers(element.data.questions, payload.answers);
   if (element.kind === "matching" && payload.kind === "matching") return checkMatches(payload.matches);
   if (element.kind === "scramble" && payload.kind === "scramble") return checkScrambleResponses(payload.items);
-  if (element.kind === "cloze" && payload.kind === "cloze") return checkClozeAnswers(element.data.template, payload.answers);
+  if (element.kind === "fill-gaps" && payload.kind === "fill-gaps") return checkFillGapsAnswers(element.data.template, payload.answers);
   return null;
 }
 
@@ -186,11 +186,11 @@ function computeVerdict(
       }
       break;
     }
-    case "cloze": {
-      if (payload.kind !== "cloze") break;
+    case "fill-gaps": {
+      if (payload.kind !== "fill-gaps") break;
       const byBlank = new Map<Id, string>();
       for (const entry of payload.answers) byBlank.set(entry.blankId, entry.response);
-      for (const blank of clozeBlanks(element.data.template)) {
+      for (const blank of fillGapsBlanks(element.data.template)) {
         const response = byBlank.get(blank.id);
         if (response === undefined) continue;
         details.push({ id: blank.id, correct: normalizeAnswer(response) === normalizeAnswer(blank.answer) });
@@ -221,7 +221,7 @@ export async function applyWidgetControl(input: {
   });
   if (!found) return fail("not_found");
   const role = found.role;
-  // Everyone may use the widget itself (typing in cloze, flipping a card); structural controls
+  // Everyone may use the widget itself (typing in fill the gaps, flipping a card); structural controls
   // such as reset, reveal or question edits stay teacher-only.
   const canControl =
     can(role, "widget:control") ||
@@ -251,7 +251,7 @@ export async function applyWidgetControl(input: {
     viaWidgetAction: true,
   });
   if (!updated.ok) {
-    // Another participant (e.g. a second cloze typist) wrote between our read and our write. The
+    // Another participant (e.g. a second fill-the-gaps typist) wrote between our read and our write. The
     // whole action is re-applied to the fresh row so neither edit is lost; a bounded retry ends the race.
     if (updated.error === "conflict" && attempt < MAX_CONTROL_ATTEMPTS - 1) {
       return applyWidgetControl({ ...input, attempt: attempt + 1 });

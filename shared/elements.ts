@@ -19,7 +19,7 @@ export const MIN_SIZE: Record<ElementKind, { w: number; h: number }> = {
   wheel: { w: 360, h: 420 },
   matching: { w: 420, h: 340 },
   scramble: { w: 380, h: 260 },
-  cloze: { w: 420, h: 260 },
+  "fill-gaps": { w: 420, h: 260 },
   timer: { w: 240, h: 140 },
 };
 
@@ -38,7 +38,7 @@ export const DEFAULT_SIZE: Record<ElementKind, { w: number; h: number }> = {
   wheel: { w: 460, h: 520 },
   matching: { w: 460, h: 380 },
   scramble: { w: 400, h: 300 },
-  cloze: { w: 460, h: 300 },
+  "fill-gaps": { w: 460, h: 300 },
   timer: { w: 260, h: 160 },
 };
 

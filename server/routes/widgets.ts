@@ -4,7 +4,7 @@ import { requireUser } from "../auth/session";
 import { ApiError } from "../lib/errors";
 import { getWidgetResponses, submitWidgetResponse } from "../services/widgets";
 
-const RESPONSE_KINDS: Record<string, true> = { quiz: true, matching: true, scramble: true, cloze: true };
+const RESPONSE_KINDS: Record<string, true> = { quiz: true, matching: true, scramble: true, "fill-gaps": true };
 
 export async function widgetRoutes(app: FastifyInstance): Promise<void> {
   app.get("/boards/:boardId/widgets/:elementId/responses", async (request) => {
@@ -20,7 +20,7 @@ export async function widgetRoutes(app: FastifyInstance): Promise<void> {
     const { boardId, elementId } = request.params as { boardId: string; elementId: string };
     const response = request.body as { kind?: unknown } | null;
     if (typeof response?.kind !== "string" || !RESPONSE_KINDS[response.kind]) {
-      throw new ApiError("validation_error", "response must be a quiz, matching, scramble or cloze payload");
+      throw new ApiError("validation_error", "response must be a quiz, matching, scramble or fill-gaps payload");
     }
     const result = await submitWidgetResponse({
       userId: user.id,

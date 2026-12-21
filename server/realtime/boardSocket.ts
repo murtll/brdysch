@@ -98,7 +98,7 @@ function broadcast(sock: SocketLike, event: keyof ServerToClientEvents, payload:
 }
 
 // Element payloads are redacted per recipient role: students never receive locked content or
-// cloze answers, while the sender (who may be the teacher) gets the full element back. Redaction
+// fillGaps answers, while the sender (who may be the teacher) gets the full element back. Redaction
 // depends only on the role, so peers are reached through the role sub-rooms: two emits regardless of
 // how many sockets are in the board.
 function broadcastElement(
@@ -420,7 +420,7 @@ async function handleWidgetControl(
   const control = action as unknown as WidgetAction;
   let guard: Awaited<ReturnType<typeof gate>>;
   if (isInteractiveWidgetAction(control.type)) {
-    // Shared widget gestures (flip, cloze typing/check) are open to every member; the service re-checks.
+    // Shared widget gestures (flip, fillGaps typing/check) are open to every member; the service re-checks.
     const boardId = sock.data.boardId;
     const userId = sock.data.user.id;
     const role = boardId === undefined ? null : await deps.getRole(boardId, userId);
@@ -472,7 +472,7 @@ async function handleWidgetRespond(
     !isNonEmptyString(elementId) ||
     typeof response !== "object" ||
     response === null ||
-    (kind !== "quiz" && kind !== "matching" && kind !== "scramble" && kind !== "cloze")
+    (kind !== "quiz" && kind !== "matching" && kind !== "scramble" && kind !== "fill-gaps")
   ) {
     ack({ ok: false, error: "validation_error" });
     return;
