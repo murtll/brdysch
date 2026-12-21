@@ -884,6 +884,81 @@ describe("server app", () => {
     expect(response.json()).toMatchObject({ error: { code: "validation_error" } });
   });
 
+  it("accepts imported elements in one batch and preserves their data", async () => {
+    ioBridge.notifyElementsCreated.mockClear();
+    const base = {
+      boardId: state.boardId,
+      createdBy: state.ownerId,
+      version: 1,
+      rev: 0,
+      deleted: false,
+      createdAt: 1,
+      updatedAt: 1,
+    };
+    const response = await app.inject({
+      method: "POST",
+      url: `/api/boards/${state.boardId}/elements/batch`,
+      headers: { cookie: state.ownerCookie },
+      payload: {
+        elements: [
+          {
+            ...base,
+            id: "import-text",
+            kind: "text",
+            x: -320,
+            y: -120,
+            w: 300,
+            h: 40,
+            z: 80,
+            data: { text: "She was upset", fontSize: 16, align: "center", color: "#b27d7d", marks: [{ start: 4, end: 7, bold: true }] },
+          },
+          {
+            ...base,
+            id: "import-shape",
+            kind: "shape",
+            x: 40,
+            y: -120,
+            w: 180,
+            h: 96,
+            z: 81,
+            data: { shape: "diamond", fill: "#e3f2e8", stroke: "#6d9f89", strokeWidth: 2, fillEnabled: true, strokeEnabled: true, strokeDash: "dashed" },
+          },
+          {
+            ...base,
+            id: "import-arrow",
+            kind: "arrow",
+            x: 0,
+            y: 100,
+            w: 120,
+            h: 80,
+            z: 82,
+            data: { points: [0, 0, 120, 80], stroke: "#111827", strokeWidth: 2, arrowhead: "end" },
+          },
+          {
+            ...base,
+            id: "import-sticky",
+            kind: "sticky",
+            x: 260,
+            y: -120,
+            w: 200,
+            h: 200,
+            z: 83,
+            data: { text: "Hello there", color: "yellow", fill: "#fff79e", textColor: "#1a1a1a", marks: [{ start: 6, end: 11, bold: true }] },
+          },
+        ],
+      },
+    });
+
+    expect(response.statusCode).toBe(201);
+    const body = response.json() as { rev: number; elements: Element[] };
+    expect(body.elements.map((element) => element.id)).toEqual(["import-text", "import-shape", "import-arrow", "import-sticky"]);
+    const text = body.elements.find((element) => element.id === "import-text");
+    expect(text?.data).toMatchObject({ text: "She was upset", marks: [{ start: 4, end: 7, bold: true }] });
+    const shape = body.elements.find((element) => element.id === "import-shape");
+    expect(shape?.data).toMatchObject({ shape: "diamond", fillEnabled: true, strokeDash: "dashed" });
+    expect(ioBridge.notifyElementsCreated).toHaveBeenCalledTimes(1);
+  });
+
   it("tells connected peers about every element a batch create inserts", async () => {
     ioBridge.notifyElementsCreated.mockClear();
     const base = {

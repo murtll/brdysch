@@ -12,6 +12,7 @@ import { Toolbar } from "@/chrome/Toolbar";
 import { TopBar } from "@/chrome/TopBar";
 import { ZoomControls } from "@/chrome/ZoomControls";
 import { useKeyboardShortcuts } from "@/hooks/useKeyboardShortcuts";
+import { ImportDialog } from "@/import/ImportDialog";
 import { MediaDialog } from "@/media/MediaDialog";
 import { useBoardSocket } from "@/realtime/useBoardSocket";
 import { useBoardStore } from "@/store/boardStore";
@@ -116,6 +117,7 @@ export function BoardPage() {
       </div>
 
       <WidgetPicker />
+      <ImportDialog />
       <MediaDialog />
       <ShareDialog />
     </div>

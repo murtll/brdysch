@@ -36,10 +36,12 @@ export function Modal({ open, onClose, title, description, width = "md", footer,
     };
     document.addEventListener("keydown", onKeyDown);
     const previous = document.activeElement instanceof HTMLElement ? document.activeElement : null;
-    const focusTarget =
-      panelRef.current?.querySelector<HTMLElement>("input:not([type=hidden]),select,textarea") ??
-      panelRef.current?.querySelector<HTMLElement>("button");
-    focusTarget?.focus();
+    // First visible field wins; dialogs with a hidden file picker still land on the text field.
+    const candidates = panelRef.current?.querySelectorAll<HTMLElement>(
+      "input:not([type=hidden]),select,textarea,button",
+    );
+    const visible = candidates ? [...candidates].find((node) => node.offsetParent !== null) : undefined;
+    visible?.focus();
     return () => {
       document.removeEventListener("keydown", onKeyDown);
       previous?.focus();

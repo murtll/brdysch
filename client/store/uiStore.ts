@@ -1,3 +1,4 @@
+import type { ImportFormat } from "@shared/import";
 import type { StrokeDash } from "@shared/stroke";
 import type { Id, Tool, UploadKind } from "@shared/types";
 import { create } from "zustand";
@@ -45,6 +46,10 @@ export interface UiStore {
   setShareDialogOpen(open: boolean): void;
   participantsOpen: boolean;
   setParticipantsOpen(open: boolean): void;
+  /** Active board-import format, or null when the import dialog is closed. */
+  importFormat: ImportFormat | null;
+  openImportDialog(format: ImportFormat): void;
+  closeImportDialog(): void;
   toasts: Toast[];
   pushToast(message: string, tone?: "info" | "error"): void;
   dismissToast(id: string): void;
@@ -81,6 +86,9 @@ export const useUiStore = create<UiStore>((set) => ({
   setShareDialogOpen: (shareDialogOpen) => set({ shareDialogOpen }),
   participantsOpen: false,
   setParticipantsOpen: (participantsOpen) => set({ participantsOpen }),
+  importFormat: null,
+  openImportDialog: (importFormat) => set({ importFormat }),
+  closeImportDialog: () => set({ importFormat: null }),
   toasts: [],
   pushToast: (message, tone = "info") => {
     const id = crypto.randomUUID();

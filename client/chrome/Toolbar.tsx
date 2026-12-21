@@ -3,18 +3,27 @@ import { STROKE_DASHES, type StrokeDash } from "@shared/stroke";
 import { can } from "@shared/permissions";
 import type { Tool } from "@shared/types";
 import { clsx } from "clsx";
+import type { ImportFormat } from "@shared/import";
+import { IMPORT_FORMAT_LABEL, IMPORT_FORMATS } from "@shared/import/types";
 import {
   ArrowUpRight,
+  ChevronLeft,
+  ChevronRight,
   Circle,
+  ClipboardPaste,
   Diamond,
   Minus,
   Hand,
   Image as ImageIcon,
   Mic,
   MousePointer2,
+  FileCode2,
+  FileJson,
+  Import as ImportIcon,
   Music,
   Pencil,
   Puzzle,
+  Settings,
   Square,
   StickyNote,
   Triangle,
@@ -30,7 +39,14 @@ import { useBoardStore } from "@/store/boardStore";
 import { useColorHistory } from "@/store/colorHistory";
 import { useUiStore, type ArrowKind, type ShapeKind } from "@/store/uiStore";
 
-type MenuKey = "shape" | "audio" | "video" | "arrow" | "pencil" | null;
+type MenuKey = "shape" | "audio" | "video" | "arrow" | "pencil" | "board" | null;
+type BoardSettingsPanel = "root" | "import";
+
+const IMPORT_FORMAT_ICON: Record<ImportFormat, LucideIcon> = {
+  miro: ClipboardPaste,
+  unidraw: FileJson,
+  bpmn: FileCode2,
+};
 
 const DRAW_TOOLS: { tool: Tool; icon: LucideIcon; label: string; shortcut: string }[] = [
   { tool: "select", icon: MousePointer2, label: "Select", shortcut: "V" },
@@ -88,7 +104,15 @@ function ToolButton({ icon: Icon, label, active = false, disabled = false, onCli
   );
 }
 
-function Menu({ onClose, children }: { onClose: () => void; children: ReactNode }) {
+function Menu({
+  onClose,
+  children,
+  placement = "top",
+}: {
+  onClose: () => void;
+  children: ReactNode;
+  placement?: "top" | "bottom";
+}) {
   return (
     <>
       <button
@@ -98,7 +122,12 @@ function Menu({ onClose, children }: { onClose: () => void; children: ReactNode 
         className="fixed inset-y-0 left-12 right-0 z-20 cursor-default"
         onClick={onClose}
       />
-      <div className="absolute left-11 top-0 z-30 w-44 rounded-sm border border-line bg-surface p-1 shadow-md">
+      <div
+        className={clsx(
+          "absolute left-11 z-30 w-44 rounded-sm border border-line bg-surface p-1 shadow-md",
+          placement === "top" ? "top-0" : "bottom-0",
+        )}
+      >
         {children}
       </div>
     </>
@@ -109,11 +138,13 @@ function MenuItem({
   icon: Icon,
   label,
   active = false,
+  trailing,
   onClick,
 }: {
   icon: LucideIcon;
   label: string;
   active?: boolean;
+  trailing?: ReactNode;
   onClick: () => void;
 }) {
   return (
@@ -127,7 +158,8 @@ function MenuItem({
       )}
     >
       <Icon size={15} />
-      {label}
+      <span className="flex-1">{label}</span>
+      {trailing}
     </button>
   );
 }
@@ -149,9 +181,11 @@ export function Toolbar() {
   const recentColors = useColorHistory((s) => s.recent);
   const rememberColor = useColorHistory((s) => s.remember);
   const setWidgetPickerOpen = useUiStore((s) => s.setWidgetPickerOpen);
+  const openImportDialog = useUiStore((s) => s.openImportDialog);
   const role = useBoardStore((s) => s.role);
   const connection = useBoardStore((s) => s.connection);
   const [menu, setMenu] = useState<MenuKey>(null);
+  const [boardPanel, setBoardPanel] = useState<BoardSettingsPanel>("root");
 
   const offline = connection !== "online";
   const canDraw = can(role, "element:create") && !offline;
@@ -453,6 +487,58 @@ export function Toolbar() {
           setWidgetPickerOpen(true);
         }}
       />
+
+      <div className="relative mt-auto">
+        <ToolButton
+          icon={Settings}
+          label="Board settings"
+          active={menu === "board"}
+          onClick={() => {
+            if (menu === "board") {
+              setMenu(null);
+              setBoardPanel("root");
+            } else {
+              setBoardPanel("root");
+              setMenu("board");
+            }
+          }}
+        />
+        {menu === "board" ? (
+          <Menu onClose={() => setMenu(null)} placement="bottom">
+            {boardPanel === "root" ? (
+              <MenuItem
+                icon={ImportIcon}
+                label="Import"
+                trailing={<ChevronRight size={14} />}
+                onClick={() => setBoardPanel("import")}
+              />
+            ) : (
+              <>
+                <MenuItem
+                  icon={ChevronLeft}
+                  label="Import"
+                  onClick={() => setBoardPanel("root")}
+                />
+                <div className="px-2 pb-1 pt-1 text-[10px] font-semibold uppercase tracking-wide text-ink-muted">
+                  Format
+                </div>
+                {IMPORT_FORMATS.map((format) => (
+                  <MenuItem
+                    key={format}
+                    icon={IMPORT_FORMAT_ICON[format]}
+                    label={IMPORT_FORMAT_LABEL[format]}
+                    onClick={() => {
+                      setMenu(null);
+                      setBoardPanel("root");
+                      openImportDialog(format);
+                    }}
+                  />
+                ))}
+              </>
+            )}
+          </Menu>
+        ) : null}
+      </div>
     </aside>
   );
 }

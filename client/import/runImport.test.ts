@@ -1,0 +1,181 @@
+import type { MaterializedImage } from "@shared/import/types";
+import { encodeMiroClipboardForTests } from "@shared/import/miro";
+import type { Element } from "@shared/types";
+import { describe, expect, it, vi } from "vitest";
+import { importResultMessage, runImport, type ImportDeps } from "./runImport";
+
+const PNG_1PX_BASE64 =
+  "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg==";
+
+function unidrawDoc(count: number): string {
+  const elements = Array.from({ length: count }, (_, i) => ({
+    id: `e${i}`,
+    type: "text",
+    schema: 2,
+    position: { x: i * 20, y: 0 },
+    size: { width: 100, height: 30 },
+    zIndex: i,
+    alpha: 100,
+    isDeleted: false,
+    isDTO: true,
+    text: `<p>Note ${i}</p>`,
+    style: { tfs: 16, tc: "#111827", ta: "s" },
+  }));
+  return JSON.stringify({ type: "unidraw", version: 1, elements, files: {} });
+}
+
+function fakeDeps(overrides: Partial<ImportDeps> = {}): ImportDeps & {
+  uploaded: string[];
+  batches: number[];
+  images: MaterializedImage;
+} {
+  const uploaded: string[] = [];
+  const batches: number[] = [];
+  const images: MaterializedImage = { uploadId: "u1", url: "/uploads/u1.png", naturalW: 1, naturalH: 1 };
+  const deps = {
+    uploaded,
+    batches,
+    images,
+    uploadImage: vi.fn(async (asset: { id: string }) => {
+      uploaded.push(asset.id);
+      return images;
+    }),
+    createBatch: vi.fn(async (elements: Element[]) => {
+      batches.push(elements.length);
+      return { elements, rev: 7 };
+    }),
+    ...overrides,
+  };
+  return deps as ImportDeps & { uploaded: string[]; batches: number[]; images: MaterializedImage };
+}
+
+const BASE_INPUT = {
+  boardId: "b1",
+  userId: "u1",
+  existingCount: 0,
+  anchor: { x: 0, y: 0 },
+  zStart: 10,
+  now: 1_700_000_000_000,
+};
+
+describe("runImport", () => {
+  it("anchors the imported content at the requested point and numbers z from zStart", async () => {
+    const deps = fakeDeps();
+    let counter = 0;
+    const result = await runImport({
+      ...BASE_INPUT,
+      source: unidrawDoc(2),
+      format: "unidraw",
+      newId: () => `id-${counter++}`,
+      deps,
+    });
+    // Two 100×30 texts at x=0 and x=20 → bounds 120×30, centre (60, 15); anchor (0,0) shifts by (-60,-15).
+    expect(result.elements.map((element) => [element.x, element.y])).toEqual([
+      [-60, -15],
+      [-40, -15],
+    ]);
+    expect(result.elements.map((element) => element.z)).toEqual([10, 11]);
+    expect(result.elements.every((element) => element.boardId === "b1" && element.createdBy === "u1")).toBe(true);
+    expect(result.elements.every((element) => element.createdAt === BASE_INPUT.now)).toBe(true);
+  });
+
+  it("uploads only assets referenced by image elements and fills their upload fields", async () => {
+    const doc = JSON.stringify({
+      type: "unidraw",
+      version: 1,
+      elements: [
+        { id: "i1", type: "image", schema: 2, position: { x: 0, y: 0 }, size: { width: 50, height: 50 }, zIndex: 1, alpha: 100, isDeleted: false, isDTO: true, fileId: "f1", crop: { width: 1, height: 1 } },
+      ],
+      files: { f1: { dataURL: `data:image/png;base64,${PNG_1PX_BASE64}` } },
+    });
+    const deps = fakeDeps();
+    const result = await runImport({ ...BASE_INPUT, source: doc, format: "unidraw", newId: () => crypto.randomUUID(), deps });
+    expect(deps.uploaded).toEqual(["f1"]);
+    const image = result.elements[0];
+    expect(image?.kind).toBe("image");
+    expect(image?.data).toMatchObject({ uploadId: "u1", url: "/uploads/u1.png", naturalW: 1, naturalH: 1 });
+    expect(result.uploadedImages).toBe(1);
+  });
+
+  it("drops image elements whose upload failed and reports them as skipped", async () => {
+    const doc = JSON.stringify({
+      type: "unidraw",
+      version: 1,
+      elements: [
+        { id: "i1", type: "image", schema: 2, position: { x: 0, y: 0 }, size: { width: 50, height: 50 }, zIndex: 1, alpha: 100, isDeleted: false, isDTO: true, fileId: "f1", crop: { width: 1, height: 1 } },
+        { id: "t1", type: "text", schema: 2, position: { x: 0, y: 0 }, size: { width: 50, height: 20 }, zIndex: 2, alpha: 100, isDeleted: false, isDTO: true, text: "<p>kept</p>", style: {} },
+      ],
+      files: { f1: { dataURL: `data:image/png;base64,${PNG_1PX_BASE64}` } },
+    });
+    const deps = fakeDeps({ uploadImage: vi.fn(async () => Promise.reject(new Error("upload_too_large"))) });
+    const result = await runImport({ ...BASE_INPUT, source: doc, format: "unidraw", newId: () => crypto.randomUUID(), deps });
+    expect(result.elements.map((element) => element.kind)).toEqual(["text"]);
+    expect(result.failedImages).toBe(1);
+    expect(result.board.summary["skipped"]).toBe(1);
+  });
+
+  it("splits large boards into batches the server accepts", async () => {
+    const deps = fakeDeps();
+    let counter = 0;
+    const result = await runImport({
+      ...BASE_INPUT,
+      source: unidrawDoc(250),
+      format: "unidraw",
+      newId: () => `el-${counter++}`,
+      deps,
+    });
+    expect(result.elements).toHaveLength(250);
+    expect(deps.batches).toEqual([100, 100, 50]);
+  });
+
+  it("refuses an import that would overflow the board before uploading anything", async () => {
+    const deps = fakeDeps();
+    await expect(
+      runImport({
+        ...BASE_INPUT,
+        existingCount: 1999,
+        source: unidrawDoc(3),
+        format: "unidraw",
+        newId: () => crypto.randomUUID(),
+        deps,
+      }),
+    ).rejects.toThrow(/can hold/);
+    expect(deps.uploadImage).not.toHaveBeenCalled();
+    expect(deps.createBatch).not.toHaveBeenCalled();
+  });
+
+  it("imports a Miro clipboard payload and formats a result message", async () => {
+    const payload = {
+      data: {
+        objects: [
+          {
+            id: "0",
+            type: 14,
+            widgetData: {
+              type: "sticker",
+              json: {
+                _parent: null,
+                _position: { offsetPx: { x: 100, y: 100 }, schema: "canvasOffsetPx" },
+                size: { width: 120, height: 120 },
+                scale: { scale: 1 },
+                rotation: { rotation: 0 },
+                text: "<p>Hello</p>",
+                style: "{}",
+              },
+            },
+          },
+        ],
+      },
+    };
+    const deps = fakeDeps();
+    const result = await runImport({
+      ...BASE_INPUT,
+      source: encodeMiroClipboardForTests(payload),
+      format: "miro",
+      newId: () => crypto.randomUUID(),
+      deps,
+    });
+    expect(result.elements).toHaveLength(1);
+    expect(importResultMessage(result, "miro")).toBe("Imported 1 element from Miro.");
+  });
+});
