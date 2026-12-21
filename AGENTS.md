@@ -51,7 +51,7 @@ pnpm run uploads:migrate  # copy legacy data/uploads blobs into S3-compatible st
 8. **Uploads are membership-gated** (`GET`/`HEAD /uploads/:filename` resolves the cookie and the board role; non-members get 404) and streamed from object storage with Range forwarded (206/416). Objects live at `boards/<boardId>/<filename>`; deleting a board removes the whole prefix. The bucket is private — never expose it publicly, never serve uploads statically, never put bucket credentials in client code.
 9. **Do not trust proxy headers**: no `trustProxy`, CSRF compares `Origin` to `Host`, rate limiting keys on the socket address.
 10. **Element ids** must match `^[A-Za-z0-9_-]{1,64}$` and may not be `__proto__`/`constructor`/`prototype` (seed ids like `seed-el-1` are fine).
-11. **Fixed overlays go in a portal.** Anything with `position: fixed` rendered inside the canvas layer is trapped by the transformed ancestor. Use `createPortal(document.body)` like `components/Modal.tsx` / `widgets/AnswerSheet.tsx`.
+11. **Fixed overlays go in a portal.** Anything with `position: fixed` rendered inside the canvas layer is trapped by the transformed ancestor. Use `createPortal(document.body)` like `components/Modal.tsx` / `widgets/FillGapsWidget.tsx` (hint bubble).
 11b. **Text styling is stored as marks, not markup**: `shared/richtext.ts` (`parseRuns`, `readRichText`); the editor is WYSIWYG contentEditable, viewers render `parseRuns(...)` spans. Never reintroduce `**` markers into rendered text.
 12. **Canvas coordinates come from the surface rect**, not the window: `viewportStore.setSurface()`/`surfaceOrigin()`/`viewportSize()`. `BoardCanvas` measures and registers it; everything else (fit, paste-at-cursor, create-at-centre) reads it.
 13. **Zoom API semantics**: `shared/canvas.zoomAt(v, anchor, nextK)` takes an absolute zoom; `zoomBy(v, anchor, factor)` takes a factor. `viewportStore.zoomAt` accepts a factor, `zoomTo` an absolute zoom.
@@ -70,14 +70,35 @@ pnpm run uploads:migrate  # copy legacy data/uploads blobs into S3-compatible st
 6. `server/services/elements.ts`: server-side validation for `data` (and `widget: validateWidgetData` if interactive).
 7. Tests: `shared/elements.test.ts` for defaults + patch/clamp; server validation test in `server/app.test.ts`.
 
+## Shared widget base (`client/widgets/widgetBase.tsx`)
+
+Every widget renders inside `WidgetFrame` and takes its shared chrome from `widgetBase.tsx` — never copy it per widget:
+
+- `WIDGET_KIND_META` — one label + icon per kind (frame header, picker uses its own copy).
+- `controlSpecs(element)` — the teacher toolbar and the Inspector's `ControlRow` read the same list. Kind-specific extras live in `kindControls`; the shared **Reset** is appended by `resetControl` (via a typed `RESET_ACTIONS` map) so no widget spells Reset out itself.
+- `useWidgetControl(elementId)` — the single runner for `widget.control` (pending lock + toasts on `{ok:false}`).
+- `WidgetScore` — the only score footer: `Score: value/max`, plus `WidgetDoneMark` (custom green SVG tick, control-icon style) when `done`. Scored widgets (quiz, matching, scramble, fill-gaps) render exactly this; do not add per-widget score labels.
+- `WIDGET_CONTROL_ERROR_TEXT` — error copy for rejected controls.
+
 ## Adding a widget
 
 1. `shared/types.ts`: `WidgetKind`, `XxxData`, `XxxElement`, plus its actions in `WidgetAction`; extend `WidgetResponsePayload` if students answer.
 2. `shared/widgets.ts`: `WidgetDataMap`, `createWidgetData`, `applyWidgetAction` transitions (throw `WidgetActionError` for invalid phase), `validateWidgetData`, and `scoreResponse`/`maxScoreFor` if scored.
-3. `client/widgets/XxxWidget.tsx` + case in `WidgetView`; controls live in `WidgetFrame`'s control specs (single source of phase rules, reused by the Inspector).
+3. `client/widgets/XxxWidget.tsx` + case in `WidgetView`. Put kind-specific buttons in `widgetBase.tsx`'s `kindControls` and add its reset to `RESET_ACTIONS` — never duplicate Reset, the score footer or the control runner in the widget. If the kind is scored, use `WidgetScore`; if it has an average panel, it does not get one (aggregates stay in data).
 4. `client/widgets/WidgetPicker.tsx`: add the picker entry.
-5. `client/widgets/AnswerSheet.tsx`: student submission panel (must stay portalled).
-6. Tests: `shared/widgets.test.ts` for transitions/scoring/validation; `server/services/widgets.test.ts` for response validation.
+5. Tests: `shared/widgets.test.ts` for transitions/scoring/validation; `server/services/widgets.test.ts` for response validation.
+
+## Design guidelines (Miro-like, no AI slop)
+
+The board is the product: clean, quiet, flat chrome; content leads.
+
+- **No pill-shaped AI chrome.** Do not use `rounded-pill` for labels, hints, chips, buttons or callouts; use `rounded-sm`/`rounded` and only truly circular avatars/dots. No gradient/glow "AI" cards, no emoji as UI icons.
+- **Icons are lucide, sized like controls** (`h-3.5 w-4`), in bordered square buttons (`h-7 w-7 rounded border`), never filled-pill badges; status marks are custom inline SVG in the same style (see `WidgetDoneMark`).
+- **One neutral palette + one accent per state**: red only for wrong, green only for correct/done, blue only for selection; neutral `neutral-*` for chrome (`border-neutral-200`, `bg-white`, `text-neutral-900/500/400`). No multi-colour status art.
+- **Text is plain**: `text-sm`/`text-xs`, sentence case, no shouting labels or decorative headings.
+- **Hints/tooltips are small plain boxes** (`rounded-sm border-neutral-200 bg-white text-xs shadow-sm`), anchored to the thing they explain (portal + `getBoundingClientRect`, scaled with `viewportStore.k`), showing just the value — no prefix ("Correct answer:") when the context is obvious.
+- **Score/status lives in the widget footer** via `WidgetScore`; controls live in the frame toolbar (teacher-only). Do not add floating counters, progress pills or extra badges inside the widget body.
+- **Edit affordances** appear only on hover/focus (Inspector-driven), never as persistent overlays.
 7. Nothing to change in `server/routes` — widget routes are kind-generic.
 
 ## Testing

@@ -33,7 +33,6 @@ import type {
   TimerElement,
   VideoElement,
   WheelElement,
-  WidgetAction,
   WidgetElement,
 } from "@shared/types";
 import type { StrokeDash } from "@shared/stroke";
@@ -62,7 +61,7 @@ import { emitWidgetControl } from "@/realtime/socket";
 import { selectSelectedElements, useBoardStore } from "@/store/boardStore";
 import { useColorHistory } from "@/store/colorHistory";
 import { useUiStore } from "@/store/uiStore";
-import { WIDGET_CONTROL_ERROR_TEXT, controlSpecs } from "@/widgets/WidgetFrame";
+import { controlSpecs, useWidgetControl } from "@/widgets/widgetBase";
 
 const STICKY_ORDER: StickyColor[] = ["yellow", "green", "blue", "pink", "orange", "purple"];
 const ALIGN_OPTIONS = [
@@ -729,21 +728,9 @@ function MediaEditor({ element, disabled, patch }: EditorProps<AudioElement | Vi
 // ---------- widget editors ----------
 
 function ControlRow({ element, disabled }: { element: WidgetElement; disabled: boolean }) {
-  const pushToast = useUiStore((s) => s.pushToast);
-  const [pending, setPending] = useState<string | null>(null);
+  const { pending, run } = useWidgetControl(element.id);
   const specs = controlSpecs(element);
   if (specs.length === 0) return null;
-
-  const run = (action: WidgetAction): void => {
-    if (pending !== null) return;
-    setPending(action.type);
-    emitWidgetControl(element.id, action)
-      .then((ack) => {
-        if (!ack.ok) pushToast(WIDGET_CONTROL_ERROR_TEXT[ack.error] ?? "Could not update the widget", "error");
-      })
-      .catch(() => pushToast("Could not update the widget", "error"))
-      .finally(() => setPending(null));
-  };
 
   return (
     <div className="mt-3 flex flex-wrap gap-1">

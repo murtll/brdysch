@@ -76,7 +76,8 @@ client/:   main.tsx App.tsx routes.tsx index.css                                
                      ImageView,AudioView,VideoView,TextEditor}.tsx                      [C]
            media/{MediaDialog.tsx,useMediaRecorder.ts,uploadMedia.ts}                   [C]
            widgets/{WidgetView,WidgetFrame,QuizWidget,FlashcardsWidget,WheelWidget,
-                    MatchingWidget,FillGapsWidget,ScrambleWidget,TimerWidget,WidgetPicker}.tsx [D]
+                    MatchingWidget,FillGapsWidget,ScrambleWidget,TimerWidget,WidgetPicker,
+                    widgetBase}.tsx [D]
 ```
 
 Placeholder-only files that must exist but stay minimal: `client/index.css`, `client/components/{Spinner,Avatar}.tsx`, `client/api/widgets.ts`.
@@ -543,14 +544,14 @@ ShareDialog: member list (avatar, name, email, role select, remove — teacher o
 - Playback: native `controls`; starting one media element pauses all others on the board. URLs are `/uploads/<file>`; `Range` requests are served natively.
 ## 16. Widget specs
 
-All widgets render inside `WidgetFrame` (title bar; control strip only when `can(role,'widget:control')`; footer with aggregate, teacher only). Invalid actions are disabled client-side and rejected server-side with `409 conflict`. In every aggregate, `expected` = number of students on the board; `responded` counts distinct users with a response in the current round.
+All widgets render inside `WidgetFrame` (title bar; control strip only when `can(role,'widget:control')`) and share their base chrome from `client/widgets/widgetBase.tsx`: `WIDGET_KIND_META`, `controlSpecs` (kind controls + the shared Reset), `useWidgetControl`, `WidgetScore` (`Score: s/m` + `WidgetDoneMark`) and `WIDGET_CONTROL_ERROR_TEXT`. The old teacher-only aggregate footer is gone; aggregates still exist in data/socket, `expected` = students on the board. Invalid actions are disabled client-side and rejected server-side with `409 conflict`. See "Design guidelines (Miro-like)" in AGENTS.md: plain clean chrome, no pill-shaped labels, no emoji icons, neutral palette with red/green/blue reserved for wrong/correct/selected.
 ### 16.1 Quiz (`quiz`)
 
 - Data: `{title, questions[], phase, currentIndex}`.
 - Live on creation (`phase` starts `running`; legacy `idle`/`finished` treated as running). Controls: **Next** (`running`, index+1 clamped at the last question), **Reveal** (`running→revealed`), **Reset** (`→running`, index 0, `round+1`, `sideEffect:'delete-responses'`).
 - Participant: the card shows the current question inline; each click upserts one `questionId` answer (`widget.respond`, `round=0`), the server verdict highlights right/wrong and a **Next question** button appears (no automatic advance). Teachers answer like students; only students (`expected`) count toward the aggregate.
 - Scoring: `score = count(correct)`, `maxScore = questions.length`, stored per `(elementId,userId,round=0)` in `widget_responses.payload`.
-- Footer: the participant's own score (`Your score: s/m`) is always drawn in the footer, live from the per-question verdicts; once every question is answered a custom green check in the control-icon style appears next to it. Once a question is answered, the picked wrong choice is red and the correct choice is green (even when it was not picked). The old teacher aggregate footer (`responded/expected · avg · perfect`) is gone for all widgets.
+- Footer: the participant's own score (`Score: s/m` via shared `WidgetScore`) is always drawn in the footer, live from the per-question verdicts; once every question is answered a custom green check in the control-icon style appears next to it. Once a question is answered, the picked wrong choice is red and the correct choice is green (even when it was not picked). The old teacher aggregate footer (`responded/expected · avg · perfect`) is gone for all widgets.
 ### 16.2 Flashcards (`flashcards`)
 
 - Data: `{title, cards[], order, index, flipped}`.
@@ -576,7 +577,7 @@ All widgets render inside `WidgetFrame` (title bar; control strip only when `can
 - Live on creation. Controls: **Next** (index+1, last → `revealed`), **Reveal** (shows `answer`), **Reset** (`running`, index 0, `round+1`, `sideEffect:'delete-responses'`).
 - Student sheet for `items[index]`: `scramble` → tiles from `scrambleTiles(prompt, rng)` (split on spaces, shuffled client-side; tap to append/remove; answer = joined tiles); `gapfill` → `<input>` with `___` rendered as a blank slot.
 - Scoring: `normalizeAnswer(s) = s.toLowerCase().trim().replace(/\s+/g,' ').replace(/[.,!?;:]$/,'')`; per item 1/0; `maxScore = items.length`.
-- Footer: answered count + average; after `revealed` the canvas shows the correct answer.
+- Footer: `Score: correct/total` via `WidgetScore` (completion tick when all items are solved).
 ### 16.5b Fill the gaps (`fill-gaps`)
 
 - Data: `{title, template, phase: "idle"|"running", entries?, checks?, round?}` (legacy `idle`/`finished`/`revealed` normalize to `running`).

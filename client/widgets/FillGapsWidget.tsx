@@ -9,7 +9,8 @@ import { emitWidgetControl } from "@/realtime/socket";
 import { useBoardStore } from "@/store/boardStore";
 import { useUiStore } from "@/store/uiStore";
 import { useViewportStore } from "@/store/viewportStore";
-import { WidgetFrame, WidgetScore } from "@/widgets/WidgetFrame";
+import { WidgetFrame } from "@/widgets/WidgetFrame";
+import { WidgetScore } from "@/widgets/widgetBase";
 
 /** Live typing is sent at most this often; the local value shows immediately. */
 const INPUT_PATCH_MS = 120;
@@ -248,7 +249,7 @@ export function FillGapsWidget({ element }: { element: FillGapsElement }) {
       element={element}
       footer={
         blanks.length > 0 ? (
-          <WidgetScore label="Score" score={score} maxScore={blanks.length} done={solvedAll} />
+          <WidgetScore value={score} max={blanks.length} done={solvedAll} />
         ) : undefined
       }
     >

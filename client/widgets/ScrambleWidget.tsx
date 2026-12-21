@@ -7,7 +7,8 @@ import { isActivePhase, scrambleTiles } from "@shared/widgets";
 import { emitWidgetRespond } from "@/realtime/socket";
 import { useBoardStore } from "@/store/boardStore";
 import { useUiStore } from "@/store/uiStore";
-import { WidgetFrame, WidgetScore } from "@/widgets/WidgetFrame";
+import { WidgetFrame } from "@/widgets/WidgetFrame";
+import { WidgetScore } from "@/widgets/widgetBase";
 import { useOwnResponse } from "@/widgets/useOwnResponse";
 
 function scrambleFrom(own: ReturnType<typeof useOwnResponse>): Record<Id, string> {
@@ -119,7 +120,7 @@ export function ScrambleWidget({ element }: { element: ScrambleElement }) {
       element={element}
       footer={
         items.length > 0 ? (
-          <WidgetScore label="Score" score={score} maxScore={items.length} done={solvedAll} />
+          <WidgetScore value={score} max={items.length} done={solvedAll} />
         ) : undefined
       }
     >

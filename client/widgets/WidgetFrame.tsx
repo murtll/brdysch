@@ -1,168 +1,12 @@
-import { useState } from "react";
 import type { ReactNode } from "react";
-import {
-  ChevronLeft,
-  ChevronRight,
-  CircleDot,
-  Grid2x2,
-  FileText,
-  Layers,
-  ListChecks,
-  Pause,
-  Play,
-  RotateCcw,
-  Shuffle,
-  SkipForward,
-  Timer,
-  ArrowLeftRight,
-} from "lucide-react";
-import type { LucideIcon } from "lucide-react";
 
 import { can } from "@shared/permissions";
-import type { ApiErrorCode, WidgetAction, WidgetElement, WidgetKind } from "@shared/types";
-import { timerModeOf } from "@shared/widgets";
+import type { WidgetElement } from "@shared/types";
 
-import { emitWidgetControl } from "@/realtime/socket";
 import { useBoardStore } from "@/store/boardStore";
-import { useUiStore } from "@/store/uiStore";
+import { WIDGET_KIND_META, controlSpecs, useWidgetControl } from "@/widgets/widgetBase";
 
-const KIND_META: { [K in WidgetKind]: { label: string; icon: LucideIcon } } = {
-  quiz: { label: "Quiz", icon: ListChecks },
-  flashcards: { label: "Flashcards", icon: Layers },
-  wheel: { label: "Wheel", icon: CircleDot },
-  matching: { label: "Matching", icon: Grid2x2 },
-  scramble: { label: "Scramble", icon: ArrowLeftRight },
-  "fill-gaps": { label: "Fill the gaps", icon: FileText },
-  timer: { label: "Timer", icon: Timer },
-};
-
-/** User-facing text for a rejected widget control ack; callers supply their own generic fallback. */
-export const WIDGET_CONTROL_ERROR_TEXT: Partial<Record<ApiErrorCode, string>> = {
-  forbidden: "Only teachers can control this widget",
-  conflict: "That control is not available right now",
-  not_found: "This widget no longer exists",
-  validation_error: "That control was rejected",
-  board_full: "This board is full",
-};
-
-export interface ControlSpec {
-  action: WidgetAction;
-  label: string;
-  icon: LucideIcon;
-  disabled: boolean;
-}
-
-/** Every control for a widget, each flagged with the phase rules that invalidate it. */
-export function controlSpecs(element: WidgetElement): ControlSpec[] {
-  switch (element.kind) {
-    case "quiz": {
-      const { phase } = element.data;
-      const running = phase === "running" || phase === "idle";
-      const total = element.data.questions.length;
-      const atFirst = element.data.currentIndex <= 0;
-      const atLast = element.data.currentIndex >= Math.max(0, total - 1);
-      return [
-        { action: { type: "quiz.prev" }, label: "Previous question", icon: ChevronLeft, disabled: !running || atFirst },
-        { action: { type: "quiz.next" }, label: "Next question", icon: ChevronRight, disabled: !running || atLast },
-        { action: { type: "quiz.reset" }, label: "Reset quiz", icon: RotateCcw, disabled: false },
-      ];
-    }
-    case "flashcards": {
-      const { cards } = element.data;
-      const empty = cards.length === 0;
-      return [
-        { action: { type: "flashcards.prev" }, label: "Previous card", icon: ChevronLeft, disabled: empty },
-        { action: { type: "flashcards.next" }, label: "Next card", icon: ChevronRight, disabled: empty },
-        { action: { type: "flashcards.shuffle" }, label: "Shuffle deck", icon: Shuffle, disabled: cards.length < 2 },
-        { action: { type: "flashcards.reset" }, label: "Reset deck", icon: RotateCcw, disabled: false },
-      ];
-    }
-    case "wheel": {
-      const { segments, spinAt, resultIndex } = element.data;
-      return [
-        { action: { type: "wheel.spin" }, label: "Spin wheel", icon: Play, disabled: segments.length < 2 },
-        {
-          action: { type: "wheel.reset" },
-          label: "Reset wheel",
-          icon: RotateCcw,
-          disabled: spinAt === 0 && resultIndex === null,
-        },
-      ];
-    }
-    case "matching": {
-      const { phase } = element.data;
-      const running = phase === "running" || phase === "idle";
-      return [
-        { action: { type: "matching.shuffle" }, label: "Shuffle pairs", icon: Shuffle, disabled: !running },
-        { action: { type: "matching.reset" }, label: "Reset round", icon: RotateCcw, disabled: false },
-      ];
-    }
-    case "scramble": {
-      const { phase } = element.data;
-      const running = phase === "running" || phase === "idle";
-      return [
-        { action: { type: "scramble.next" }, label: "Next item", icon: SkipForward, disabled: !running },
-        { action: { type: "scramble.reset" }, label: "Reset scramble", icon: RotateCcw, disabled: false },
-      ];
-    }
-    case "fill-gaps":
-      return [{ action: { type: "fill-gaps.reset" }, label: "Reset fill the gaps", icon: RotateCcw, disabled: false }];
-    case "timer": {
-      const { running } = element.data;
-      const stopwatch = timerModeOf(element.data) === "stopwatch";
-      const noun = stopwatch ? "stopwatch" : "timer";
-      return [
-        { action: { type: "timer.start" }, label: `Start ${noun}`, icon: Play, disabled: running },
-        { action: { type: "timer.pause" }, label: `Pause ${noun}`, icon: Pause, disabled: !running },
-        { action: { type: "timer.reset" }, label: `Reset ${noun}`, icon: RotateCcw, disabled: false },
-      ];
-    }
-  }
-}
-
-/** Completion mark in the control-icon style: a custom green tick, never an emoji. */
-export function WidgetDoneMark() {
-  return (
-    <span
-      role="img"
-      aria-label="Complete"
-      title="Complete"
-      className="inline-flex h-5 w-5 shrink-0 items-center justify-center rounded border border-emerald-300 bg-emerald-50 text-emerald-600"
-    >
-      <svg viewBox="0 0 16 16" className="h-3 w-3" fill="none" aria-hidden="true">
-        <path
-          d="M3.2 8.4 L6.4 11.4 L12.8 4.6"
-          stroke="currentColor"
-          strokeWidth="2"
-          strokeLinecap="round"
-          strokeLinejoin="round"
-        />
-      </svg>
-    </span>
-  );
-}
-
-/** Participant score for a scored widget, shown in the footer for every role. */
-export function WidgetScore({
-  score,
-  maxScore,
-  done = false,
-  label = "Your score",
-}: {
-  score: number;
-  maxScore: number;
-  done?: boolean;
-  label?: string;
-}) {
-  return (
-    <>
-      <span className="font-medium text-neutral-700">
-        {label}: {score}/{maxScore}
-      </span>
-      {done ? <WidgetDoneMark /> : null}
-    </>
-  );
-}
+export { WIDGET_CONTROL_ERROR_TEXT, controlSpecs } from "@/widgets/widgetBase";
 
 export interface WidgetFrameProps {
   element: WidgetElement;
@@ -174,25 +18,13 @@ export interface WidgetFrameProps {
 export function WidgetFrame({ element, children, footer }: WidgetFrameProps) {
   const role = useBoardStore((s) => s.role);
   const connection = useBoardStore((s) => s.connection);
-  const pushToast = useUiStore((s) => s.pushToast);
-  const [pending, setPending] = useState<string | null>(null);
+  const { pending, run } = useWidgetControl(element.id);
 
   const showControls = can(role, "widget:control");
   const online = connection === "online";
-  const meta = KIND_META[element.kind];
+  const meta = WIDGET_KIND_META[element.kind];
   const KindIcon = meta.icon;
   const title = element.data.title.trim().length > 0 ? element.data.title : meta.label;
-
-  const run = (action: WidgetAction): void => {
-    if (pending !== null) return;
-    setPending(action.type);
-    emitWidgetControl(element.id, action)
-      .then((ack) => {
-        if (!ack.ok) pushToast(WIDGET_CONTROL_ERROR_TEXT[ack.error] ?? "Could not update the widget", "error");
-      })
-      .catch(() => pushToast("Could not update the widget", "error"))
-      .finally(() => setPending(null));
-  };
 
   return (
     <div className="flex h-full w-full flex-col overflow-hidden rounded-lg border border-neutral-200 bg-white shadow-sm">

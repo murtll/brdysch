@@ -8,7 +8,8 @@ import { isActivePhase } from "@shared/widgets";
 import { emitWidgetControl, emitWidgetRespond } from "@/realtime/socket";
 import { useBoardStore } from "@/store/boardStore";
 import { useUiStore } from "@/store/uiStore";
-import { WidgetFrame, WidgetScore } from "@/widgets/WidgetFrame";
+import { WidgetFrame } from "@/widgets/WidgetFrame";
+import { WidgetScore } from "@/widgets/widgetBase";
 import { useOwnResponse } from "@/widgets/useOwnResponse";
 
 export function QuizWidget({ element }: { element: QuizElement }) {
@@ -107,7 +108,7 @@ export function QuizWidget({ element }: { element: QuizElement }) {
   return (
     <WidgetFrame
       element={element}
-      footer={total > 0 ? <WidgetScore score={score} maxScore={total} done={finished} /> : undefined}
+      footer={total > 0 ? <WidgetScore value={score} max={total} done={finished} /> : undefined}
     >
       <div className="flex min-h-0 flex-1 flex-col gap-2 overflow-auto p-3">
         {total === 0 ? (
