@@ -90,8 +90,8 @@ export function QuizWidget({ element }: { element: QuizElement }) {
   const verdictOf = (q: QuizQuestion): boolean | null => isCorrect(q);
   const answeredAll = total > 0 && data.questions.every((q) => ownChoice(q.id) !== null);
   const finished = answeredAll;
-  const questionAnswered = question !== null && verdictOf(question) !== null;
-  const showScore = own !== null && (answeredAll || (questionAnswered && isLastQuestion));
+  // Live score derived from the same per-question verdicts the card renders, shown from the start.
+  const score = data.questions.reduce((sum, q) => sum + (verdictOf(q) === true ? 1 : 0), 0);
 
   // A click answers the question currently shown; the server stores and scores it. The card stays
   // on this question so the participant sees whether they were right and can advance deliberately.
@@ -122,14 +122,12 @@ export function QuizWidget({ element }: { element: QuizElement }) {
     <WidgetFrame
       element={element}
       footer={
-        showScore && own !== null ? (
-          <>
-            <span className="font-medium text-neutral-700">
-              Your score: {own.score}/{own.maxScore}
-            </span>
-            {finished ? <QuizDoneMark /> : null}
-          </>
-        ) : undefined
+        <>
+          <span className="font-medium text-neutral-700">
+            Your score: {score}/{total}
+          </span>
+          {finished ? <QuizDoneMark /> : null}
+        </>
       }
     >
       <div className="flex min-h-0 flex-1 flex-col gap-2 overflow-auto p-3">

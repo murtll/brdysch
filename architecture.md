@@ -550,7 +550,7 @@ All widgets render inside `WidgetFrame` (title bar; control strip only when `can
 - Live on creation (`phase` starts `running`; legacy `idle`/`finished` treated as running). Controls: **Next** (`running`, index+1 clamped at the last question), **Reveal** (`running→revealed`), **Reset** (`→running`, index 0, `round+1`, `sideEffect:'delete-responses'`).
 - Participant: the card shows the current question inline; each click upserts one `questionId` answer (`widget.respond`, `round=0`), the server verdict highlights right/wrong and a **Next question** button appears (no automatic advance). Teachers answer like students; only students (`expected`) count toward the aggregate.
 - Scoring: `score = count(correct)`, `maxScore = questions.length`, stored per `(elementId,userId,round=0)` in `widget_responses.payload`.
-- Footer: when the quiz is finished the participant's own score (`Your score: s/m`) is drawn in the footer with a custom green check in the control-icon style; the teacher-only aggregate footer is not used for quiz (the old `responded/expected · avg · perfect` line is gone).
+- Footer: the participant's own score (`Your score: s/m`) is always drawn in the footer, live from the per-question verdicts; once every question is answered a custom green check in the control-icon style appears next to it. The teacher-only aggregate footer is not used for quiz (the old `responded/expected · avg · perfect` line is gone).
 ### 16.2 Flashcards (`flashcards`)
 
 - Data: `{title, cards[], order, index, flipped}`.

@@ -172,7 +172,7 @@ Server → client: `element.created/updated/deleted`, `widget.aggregate`, `prese
 
 | Widget | Teacher | Student |
 |---|---|---|
-| Quiz | prev / next arrows, reset, question editor | inline choices, each pick shows right/wrong then a **Next question** button; own score moves to the widget footer when the quiz is finished, with a green custom tick; reset returns to the first question and clears all answers |
+| Quiz | prev / next arrows, reset, question editor | inline choices, each pick shows right/wrong then a **Next question** button; own score is always shown in the widget footer, with a green custom tick once all questions are answered; reset returns to the first question and clears all answers |
 | Flashcards | next / prev / shuffle, card editor | click the card to flip it (shared live) |
 | Wheel | spin (server picks the segment, deterministic rotation), segment editor | sees the same result |
 | Matching | shuffle / reset, pair editor | inline click-to-pair; selecting a left item highlights only that item, a correct pair turns green (both sides) and locks, a wrong pair flashes red for 1 s and stays open |
