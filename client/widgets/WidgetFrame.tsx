@@ -14,7 +14,6 @@ import {
   RotateCcw,
   Shuffle,
   SkipForward,
-  Square,
   Timer,
   ArrowLeftRight,
 } from "lucide-react";
@@ -64,7 +63,6 @@ export function controlSpecs(element: WidgetElement): ControlSpec[] {
       return [
         { action: { type: "quiz.next" }, label: "Next question", icon: SkipForward, disabled: !running },
         { action: { type: "quiz.reveal" }, label: "Reveal answer", icon: Eye, disabled: !running },
-        { action: { type: "quiz.finish" }, label: "Finish quiz", icon: Square, disabled: phase === "finished" },
         { action: { type: "quiz.reset" }, label: "Reset quiz", icon: RotateCcw, disabled: false },
       ];
     }
@@ -95,7 +93,6 @@ export function controlSpecs(element: WidgetElement): ControlSpec[] {
       const running = phase === "running" || phase === "idle";
       return [
         { action: { type: "matching.shuffle" }, label: "Shuffle pairs", icon: Shuffle, disabled: !running },
-        { action: { type: "matching.finish" }, label: "Finish round", icon: Square, disabled: !running },
         { action: { type: "matching.reset" }, label: "Reset round", icon: RotateCcw, disabled: false },
       ];
     }
@@ -118,7 +115,6 @@ export function controlSpecs(element: WidgetElement): ControlSpec[] {
       const running = phase === "running" || phase === "idle";
       return [
         { action: { type: "cloze.reveal" }, label: "Reveal answers", icon: Eye, disabled: !running },
-        { action: { type: "cloze.finish" }, label: "Finish cloze", icon: Square, disabled: phase === "finished" },
         { action: { type: "cloze.reset" }, label: "Reset cloze", icon: RotateCcw, disabled: false },
       ];
     }
@@ -136,7 +132,7 @@ export function controlSpecs(element: WidgetElement): ControlSpec[] {
 }
 
 function showsAggregate(kind: WidgetKind): boolean {
-  return kind === "quiz" || kind === "matching" || kind === "scramble";
+  return kind === "quiz" || kind === "scramble";
 }
 
 /** Live aggregate for one widget: cached value first, then REST, then socket pushes. */

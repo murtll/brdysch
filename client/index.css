@@ -129,3 +129,20 @@
     animation: widget-hint-pop 180ms ease-out;
   }
 }
+
+@keyframes matching-wrong-flash {
+  0%,
+  100% {
+    opacity: 1;
+  }
+  25%,
+  75% {
+    opacity: 0.45;
+  }
+}
+
+@layer utilities {
+  .matching-wrong-flash {
+    animation: matching-wrong-flash 500ms ease-in-out 2;
+  }
+}

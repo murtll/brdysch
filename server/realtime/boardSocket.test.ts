@@ -811,6 +811,63 @@ describe("widgets", () => {
     });
   });
 
+  it("checks matching pairs immediately for a student and broadcasts each attempt", async () => {
+    await joinSocket(teacherSock);
+    await joinSocket(studentSock);
+    const [created] = await teacherSock.send("element.create", {
+      element: createElement("matching", {
+        id: "el-match-live",
+        boardId: BOARD,
+        createdBy: TEACHER.id,
+        x: 0,
+        y: 0,
+        data: {
+          title: "Pairs",
+          phase: "running",
+          round: 0,
+          leftOrder: [0, 1, 2],
+          rightOrder: [2, 1, 0],
+          pairs: [
+            { id: "p1", left: "go", right: "went" },
+            { id: "p2", left: "see", right: "saw" },
+            { id: "p3", left: "eat", right: "ate" },
+          ],
+        },
+      }),
+    });
+    expect(created).toMatchObject({ ok: true });
+
+    const [right] = await studentSock.send("widget.control", {
+      elementId: "el-match-live",
+      action: { type: "matching.attempt", leftId: "p1", rightId: "p1" },
+    });
+    expect(right).toMatchObject({ ok: true, element: { data: { resolved: ["p1"] } } });
+    expect(teacherSock.payloads("element.updated").at(-1)).toMatchObject({
+      element: { data: { resolved: ["p1"] } },
+    });
+
+    const [wrong] = await studentSock.send("widget.control", {
+      elementId: "el-match-live",
+      action: { type: "matching.attempt", leftId: "p2", rightId: "p3" },
+    });
+    expect(wrong).toMatchObject({
+      ok: true,
+      element: { data: { resolved: ["p1"], lastAttempt: { leftId: "p2", rightId: "p3", correct: false } } },
+    });
+
+    // A solved pair cannot be attempted again, and structural controls stay teacher-only.
+    const [repeat] = await studentSock.send("widget.control", {
+      elementId: "el-match-live",
+      action: { type: "matching.attempt", leftId: "p1", rightId: "p1" },
+    });
+    expect(repeat).toEqual({ ok: false, error: "conflict" });
+    const [shuffle] = await studentSock.send("widget.control", {
+      elementId: "el-match-live",
+      action: { type: "matching.shuffle" },
+    });
+    expect(shuffle).toEqual({ ok: false, error: "forbidden" });
+  });
+
   it("acks validation_error for an unknown widget payload", async () => {
     await joinSocket(studentSock);
     const [control] = await studentSock.send("widget.control", { elementId: "el-quiz", action: {} });

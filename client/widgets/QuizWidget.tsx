@@ -1,8 +1,8 @@
-import { useEffect, useState } from "react";
-import { Check } from "lucide-react";
+import { useEffect, useMemo, useState } from "react";
+import { Check, X } from "lucide-react";
 
 import { can } from "@shared/permissions";
-import type { Id, QuizElement, WidgetVerdict } from "@shared/types";
+import type { Id, QuizElement, QuizQuestion } from "@shared/types";
 import { isActivePhase } from "@shared/widgets";
 
 import { emitWidgetRespond } from "@/realtime/socket";
@@ -18,17 +18,17 @@ export function QuizWidget({ element }: { element: QuizElement }) {
   const pushToast = useUiStore((s) => s.pushToast);
   const canRespond = can(role, "widget:respond");
   const [picks, setPicks] = useState<Record<Id, number>>({});
+  const [verdicts, setVerdicts] = useState<Record<Id, boolean>>({});
   const [refreshTick, setRefreshTick] = useState(0);
   const [saving, setSaving] = useState(false);
-  const [verdict, setVerdict] = useState<WidgetVerdict | null>(null);
   const [localIndex, setLocalIndex] = useState(data.currentIndex);
   const round = data.round ?? 0;
   const own = useOwnResponse(element.id, `${round}:${refreshTick}`);
 
-  // A reset or question edit starts a new round; drop the previous round's local picks and verdict.
+  // A reset or question edit starts a new round; drop the previous round's local picks and verdicts.
   useEffect(() => {
     setPicks({});
-    setVerdict(null);
+    setVerdicts({});
   }, [round]);
 
   useEffect(() => {
@@ -39,29 +39,38 @@ export function QuizWidget({ element }: { element: QuizElement }) {
   const shownIndex = Math.min(Math.max(localIndex, 0), Math.max(total - 1, 0));
   const question = data.questions[shownIndex] ?? null;
   const isLastQuestion = shownIndex >= total - 1;
-  const revealed = data.phase === "revealed" || data.phase === "finished";
-  const acceptAnswers = isActivePhase(data.phase) || data.phase === "revealed";
+  const revealed = data.phase === "revealed";
+  const acceptAnswers = isActivePhase(data.phase) || revealed;
 
-  const ownAnswers = (): Record<Id, number> => {
+  const ownAnswers = useMemo((): Record<Id, number> => {
     const answers: Record<Id, number> = {};
     if (own === null || own.payload.kind !== "quiz") return answers;
     for (const answer of own.payload.answers) answers[answer.questionId] = answer.choiceIndex;
     return answers;
-  };
+  }, [own]);
 
-  const answeredAll = total > 0 && Object.keys({ ...ownAnswers(), ...picks }).length >= total;
-
+  // The server verdict is authoritative; fall back to the stored key for answers restored on reload.
   const ownChoice = (questionId: Id): number | null => {
     const picked = picks[questionId];
     if (picked !== undefined) return picked;
-    const saved = ownAnswers()[questionId];
+    const saved = ownAnswers[questionId];
     return saved === undefined ? null : saved;
   };
 
-  // A click on the card answers the question currently shown; the server stores and scores it.
+  const isCorrect = (q: QuizQuestion): boolean | null => {
+    const choice = ownChoice(q.id);
+    if (choice === null) return null;
+    if (verdicts[q.id] !== undefined) return verdicts[q.id] ?? false;
+    return choice === q.correctIndex;
+  };
+
+  const answeredAll = total > 0 && data.questions.every((q) => ownChoice(q.id) !== null);
+
+  // A click answers the question currently shown; the server stores and scores it. The card stays
+  // on this question so the participant sees whether they were right and can advance deliberately.
   const answer = (questionId: Id, choiceIndex: number): void => {
     if (!canRespond || !acceptAnswers || saving || connection !== "online") return;
-    const next = { ...ownAnswers(), ...picks, [questionId]: choiceIndex };
+    const next = { ...ownAnswers, ...picks, [questionId]: choiceIndex };
     setPicks(next);
     setSaving(true);
     emitWidgetRespond(element.id, {
@@ -70,10 +79,10 @@ export function QuizWidget({ element }: { element: QuizElement }) {
     })
       .then((ack) => {
         if (ack.ok) {
-          setVerdict(ack.verdict ?? null);
+          const nextVerdicts: Record<Id, boolean> = { ...verdicts };
+          for (const detail of ack.verdict?.details ?? []) nextVerdicts[detail.id] = detail.correct;
+          setVerdicts(nextVerdicts);
           setRefreshTick((tick) => tick + 1);
-          // Move to the next question on this participant's screen without waiting for the teacher.
-          if (!isLastQuestion) setLocalIndex((current) => Math.min(current + 1, total - 1));
           return;
         }
         pushToast(ack.error === "conflict" ? "This quiz round has changed" : "Could not save your answer", "error");
@@ -81,6 +90,8 @@ export function QuizWidget({ element }: { element: QuizElement }) {
       .catch(() => pushToast("Could not save your answer", "error"))
       .finally(() => setSaving(false));
   };
+
+  const verdictOf = (q: QuizQuestion): boolean | null => isCorrect(q);
 
   return (
     <WidgetFrame element={element}>
@@ -97,12 +108,12 @@ export function QuizWidget({ element }: { element: QuizElement }) {
             <p className="text-sm font-medium text-neutral-900">{question.prompt}</p>
             <ul className="flex flex-col gap-1">
               {question.choices.map((choice, index) => {
-                const correct = revealed && index === question.correctIndex;
                 const picked = ownChoice(question.id) === index;
-                const checked = picked && verdict !== null;
-                const correctPick = checked && verdict.details.find((d) => d.id === question.id)?.correct === true;
-                const wrongPick = checked && verdict.details.find((d) => d.id === question.id)?.correct === false;
-                const clickable = canRespond && acceptAnswers && !saving && connection === "online";
+                const answered = ownChoice(question.id) !== null;
+                const correctPick = picked && verdictOf(question) === true;
+                const wrongPick = picked && verdictOf(question) === false;
+                const showCorrect = revealed && index === question.correctIndex;
+                const clickable = canRespond && acceptAnswers && !saving && connection === "online" && !answered;
                 return (
                   <li key={index}>
                     <button
@@ -113,7 +124,7 @@ export function QuizWidget({ element }: { element: QuizElement }) {
                       onClick={() => answer(question.id, index)}
                       className={[
                         "flex w-full items-center gap-2 rounded border px-2 py-1 text-left text-sm transition-colors",
-                        correct || correctPick
+                        correctPick || showCorrect
                           ? "border-emerald-300 bg-emerald-50 text-emerald-900"
                           : wrongPick
                             ? "border-red-300 bg-red-50 text-red-900"
@@ -127,8 +138,8 @@ export function QuizWidget({ element }: { element: QuizElement }) {
                     >
                       <span className="font-mono text-[11px] text-neutral-400">{String.fromCharCode(65 + index)}</span>
                       <span className="min-w-0 flex-1 truncate">{choice}</span>
-                      {correct || correctPick ? <Check className="h-3.5 w-3.5 shrink-0 text-emerald-600" aria-hidden /> : null}
-                      {wrongPick ? <span className="shrink-0 text-[10px] font-medium uppercase text-red-500">Wrong</span> : null}
+                      {correctPick || showCorrect ? <Check className="h-3.5 w-3.5 shrink-0 text-emerald-600" aria-hidden /> : null}
+                      {wrongPick ? <X className="h-3.5 w-3.5 shrink-0 text-red-500" aria-hidden /> : null}
                       {picked ? (
                         <span className="shrink-0 text-[10px] uppercase tracking-wide text-neutral-500">Your pick</span>
                       ) : null}
@@ -137,19 +148,35 @@ export function QuizWidget({ element }: { element: QuizElement }) {
                 );
               })}
             </ul>
+            {verdictOf(question) !== null && !revealed ? (
+              <p
+                className={`text-xs font-medium ${verdictOf(question) ? "text-emerald-700" : "text-red-600"}`}
+              >
+                {verdictOf(question) ? "Correct" : "Not quite"}
+              </p>
+            ) : null}
             {data.phase === "revealed" ? (
               <p className="text-[11px] text-emerald-700">
                 Correct answer: {question.choices[question.correctIndex] ?? "—"}
               </p>
             ) : null}
-            {data.phase === "finished" || answeredAll ? (
+            {verdictOf(question) !== null && !isLastQuestion && acceptAnswers ? (
+              <div className="flex justify-end">
+                <button
+                  type="button"
+                  title="Next question"
+                  aria-label="Next question"
+                  disabled={saving}
+                  onClick={() => setLocalIndex((current) => Math.min(current + 1, total - 1))}
+                  className="rounded border border-neutral-900 bg-neutral-900 px-2 py-1 text-xs font-medium text-white hover:bg-neutral-800 disabled:cursor-not-allowed disabled:opacity-40"
+                >
+                  Next question
+                </button>
+              </div>
+            ) : null}
+            {answeredAll || (verdictOf(question) !== null && isLastQuestion) ? (
               <p className="text-xs font-medium text-neutral-700">
                 {own === null ? "All questions answered." : `Your score: ${own.score}/${own.maxScore}`}
-              </p>
-            ) : null}
-            {verdict !== null && !answeredAll && !isLastQuestion ? (
-              <p className="text-[11px] text-neutral-500">
-                {verdict.details.find((d) => d.id === question.id)?.correct ? "Correct — next question." : "Not quite — next question."}
               </p>
             ) : null}
           </>

@@ -5,6 +5,7 @@ import {
   WidgetActionError,
   applyWidgetAction,
   createWidgetData,
+  normalizeWidgetData,
   clozeBlanks,
   clozeParts,
   clozePrompt,
@@ -210,15 +211,15 @@ describe("flashcards navigation", () => {
 
 describe("quiz control guards", () => {
   it("reset returns to the first question, running, and asks for stored responses to be deleted", () => {
-    const result = applyWidgetAction("quiz", { ...quiz, phase: "finished" }, { type: "quiz.reset" }, ctx);
+    const result = applyWidgetAction("quiz", { ...quiz, phase: "revealed" }, { type: "quiz.reset" }, ctx);
     expect(result.data.phase).toBe("running");
     expect(result.data.currentIndex).toBe(0);
     expect(result.sideEffect).toBe("delete-responses");
   });
 
-  it("throws when advancing a finished quiz", () => {
-    const finished: QuizData = { ...quiz, phase: "finished", currentIndex: 0 };
-    expect(() => applyWidgetAction("quiz", finished, { type: "quiz.next" }, ctx)).toThrow(WidgetActionError);
+  it("throws when advancing a revealed quiz", () => {
+    const revealed: QuizData = { ...quiz, phase: "revealed", currentIndex: 0 };
+    expect(() => applyWidgetAction("quiz", revealed, { type: "quiz.next" }, ctx)).toThrow(WidgetActionError);
   });
 
   it("setQuestions restarts the quiz running with cleared answers", () => {
@@ -227,10 +228,21 @@ describe("quiz control guards", () => {
     expect(result.sideEffect).toBe("delete-responses");
   });
 
-  it("finishes the quiz when advancing past the last question", () => {
+  it("normalizes legacy idle/finished phases so old elements stay usable", () => {
+    // Legacy rows arrive from the database untyped, so the casts mirror what storage can hold.
+    expect(normalizeWidgetData("quiz", { ...quiz, phase: "idle" } as QuizData).phase).toBe("running");
+    expect(normalizeWidgetData("quiz", { ...quiz, phase: "finished" } as unknown as QuizData).phase).toBe("revealed");
+    expect(normalizeWidgetData("cloze", { title: "x", template: "a ___ b", phase: "finished" } as unknown as ClozeData).phase).toBe("revealed");
+    expect(normalizeWidgetData("matching", {
+      title: "Pairs", pairs: [], round: 0, leftOrder: [], rightOrder: [], phase: "finished",
+    } as unknown as MatchingData).phase).toBe("running");
+  });
+
+  it("keeps the last question on screen instead of ending the quiz", () => {
     const last: QuizData = { ...quiz, phase: "running", currentIndex: quiz.questions.length - 1 };
     const result = applyWidgetAction("quiz", last, { type: "quiz.next" }, ctx);
-    expect(result.data.phase).toBe("finished");
+    expect(result.data.currentIndex).toBe(quiz.questions.length - 1);
+    expect(result.data.phase).toBe("running");
   });
 
   it("rejects an action that belongs to another widget kind", () => {
@@ -320,7 +332,6 @@ describe("cloze", () => {
       checks: { b1: { correct: true, answer: "goes", at: 1 } },
     };
     expect(applyWidgetAction("cloze", filled, { type: "cloze.reveal" }, ctx).data.phase).toBe("revealed");
-    expect(applyWidgetAction("cloze", filled, { type: "cloze.finish" }, ctx).data.phase).toBe("finished");
     expect(applyWidgetAction("cloze", filled, { type: "cloze.reset" }, ctx)).toMatchObject({
       data: { phase: "running", entries: {}, checks: {} },
       sideEffect: "delete-responses",
@@ -349,17 +360,37 @@ describe("cloze", () => {
       title: "Pairs",
       phase: "running",
       round: 0,
-      leftOrder: [0, 1],
-      rightOrder: [1, 0],
+      leftOrder: [0, 1, 2],
+      rightOrder: [2, 1, 0],
       pairs: [
         { id: "p1", left: "a", right: "b" },
         { id: "p2", left: "c", right: "d" },
+        { id: "p3", left: "e", right: "f" },
       ],
     };
     expect(applyWidgetAction("matching", matching, { type: "matching.reset" }, ctx)).toMatchObject({
-      data: { phase: "running", round: 1 },
+      data: { phase: "running", round: 1, resolved: [], lastAttempt: null },
       sideEffect: "new-round",
     });
+
+    const correct = applyWidgetAction("matching", matching, { type: "matching.attempt", leftId: "p1", rightId: "p1" }, ctx);
+    expect(correct.data).toMatchObject({
+      resolved: ["p1"],
+      lastAttempt: { leftId: "p1", rightId: "p1", correct: true, at: ctx.now },
+    });
+    const wrong = applyWidgetAction(
+      "matching",
+      correct.data,
+      { type: "matching.attempt", leftId: "p2", rightId: "p3" },
+      ctx,
+    );
+    expect(wrong.data).toMatchObject({
+      resolved: ["p1"],
+      lastAttempt: { leftId: "p2", rightId: "p3", correct: false, at: ctx.now },
+    });
+    expect(() =>
+      applyWidgetAction("matching", wrong.data, { type: "matching.attempt", leftId: "p1", rightId: "p1" }, ctx),
+    ).toThrow(WidgetActionError);
     const scramble: ScrambleData = {
       title: "Scramble",
       phase: "running",

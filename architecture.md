@@ -186,12 +186,12 @@ export interface AudioElement    extends ElementBase { kind: 'audio'; data: Medi
 export interface VideoElement    extends ElementBase { kind: 'video'; data: MediaData }
 
 export interface QuizQuestion { id: Id; prompt: string; choices: string[]; correctIndex: number }
-export interface QuizData { title: string; questions: QuizQuestion[]; phase: 'idle' | 'running' | 'revealed' | 'finished'; currentIndex: number }
+export interface QuizData { title: string; questions: QuizQuestion[]; phase: 'idle' | 'running' | 'revealed'; currentIndex: number }
 export interface Flashcard { id: Id; front: string; back: string }
 export interface FlashcardsData { title: string; cards: Flashcard[]; order: number[]; index: number; flipped: boolean }
 export interface WheelData { title: string; segments: string[]; spinId: Id; spinAt: number; durationMs: number; rotationDeg: number; resultIndex: number | null }
 export interface MatchPair { id: Id; left: string; right: string }
-export interface MatchingData { title: string; pairs: MatchPair[]; round: number; leftOrder: number[]; rightOrder: number[]; phase: 'idle' | 'running' | 'finished' }
+export interface MatchingData { title: string; pairs: MatchPair[]; round: number; leftOrder: number[]; rightOrder: number[]; phase: 'idle' | 'running'; resolved?: Id[]; lastAttempt?: { leftId: Id; rightId: Id; correct: boolean; at: number } | null }
 export interface ScrambleItem { id: Id; mode: 'scramble' | 'gapfill'; prompt: string; answer: string }
 export interface ScrambleData { title: string; items: ScrambleItem[]; index: number; phase: 'idle' | 'running' | 'revealed' }
 export interface TimerData { title: string; durationSec: number; running: boolean; endsAt: number | null; remainingMs: number }
@@ -209,13 +209,14 @@ export type Element = StickyElement | TextElement | ShapeElement | ArrowElement 
 export type ElementPatch = Partial<Pick<ElementBase, 'x' | 'y' | 'w' | 'h' | 'z'>> & { data?: Record<string, unknown> };
 
 export type WidgetAction =
-  | { type: 'quiz.next' } | { type: 'quiz.reveal' } | { type: 'quiz.finish' } | { type: 'quiz.reset' }
+  | { type: 'quiz.next' } | { type: 'quiz.reveal' } | { type: 'quiz.reset' }
   | { type: 'quiz.setQuestions'; questions: QuizQuestion[] }
   | { type: 'flashcards.next' } | { type: 'flashcards.prev' } | { type: 'flashcards.flip' } | { type: 'flashcards.shuffle' }
   | { type: 'flashcards.setCards'; cards: Flashcard[] }
   | { type: 'wheel.spin' } | { type: 'wheel.reset' } | { type: 'wheel.setSegments'; segments: string[] }
-  | { type: 'matching.shuffle' } | { type: 'matching.finish' } | { type: 'matching.reset' }
+  | { type: 'matching.shuffle' } | { type: 'matching.reset' }
   | { type: 'matching.setPairs'; pairs: MatchPair[] }
+  | { type: 'matching.attempt'; leftId: Id; rightId: Id }
   | { type: 'scramble.next' } | { type: 'scramble.reveal' } | { type: 'scramble.reset' }
   | { type: 'scramble.setItems'; items: ScrambleItem[] }
   | { type: 'timer.start' } | { type: 'timer.pause' } | { type: 'timer.reset' } | { type: 'timer.setDuration'; durationSec: number };
@@ -515,10 +516,10 @@ Guard: `/boards` and `/b/:boardId` need `authStore.status === 'authenticated'`; 
 | freehand | stroke colour, width 1..12 |
 | image | x/y/w/h numbers, alt text, "Replace" (MediaDialog image mode) |
 | audio/video | title, read-only duration, x/y/w/h numbers, "Replace" |
-| quiz | title; questions editor (add/remove/reorder, prompt, 2..6 choices, correct radio); teacher controls (next/reveal/finish/reset) |
+| quiz | title; questions editor (add/remove/reorder, prompt, 2..6 choices, correct radio); teacher controls (next/reveal/reset) |
 | flashcards | title; cards editor (front/back add/remove/reorder); teacher controls |
 | wheel | title; segments editor (2..16); spin/reset |
-| matching | title; pairs editor (2..12); shuffle/finish/reset |
+| matching | title; pairs editor (2..12); shuffle/reset |
 | scramble | title; items editor (mode, prompt, answer); next/reveal/reset |
 | timer | title; duration 5..3600; start/pause/reset |
 
@@ -546,10 +547,10 @@ All widgets render inside `WidgetFrame` (title bar; control strip only when `can
 ### 16.1 Quiz (`quiz`)
 
 - Data: `{title, questions[], phase, currentIndex}`.
-- Live on creation (`phase` starts `running`; legacy `idle` treated as running). Controls: **Next** (`running`, index+1, last → `finished`), **Reveal** (`running→revealed`), **Finish** (`→finished`), **Reset** (`→running`, index 0, `round+1`, `sideEffect:'delete-responses'`).
-- Participant: the card shows the current question inline; each click upserts one `questionId` answer (`widget.respond`, `round=0`) and the server verdict highlights right/wrong. Teachers answer like students; only students (`expected`) count toward the aggregate.
+- Live on creation (`phase` starts `running`; legacy `idle`/`finished` treated as running). Controls: **Next** (`running`, index+1 clamped at the last question), **Reveal** (`running→revealed`), **Reset** (`→running`, index 0, `round+1`, `sideEffect:'delete-responses'`).
+- Participant: the card shows the current question inline; each click upserts one `questionId` answer (`widget.respond`, `round=0`), the server verdict highlights right/wrong and a **Next question** button appears (no automatic advance). Teachers answer like students; only students (`expected`) count toward the aggregate.
 - Scoring: `score = count(correct)`, `maxScore = questions.length`, stored per `(elementId,userId,round=0)` in `widget_responses.payload`.
-- Footer: `responded/expected answered · avgScore/maxScore`; after `finished` each student sees their own score.
+- Footer: `responded/expected answered · avgScore/maxScore`; after the last question each participant sees their own score.
 ### 16.2 Flashcards (`flashcards`)
 
 - Data: `{title, cards[], order, index, flipped}`.
@@ -566,10 +567,9 @@ All widgets render inside `WidgetFrame` (title bar; control strip only when `can
 ### 16.4 Matching pairs (`matching`)
 
 - Data: `{title, pairs[2..12], round, leftOrder, rightOrder, phase}`.
-- Live on creation. Controls: **Shuffle** (increments `round`, clears that round's responses, shuffles both orders, `sideEffect:'new-round'`), **Finish** (`phase='finished'`, reveals pair colours), **Reset** (new round, `running`, shuffled, `sideEffect:'new-round'`).
-- Participant: the card shows two columns in `leftOrder`/`rightOrder`; click-left then click-right to pair; click a matched item to undo; **Submit** when all left items are matched → `{kind:'matching', matches:[{leftId,rightId}]}`; the verdict marks each pair green/red.
-- Scoring: correct pairs = `leftId === rightId` (ids shared across sides); `maxScore = pairs.length`; keyed by `round`.
-- Footer: submitted/expected + average; after `finished` the canvas colours each pair.
+- Live on creation. Controls: **Shuffle** (increments `round`, clears that round's responses, shuffles both orders, `sideEffect:'new-round'`), **Reset** (new round, `running`, shuffled, `sideEffect:'new-round'`).
+- Participant: the card shows two columns in `leftOrder`/`rightOrder`; click a left item then a right item → `matching.attempt {leftId, rightId}` (open to every member). A correct pair is appended to `data.resolved` and both sides turn green and become unclickable; a wrong pair sets `data.lastAttempt = {leftId, rightId, correct:false, at}` and flashes red on every client for 1 s, then clears so the pair can be retried.
+- Scoring: there is no submit; `data.resolved` is the solved count (`maxScore = pairs.length`).
 ### 16.5 Word scramble / gap-fill (`scramble`)
 
 - Data: `{title, items[1..20], index, phase}`.
@@ -579,11 +579,11 @@ All widgets render inside `WidgetFrame` (title bar; control strip only when `can
 - Footer: answered count + average; after `revealed` the canvas shows the correct answer.
 ### 16.5b Text with blanks (`cloze`)
 
-- Data: `{title, template, phase: "idle"|"running"|"revealed"|"finished"}`.
+- Data: `{title, template, phase: "idle"|"running"|"revealed", entries?, checks?, round?}`.
 - Template syntax: `___` is a blank, `___(answer)` carries its answer; blanks are numbered `b1…` left to right by `clozeBlanks(template)`.
-- Live on creation (`running`; legacy `idle` treated as running). Controls: **Reveal** (`running→revealed`), **Finish** (`→finished`), **Reset** (`→running`, clears entries/checks, `round+1`, `sideEffect:'delete-responses'`), template edits via `cloze.setTemplate` (also clears and `delete-responses`).
+- Live on creation (`running`; legacy `idle`/`finished` treated as running). Controls: **Reveal** (`running→revealed`), **Reset** (`→running`, clears entries/checks, `round+1`, `sideEffect:'delete-responses'`), template edits via `cloze.setTemplate` (also clears and `delete-responses`).
 - Participant: inline shared inputs on the card (`data.entries`) visible to teacher and students in realtime via `cloze.input`; pressing Enter runs `cloze.check`, which records `data.checks[blankId] = {correct, answer, at}`: the field turns green or red and a hint with the correct answer pops at the top for 3 s, then only on hover of the red field. Reset/template edits clear entries and checks.
-- **Server redaction**: students receive `clozePrompt(template)` (answers stripped) until `phase` is `revealed`/`finished`; teachers always see the full template.
+- **Server redaction**: students receive `clozePrompt(template)` (answers stripped) until `phase` is `revealed`; teachers always see the full template.
 
 ### 16.6 Countdown timer (`timer`)
 
@@ -687,10 +687,10 @@ Idempotent: delete board `seed-board` (cascade) and the three fixed emails, then
 
 **[D] widgets** — `pnpm dev`, two tabs (teacher + student)
 1. All 6 widgets add from the picker and render framed with their title.
-2. Quiz: Start → student sheet shows Q1; answering updates the aggregate; Reveal shows the correct choice in both tabs; Finish shows the student their score.
+2. Quiz: Q1 is live; picking a choice shows right/wrong and a Next question button; answering updates the aggregate; Reveal shows the correct choice in both tabs.
 3. Wheel: Spin in tab A → same final angle and result label in tab B; label appears only after 3.2 s; student sees no controls.
 4. Flashcards: Next/Prev/Flip/Shuffle match across tabs.
-5. Matching: student matches and submits → teacher footer shows 1/1 with score; Finish reveals pair colours.
+5. Matching: clicking a left then right item checks the pair immediately — green and locked when right, red flash for 1 s when wrong.
 6. Scramble: tiles reorder and submit for a score; gapfill input scored; Reveal shows the answer.
 7. Timer: start 60 s → both count down; Pause freezes both at the same value; Reset → 60 s; under 10 s red; reaches "Time's up".
 8. Student can answer but has no teacher controls; a student's raw `widget.control` → `{ok:false,error:'forbidden'}`.

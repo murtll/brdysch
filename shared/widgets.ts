@@ -6,6 +6,7 @@ import { isHexColor } from "./richtext";
 import type {
   ClozeCheck,
   ClozeData,
+  MatchAttempt,
   FlashcardsData,
   Flashcard,
   Id,
@@ -73,7 +74,16 @@ const WIDGET_DEFAULTS: { [K in WidgetKind]: () => WidgetDataMap[K] } = {
     rotationDeg: 0,
     resultIndex: null,
   }),
-  matching: () => ({ title: "Matching pairs", pairs: [], round: 0, leftOrder: [], rightOrder: [], phase: "running" }),
+  matching: () => ({
+    title: "Matching pairs",
+    pairs: [],
+    round: 0,
+    leftOrder: [],
+    rightOrder: [],
+    phase: "running",
+    resolved: [],
+    lastAttempt: null,
+  }),
   scramble: () => ({ title: "Word scramble", items: [], index: 0, phase: "running", round: 0 }),
   cloze: () => ({
     title: "Fill the gaps",
@@ -110,10 +120,25 @@ const INTERACTIVE_ACTIONS: Record<string, true> = {
   "flashcards.flip": true,
   "cloze.input": true,
   "cloze.check": true,
+  "matching.attempt": true,
 };
 
 export function isInteractiveWidgetAction(type: string): boolean {
   return Object.hasOwn(INTERACTIVE_ACTIONS, type);
+}
+
+/**
+ * Legacy phases from older elements: "idle" (a removed Start button) is live, and "finished"
+ * (a removed Finish button) means answers revealed for quiz/cloze and a live round for matching.
+ */
+export function normalizeWidgetData<K extends WidgetKind>(kind: K, data: WidgetDataMap[K]): WidgetDataMap[K] {
+  const phase = (data as { phase?: unknown }).phase;
+  if (phase === "idle") return { ...data, phase: "running" };
+  if (phase === "finished") {
+    if (kind === "quiz" || kind === "cloze") return { ...data, phase: "revealed" };
+    if (kind === "matching") return { ...data, phase: "running" };
+  }
+  return data;
 }
 
 export function createWidgetData<K extends WidgetKind>(kind: K): WidgetDataMap[K] {
@@ -131,7 +156,7 @@ export function applyWidgetAction<K extends WidgetKind>(
   action: WidgetAction,
   ctx: WidgetActionContext,
 ): { data: WidgetDataMap[K]; sideEffect: WidgetSideEffect } {
-  const result = applyUnsafe(kind, data as WidgetData, action, ctx);
+  const result = applyUnsafe(kind, normalizeWidgetData(kind, data) as WidgetData, action, ctx);
   return { data: result.data as WidgetDataMap[K], sideEffect: result.sideEffect };
 }
 
@@ -159,22 +184,17 @@ function applyUnsafe(kind: WidgetKind, data: WidgetData, action: WidgetAction, c
 }
 
 function quizAction(data: QuizData, action: WidgetAction): ActionResult {
-  const current = normalizePhase(data);
+  const current = data;
   switch (action.type) {
     case "quiz.next": {
       if (current.phase !== "running") throw new WidgetActionError("Quiz can only advance while running");
-      if (current.currentIndex >= current.questions.length - 1) {
-        return { data: { ...current, phase: "finished" }, sideEffect: null };
-      }
-      return { data: { ...current, currentIndex: current.currentIndex + 1 }, sideEffect: null };
+      // The last question stays on screen; the teacher resets to start over.
+      const last = Math.max(0, current.questions.length - 1);
+      return { data: { ...current, currentIndex: Math.min(current.currentIndex + 1, last) }, sideEffect: null };
     }
     case "quiz.reveal": {
       if (current.phase !== "running") throw new WidgetActionError("Only a running quiz can be revealed");
       return { data: { ...current, phase: "revealed" }, sideEffect: null };
-    }
-    case "quiz.finish": {
-      if (current.phase === "finished") throw new WidgetActionError("Quiz is already finished");
-      return { data: { ...current, phase: "finished" }, sideEffect: null };
     }
     case "quiz.reset":
       return {
@@ -270,8 +290,33 @@ function wheelAction(data: WheelData, action: WidgetAction, ctx: WidgetActionCon
 }
 
 function matchingAction(data: MatchingData, action: WidgetAction, ctx: WidgetActionContext): ActionResult {
-  const current = normalizePhase(data);
+  const current = data;
+  const resolved = current.resolved ?? [];
   switch (action.type) {
+    case "matching.attempt": {
+      if (current.phase !== "running") throw new WidgetActionError("Matching round is not running");
+      const leftId = action.leftId;
+      const rightId = action.rightId;
+      if (typeof leftId !== "string" || typeof rightId !== "string") {
+        throw new WidgetActionError("Pair ids must be strings");
+      }
+      const left = current.pairs.find((pair) => pair.id === leftId);
+      const right = current.pairs.find((pair) => pair.id === rightId);
+      if (!left || !right) throw new WidgetActionError("Unknown pair");
+      if (resolved.includes(leftId) || resolved.includes(rightId)) {
+        throw new WidgetActionError("That pair is already solved");
+      }
+      const correct = leftId === rightId;
+      const attempt: MatchAttempt = { leftId, rightId, correct, at: ctx.now };
+      return {
+        data: {
+          ...current,
+          resolved: correct ? [...resolved, leftId] : resolved,
+          lastAttempt: attempt,
+        },
+        sideEffect: null,
+      };
+    }
     case "matching.shuffle": {
       if (current.phase !== "running") throw new WidgetActionError("Matching round is not running");
       if (current.pairs.length < 2) throw new WidgetActionError("At least two pairs are required");
@@ -279,15 +324,13 @@ function matchingAction(data: MatchingData, action: WidgetAction, ctx: WidgetAct
         data: {
           ...current,
           round: current.round + 1,
+          resolved: [],
+          lastAttempt: null,
           leftOrder: shuffleRange(current.pairs.length, ctx.rng),
           rightOrder: shuffleRange(current.pairs.length, ctx.rng),
         },
         sideEffect: "new-round",
       };
-    }
-    case "matching.finish": {
-      if (current.phase !== "running") throw new WidgetActionError("Matching round is not running");
-      return { data: { ...current, phase: "finished" }, sideEffect: null };
     }
     case "matching.reset":
       return {
@@ -295,6 +338,8 @@ function matchingAction(data: MatchingData, action: WidgetAction, ctx: WidgetAct
           ...current,
           round: current.round + 1,
           phase: "running",
+          resolved: [],
+          lastAttempt: null,
           leftOrder: shuffleRange(current.pairs.length, ctx.rng),
           rightOrder: shuffleRange(current.pairs.length, ctx.rng),
         },
@@ -308,6 +353,8 @@ function matchingAction(data: MatchingData, action: WidgetAction, ctx: WidgetAct
           pairs: action.pairs,
           round: current.round + 1,
           phase: "running",
+          resolved: [],
+          lastAttempt: null,
           leftOrder: identityRange(action.pairs.length),
           rightOrder: identityRange(action.pairs.length),
         },
@@ -320,7 +367,7 @@ function matchingAction(data: MatchingData, action: WidgetAction, ctx: WidgetAct
 }
 
 function scrambleAction(data: ScrambleData, action: WidgetAction): ActionResult {
-  const current = normalizePhase(data);
+  const current = data;
   switch (action.type) {
     case "scramble.next": {
       if (current.phase !== "running") throw new WidgetActionError("Scramble is not running");
@@ -367,7 +414,7 @@ function clozeValue(value: unknown): string {
 }
 
 function clozeAction(data: ClozeData, action: WidgetAction, ctx: WidgetActionContext): ActionResult {
-  const current = normalizePhase(data);
+  const current = data;
   const entries = current.entries ?? {};
   const checks = current.checks ?? {};
   // Edits replace the stored template, so blanks and their entries/checks stay in lockstep.
@@ -383,10 +430,6 @@ function clozeAction(data: ClozeData, action: WidgetAction, ctx: WidgetActionCon
     case "cloze.reveal": {
       if (current.phase !== "running") throw new WidgetActionError("Only a running cloze can be revealed");
       return { data: { ...current, phase: "revealed" }, sideEffect: null };
-    }
-    case "cloze.finish": {
-      if (current.phase === "finished") throw new WidgetActionError("Cloze is already finished");
-      return { data: { ...current, phase: "finished" }, sideEffect: null };
     }
     case "cloze.reset":
       return { data: cleared(current.template), sideEffect: "delete-responses" };
@@ -421,9 +464,6 @@ function clozeAction(data: ClozeData, action: WidgetAction, ctx: WidgetActionCon
   }
 }
 
-function normalizePhase<T extends { phase: string }>(data: T): T {
-  return (data.phase as string) === "idle" ? { ...data, phase: "running" } : data;
-}
 
 export type TimerMode = "timer" | "stopwatch";
 
@@ -673,7 +713,7 @@ function checkQuizData(data: Fields): string | null {
       return "correctIndex is out of range";
     }
   }
-  const phaseError = checkEnum(data["phase"], "phase", ["idle", "running", "revealed", "finished"]);
+  const phaseError = checkEnum(data["phase"], "phase", ["idle", "running", "revealed"]);
   if (phaseError !== null) return phaseError;
   if (data["round"] !== undefined && !isInteger(data["round"])) return "round must be a non-negative integer";
   return checkPosition(data["currentIndex"], "currentIndex", questions.length);
@@ -732,7 +772,26 @@ function checkMatchingData(data: Fields): string | null {
   const rightError = checkOrder(data["rightOrder"], "rightOrder", pairs.length);
   if (rightError !== null) return rightError;
   if (!isInteger(data["round"])) return "round must be a non-negative integer";
-  return checkEnum(data["phase"], "phase", ["idle", "running", "finished"]);
+  const phaseError = checkEnum(data["phase"], "phase", ["idle", "running"]);
+  if (phaseError !== null) return phaseError;
+  const resolved = data["resolved"];
+  if (resolved !== undefined) {
+    if (!Array.isArray(resolved) || resolved.length > MAX_PAIRS) return "resolved must be an array of pair ids";
+    const pairIds = new Set(pairs.map((pair) => (pair as Fields)["id"]));
+    if (!resolved.every((entry) => typeof entry === "string" && pairIds.has(entry))) {
+      return "resolved contains an unknown pair id";
+    }
+  }
+  const attempt = data["lastAttempt"];
+  if (attempt !== undefined && attempt !== null) {
+    if (!isFields(attempt)) return "lastAttempt must be an object";
+    if (typeof attempt["leftId"] !== "string" || typeof attempt["rightId"] !== "string") {
+      return "attempt ids must be strings";
+    }
+    if (typeof attempt["correct"] !== "boolean") return "attempt correctness must be a boolean";
+    if (!isCount(attempt["at"])) return "attempt time must be a number";
+  }
+  return null;
 }
 
 function checkScrambleData(data: Fields): string | null {
@@ -791,7 +850,7 @@ function checkClozeData(data: Fields): string | null {
   if (typeof data["template"] !== "string") return "template must be a string";
   // An empty template is allowed (like an empty quiz): the widget can be placed and filled in later.
   if (data["template"].length > 10_000) return "template is too long";
-  const phaseError = checkEnum(data["phase"], "phase", ["idle", "running", "revealed", "finished"]);
+  const phaseError = checkEnum(data["phase"], "phase", ["idle", "running", "revealed"]);
   if (phaseError !== null) return phaseError;
   if (data["round"] !== undefined && !isInteger(data["round"])) return "round must be a non-negative integer";
   return checkClozeEntries(data["entries"]) ?? checkClozeChecks(data["checks"]);

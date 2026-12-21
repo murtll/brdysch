@@ -224,7 +224,8 @@ export interface QuizQuestion {
 export interface QuizData {
   title: string;
   questions: QuizQuestion[];
-  phase: "idle" | "running" | "revealed" | "finished";
+  /** "idle"/"finished" are legacy values; elements are live and end at "revealed". */
+  phase: "idle" | "running" | "revealed";
   currentIndex: number;
   /** Bumped by reset and question edits; absent on older elements. Lets clients drop stale local answers. */
   round?: number;
@@ -261,13 +262,25 @@ export interface MatchPair {
   left: string;
   right: string;
 }
+export interface MatchAttempt {
+  leftId: Id;
+  rightId: Id;
+  correct: boolean;
+  /** Server timestamp; clients flash a wrong attempt red for one second from here. */
+  at: number;
+}
 export interface MatchingData {
   title: string;
   pairs: MatchPair[];
   round: number;
   leftOrder: number[];
   rightOrder: number[];
-  phase: "idle" | "running" | "finished";
+  /** "idle" is legacy; matching is live from creation. */
+  phase: "idle" | "running";
+  /** Pair ids solved correctly: both sides render green and stop being clickable. */
+  resolved?: Id[];
+  /** Last pairing attempt; a wrong one flashes red on every client for a second. */
+  lastAttempt?: MatchAttempt | null;
 }
 
 export interface ScrambleItem {
@@ -296,8 +309,8 @@ export interface ClozeCheck {
 export interface ClozeData {
   title: string;
   template: string;
-  /** "idle" is legacy: older elements were created idle and waited for a Start; treat it as "running". */
-  phase: "idle" | "running" | "revealed" | "finished";
+  /** "idle"/"finished" are legacy values; elements are live and end at "revealed". */
+  phase: "idle" | "running" | "revealed";
   /** Shared live answers per blank id; absent on older elements. */
   entries?: Record<Id, string>;
   /** Last check result per blank id; absent on older elements. */
@@ -373,7 +386,6 @@ export type ElementPatch = Partial<Pick<ElementBase, "x" | "y" | "w" | "h" | "z"
 export type WidgetAction =
   | { type: "quiz.next" }
   | { type: "quiz.reveal" }
-  | { type: "quiz.finish" }
   | { type: "quiz.reset" }
   | { type: "quiz.setQuestions"; questions: QuizQuestion[] }
   | { type: "flashcards.next" }
@@ -386,15 +398,14 @@ export type WidgetAction =
   | { type: "wheel.reset" }
   | { type: "wheel.setSegments"; segments: string[] }
   | { type: "matching.shuffle" }
-  | { type: "matching.finish" }
   | { type: "matching.reset" }
   | { type: "matching.setPairs"; pairs: MatchPair[] }
+  | { type: "matching.attempt"; leftId: Id; rightId: Id }
   | { type: "scramble.next" }
   | { type: "scramble.reveal" }
   | { type: "scramble.reset" }
   | { type: "scramble.setItems"; items: ScrambleItem[] }
   | { type: "cloze.reveal" }
-  | { type: "cloze.finish" }
   | { type: "cloze.reset" }
   | { type: "cloze.setTemplate"; template: string }
   | { type: "cloze.input"; blankId: Id; value: string }

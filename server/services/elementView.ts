@@ -4,13 +4,14 @@
 import { isElementLocked } from "../../shared/elements";
 import { can } from "../../shared/permissions";
 import type { Element, Role } from "../../shared/types";
-import { clozePrompt, isWidgetKind } from "../../shared/widgets";
+import { clozePrompt, isWidgetKind, normalizeWidgetData } from "../../shared/widgets";
 
-/** Widgets no longer have a disabled "idle" state: legacy rows are served as running. */
+/** Widgets no longer have disabled "idle"/"finished" phases: legacy rows are normalized on read. */
 export function normalizeWidgetPhase(element: Element): Element {
   if (!isWidgetKind(element.kind)) return element;
-  if ((element.data as { phase?: unknown }).phase !== "idle") return element;
-  return { ...element, data: { ...element.data, phase: "running" } } as unknown as Element;
+  const normalized = normalizeWidgetData(element.kind, element.data as never);
+  if (normalized === element.data) return element;
+  return { ...element, data: normalized } as unknown as Element;
 }
 
 export function redactElementForRole(element: Element, role: Role | null): Element {
@@ -21,8 +22,7 @@ export function redactElementForRole(element: Element, role: Role | null): Eleme
   if (
     normalized.kind === "cloze" &&
     !can(role, "widget:control") &&
-    normalized.data.phase !== "revealed" &&
-    normalized.data.phase !== "finished"
+    normalized.data.phase !== "revealed"
   ) {
     return {
       ...normalized,

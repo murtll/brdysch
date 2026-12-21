@@ -172,12 +172,12 @@ Server → client: `element.created/updated/deleted`, `widget.aggregate`, `prese
 
 | Widget | Teacher | Student |
 |---|---|---|
-| Quiz | next / reveal / finish / reset, question editor | inline choices, immediate verdict, own score at finish |
+| Quiz | next / reveal / reset, question editor | inline choices, each pick shows right/wrong then a **Next question** button; own score on the last question |
 | Flashcards | next / prev / shuffle, card editor | click the card to flip it (shared live) |
 | Wheel | spin (server picks the segment, deterministic rotation), segment editor | sees the same result |
-| Matching | shuffle / finish / reset, pair editor | inline click-to-pair, submit, per-pair verdict |
+| Matching | shuffle / reset, pair editor | inline click-to-pair; a correct pair turns green (both sides) and locks, a wrong pair flashes red for 1 s and stays open |
 | Word scramble | next / reveal / reset, prompt+answer editor | inline tiles or typing, Enter checks it and advances automatically |
-| Fill the gaps (cloze) | reveal / finish / reset, `She ___(goes) to school` template editor | shared live blanks visible to teacher and students; Enter checks the blank (green/red), wrong answers raise a 3 s hint with the correct answer that reappears on hover; answers stay hidden until reveal |
+| Fill the gaps (cloze) | reveal / reset, `She ___(goes) to school` template editor | shared live blanks visible to teacher and students; Enter checks the blank (green/red), wrong answers raise a 3 s hint with the correct answer that reappears on hover; answers stay hidden until reveal |
 
 **Text editing** is WYSIWYG: double-click a text or sticky to edit in place — bold/italic/underline/strike and text colour apply immediately (no `**` markers in the text). Styles and per-run colours are stored as character-range `marks` on the element (`{text, marks}`), so every client renders the same runs; older markdown content is converted on read. Colour pickers across the Inspector (fills, strokes, text) show a custom colour input plus the **last 6 colours used**, remembered in `localStorage` (`client/store/colorHistory.ts`).
 | Timer | start / pause / reset, duration 5–3600 s | shared countdown from `endsAt` + clock offset |

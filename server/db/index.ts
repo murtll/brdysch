@@ -5,6 +5,7 @@
 import type { PoolClient, QueryResultRow } from "pg";
 import { Pool } from "pg";
 import type { Element, ElementKind, Id } from "../../shared/types";
+import { isWidgetKind, normalizeWidgetData } from "../../shared/widgets";
 import { config } from "../lib/config";
 import { SCHEMA_SQL } from "./migrations";
 
@@ -80,16 +81,19 @@ export interface ElementRow {
 }
 
 export function rowToElement(row: ElementRow): Element {
+  const kind = row.kind as ElementKind;
+  const raw = typeof row.data === "string" ? (JSON.parse(row.data) as Record<string, unknown>) : row.data;
+  const data = isWidgetKind(kind) ? normalizeWidgetData(kind, raw as never) : raw;
   return {
     id: row.id,
     boardId: row.board_id,
-    kind: row.kind as ElementKind,
+    kind,
     x: Number(row.x),
     y: Number(row.y),
     w: Number(row.w),
     h: Number(row.h),
     z: Number(row.z),
-    data: typeof row.data === "string" ? (JSON.parse(row.data) as Record<string, unknown>) : row.data,
+    data,
     createdBy: row.created_by,
     version: Number(row.version),
     rev: Number(row.rev),

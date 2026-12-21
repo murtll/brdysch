@@ -36,7 +36,7 @@ export function ClozeWidget({ element }: { element: ClozeElement }) {
   const entries = data.entries ?? {};
   const checks = data.checks ?? {};
   const editable = isActivePhase(data.phase) && canRespond && online;
-  const revealed = data.phase === "revealed" || data.phase === "finished";
+  const revealed = data.phase === "revealed";
 
   // Unsent local edits live in a ref so a keystroke does not wait for the server round trip.
   const pendingRef = useRef<Record<Id, Pending>>({});
