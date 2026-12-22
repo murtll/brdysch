@@ -1,14 +1,24 @@
 import { can } from "../../shared/permissions";
-import type { Board, BoardSummary, Element, MemberSummary, Role } from "../../shared/types";
-import { deleteBoardRecord, findBoard, findBoardAccess, insertBoard, listBoardSummaries, renameBoardRecord } from "../db/boards";
+import type { Board, BoardSummary, Element, MemberSummary, Role, Upload } from "../../shared/types";
+import { createWidgetData, isWidgetKind } from "../../shared/widgets";
+import {
+  findBoard,
+  findBoardAccess,
+  insertBoard,
+  listActiveBoardTitles,
+  listBoardSummaries,
+  renameBoardRecord,
+  softDeleteBoardRecord,
+} from "../db/boards";
 import { listLiveElements } from "../db/elements";
-import { listElementsSince, withTransaction } from "../db/index";
+import { listElementsSince, query, withTransaction } from "../db/index";
 import { getMemberRole, insertMember, listMembers } from "../db/members";
+import { listUploadsByBoard } from "../db/uploads";
 import { redactElementsForRole } from "./elementView";
 import { newId } from "../lib/ids";
 import { ApiError, fail } from "../lib/errors";
 import type { Fail } from "../lib/errors";
-import { boardObjectPrefix, deleteObjectsByPrefix } from "../lib/objectStore";
+import { copyObject, deleteObject, uploadObjectKey } from "../lib/objectStore";
 
 export type BoardSnapshotResult =
   | { ok: true; board: Board; role: Role; rev: number; elements: Element[]; members: MemberSummary[] }
@@ -74,18 +84,188 @@ export async function renameBoard(
   return { ok: true, board: renamed };
 }
 
+/** Soft delete: the board is hidden everywhere, its rows and blobs stay for recovery. */
 export async function deleteBoard(userId: string, boardId: string): Promise<{ ok: true } | Fail> {
   const board = await findBoard(boardId);
   if (!board) return fail("not_found");
   if (!can(await getMemberRole(boardId, userId), "board:delete")) return fail("forbidden");
-  await deleteBoardRecord(boardId);
-  // Rows are gone with the board; remove every blob under the board prefix best-effort.
-  try {
-    await deleteObjectsByPrefix(boardObjectPrefix(boardId));
-  } catch {
-    // Storage cleanup failures must not fail the delete.
-  }
+  const deleted = await softDeleteBoardRecord(boardId, Date.now());
+  if (!deleted) return fail("not_found");
   return { ok: true };
+}
+
+const COPY_SUFFIX_RE = /^(.*) Copy(?: (\d+))?$/;
+
+/** "<Board name> Copy <n>": the first free number among the user's active boards, starting at 2. */
+export function nextCopyTitle(sourceTitle: string, existingTitles: readonly string[]): string {
+  const base = sourceTitle.replace(/ Copy \d+$/, "");
+  const taken = new Set(existingTitles.map((title) => title.trim().toLowerCase()));
+  if (!taken.has(`${base} Copy 1`.toLowerCase())) return `${base} Copy 1`;
+  let highest = 1;
+  for (const title of existingTitles) {
+    const match = COPY_SUFFIX_RE.exec(title.trim());
+    if (match && match[1]?.trim().toLowerCase() === base.trim().toLowerCase()) {
+      highest = Math.max(highest, Number(match[2] ?? 1));
+    }
+  }
+  return `${base} Copy ${highest + 1}`;
+}
+
+/** Clears live widget state on a copied element: no responses, no running timer, no last check. */
+function resetWidgetForCopy(element: Element): Record<string, unknown> {
+  const data = { ...(element.data as Record<string, unknown>) };
+  if (!isWidgetKind(element.kind)) return data;
+  const defaults = createWidgetData(element.kind) as unknown as Record<string, unknown>;
+  switch (element.kind) {
+    case "quiz":
+      return { ...data, phase: defaults["phase"], currentIndex: 0, round: 0 };
+    case "flashcards":
+      return { ...data, index: 0, flipped: false };
+    case "wheel":
+      return { ...data, spinId: "", spinAt: 0, rotationDeg: 0, resultIndex: null };
+    case "matching":
+      return { ...data, phase: defaults["phase"], round: 0, resolved: [], lastAttempt: null };
+    case "scramble":
+      return { ...data, index: 0, phase: defaults["phase"], round: 0 };
+    case "fill-gaps":
+      return { ...data, phase: defaults["phase"], entries: {}, checks: {}, round: 0 };
+    case "timer":
+      return {
+        ...data,
+        running: false,
+        endsAt: null,
+        remainingMs: data["mode"] === "stopwatch" ? 0 : (data["durationSec"] as number) * 1000,
+      };
+    default:
+      return data;
+  }
+}
+
+interface UploadRemap {
+  /** Old upload id → the copy on the new board. */
+  byId: ReadonlyMap<string, Upload>;
+  /** Old stored filename → the copy's URL on the new board. */
+  byOldFilename: ReadonlyMap<string, string>;
+}
+
+/** Replaces old upload references inside element data with the copied upload's URL/id. */
+function remapUploads(value: unknown, remap: UploadRemap): unknown {
+  if (Array.isArray(value)) return value.map((entry) => remapUploads(entry, remap));
+  if (typeof value !== "object" || value === null) return value;
+  const source = value as Record<string, unknown>;
+  const next: Record<string, unknown> = {};
+  for (const [key, entry] of Object.entries(source)) {
+    if (key === "uploadId" && typeof entry === "string" && remap.byId.has(entry)) {
+      next[key] = remap.byId.get(entry)?.id ?? entry;
+      continue;
+    }
+    if (key === "url" && typeof entry === "string" && entry.startsWith("/uploads/")) {
+      const filename = entry.slice("/uploads/".length);
+      next[key] = remap.byOldFilename.get(filename) ?? entry;
+      continue;
+    }
+    next[key] = remapUploads(entry, remap);
+  }
+  return next;
+}
+
+/**
+ * Duplicates a board the user can control: the copy gets the elements, the teacher-only membership
+ * and copies of its uploads (elements rewritten to point at them). Members arrive by invite.
+ */
+export async function duplicateBoard(userId: string, boardId: string): Promise<{ ok: true; board: Board } | Fail> {
+  const access = await findBoardAccess(boardId, userId);
+  if (!access) return fail("not_found");
+  const source = access.board;
+  if (!can(access.role, "board:duplicate")) return fail("forbidden");
+
+  const now = Date.now();
+  const newBoardId = newId();
+  const title = nextCopyTitle(source.title, await listActiveBoardTitles(userId));
+  const sourceElements = await listLiveElements(boardId);
+  const sourceUploads = await listUploadsByBoard(boardId);
+
+  // Copy blobs first: if storage fails the whole duplicate fails before any rows are written.
+  const uploads = new Map<string, Upload>();
+  const byOldFilename = new Map<string, string>();
+  const copiedBlobs: string[] = [];
+  try {
+    for (const upload of sourceUploads) {
+      const newFilename = `${newId()}.${upload.filename.split(".").pop() ?? "bin"}`;
+      await copyObject(uploadObjectKey(boardId, upload.filename), uploadObjectKey(newBoardId, newFilename));
+      copiedBlobs.push(uploadObjectKey(newBoardId, newFilename));
+      const copied: Upload = {
+        ...upload,
+        id: newId(),
+        boardId: newBoardId,
+        filename: newFilename,
+        url: `/uploads/${newFilename}`,
+      };
+      uploads.set(upload.id, copied);
+      byOldFilename.set(upload.filename, copied.url);
+    }
+  } catch {
+    await Promise.all(copiedBlobs.map((key) => deleteObject(key).catch(() => undefined)));
+    return fail("internal_error");
+  }
+
+  try {
+    const created = await withTransaction(async (client) => {
+      const board = await insertBoard({ id: newBoardId, title, ownerId: userId, createdAt: now }, client);
+      await insertMember(newBoardId, userId, "teacher", now, client);
+      for (const upload of uploads.values()) {
+        await client.query(
+          `INSERT INTO uploads (id, board_id, user_id, filename, original_name, mime, size, kind, duration_ms, created_at)
+           VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10)`,
+          [
+            upload.id,
+            newBoardId,
+            userId,
+            upload.filename,
+            upload.originalName,
+            upload.mime,
+            upload.size,
+            upload.kind,
+            upload.durationMs,
+            now,
+          ],
+        );
+      }
+      if (sourceElements.length > 0) {
+        const payload = sourceElements.map((element) => {
+          const elementId = newId();
+          const data = remapUploads(resetWidgetForCopy(element), {
+            byId: uploads,
+            byOldFilename,
+          }) as Record<string, unknown>;
+          return {
+            id: elementId,
+            kind: element.kind,
+            x: element.x,
+            y: element.y,
+            w: element.w,
+            h: element.h,
+            z: element.z,
+            data,
+          };
+        });
+        await query(
+          `INSERT INTO elements (id, board_id, kind, x, y, w, h, z, data, created_by, version, rev, deleted, created_at, updated_at)
+           SELECT t.id, $1, t.kind, t.x, t.y, t.w, t.h, t.z, t.data, $2, 1, 1, FALSE, $3, $3
+             FROM jsonb_to_recordset($4::jsonb) AS t(id text, kind text, x double precision, y double precision,
+                                                     w double precision, h double precision, z integer, data jsonb)`,
+          [newBoardId, userId, now, JSON.stringify(payload)],
+          client,
+        );
+        await client.query("UPDATE boards SET rev = 1, updated_at = $2 WHERE id = $1", [newBoardId, now]);
+      }
+      return { ...board, rev: sourceElements.length > 0 ? 1 : 0 };
+    });
+    return { ok: true, board: created };
+  } catch (error) {
+    await Promise.all(copiedBlobs.map((key) => deleteObject(key).catch(() => undefined)));
+    throw error;
+  }
 }
 
 export async function getRole(boardId: string, userId: string): Promise<Role | null> {

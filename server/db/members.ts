@@ -3,8 +3,10 @@ import { pool, query, queryOne, type Queryable } from "./index";
 import { avatarUrlFor } from "./users";
 
 export async function getMemberRole(boardId: string, userId: string, db: Queryable = pool): Promise<Role | null> {
+  // Soft-deleted boards grant no role: every authorization check goes through here.
   const row = await queryOne<{ role: Role }>(
-    "SELECT role FROM board_members WHERE board_id = $1 AND user_id = $2",
+    `SELECT m.role FROM board_members m JOIN boards b ON b.id = m.board_id AND b.deleted_at IS NULL
+      WHERE m.board_id = $1 AND m.user_id = $2`,
     [boardId, userId],
     db,
   );
@@ -132,7 +134,9 @@ export async function listStudentIds(boardId: string, db: Queryable = pool): Pro
 export async function sharesBoard(viewerId: string, targetId: string, db: Queryable = pool): Promise<boolean> {
   const row = await queryOne<{ found: number }>(
     `SELECT 1 AS found
-       FROM board_members a JOIN board_members b ON b.board_id = a.board_id
+       FROM board_members a
+       JOIN board_members b ON b.board_id = a.board_id
+       JOIN boards board ON board.id = a.board_id AND board.deleted_at IS NULL
       WHERE a.user_id = $1 AND b.user_id = $2
       LIMIT 1`,
     [viewerId, targetId],

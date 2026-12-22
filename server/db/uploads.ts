@@ -1,5 +1,5 @@
 import type { Upload, UploadKind } from "../../shared/types";
-import { pool, queryOne, type Queryable } from "./index";
+import { pool, query, queryOne, type Queryable } from "./index";
 
 export async function insertUploadRow(
   input: {
@@ -83,3 +83,13 @@ export async function findUploadByFilename(filename: string, db: Queryable = poo
   return row ? rowToUpload(row) : null;
 }
 
+
+export async function listUploadsByBoard(boardId: string, db: Queryable = pool): Promise<Upload[]> {
+  const rows = await query<UploadRow>(
+    `SELECT id, board_id, filename, original_name, mime, size, kind, duration_ms, created_at
+       FROM uploads WHERE board_id = $1 ORDER BY created_at ASC, id ASC`,
+    [boardId],
+    db,
+  );
+  return rows.map(rowToUpload);
+}

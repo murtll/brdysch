@@ -90,7 +90,7 @@ export async function findBoardElementAccess(
        FROM boards b
        LEFT JOIN board_members m ON m.board_id = b.id AND m.user_id = $3
        LEFT JOIN elements e ON e.id = $2 AND e.board_id = b.id
-      WHERE b.id = $1`,
+      WHERE b.id = $1 AND b.deleted_at IS NULL`,
     [input.boardId, input.elementId, input.userId],
     db,
   );
@@ -161,7 +161,7 @@ export async function insertElementsWithRev(
   }));
   const row = await queryOne<{ rev: number; inserted: string | number }>(
     `WITH bumped AS (
-       UPDATE boards SET rev = rev + 1, updated_at = $3 WHERE id = $1 RETURNING rev
+       UPDATE boards SET rev = rev + 1, updated_at = $3 WHERE id = $1 AND deleted_at IS NULL RETURNING rev
      ), inserted AS (
        INSERT INTO elements (id, board_id, kind, x, y, w, h, z, data, created_by, version, rev, deleted, created_at, updated_at)
        SELECT t.id, $1, t.kind, t.x, t.y, t.w, t.h, t.z, t.data, $2, 1, bumped.rev, FALSE, $3, $3
@@ -192,6 +192,7 @@ export async function updateElementWithRev(
     `WITH bumped AS (
        UPDATE boards SET rev = rev + 1, updated_at = $3
         WHERE id = $2
+          AND deleted_at IS NULL
           AND EXISTS (
             SELECT 1 FROM elements WHERE id = $1 AND board_id = $2 AND deleted = FALSE AND version = $12
           )
@@ -234,7 +235,7 @@ export async function deleteElementWithRev(
        SELECT 1 FROM elements WHERE id = $1 AND board_id = $2 AND deleted = FALSE
      ), bumped AS (
        UPDATE boards SET rev = rev + 1, updated_at = $3
-        WHERE id = $2 AND EXISTS (SELECT 1 FROM target)
+        WHERE id = $2 AND deleted_at IS NULL AND EXISTS (SELECT 1 FROM target)
        RETURNING rev
      )
      UPDATE elements

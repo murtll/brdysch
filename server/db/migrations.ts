@@ -78,8 +78,18 @@ CREATE TABLE IF NOT EXISTS boards (
   owner_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
   rev INTEGER NOT NULL DEFAULT 0,
   created_at BIGINT NOT NULL,
-  updated_at BIGINT NOT NULL
+  updated_at BIGINT NOT NULL,
+  deleted_at BIGINT
 );
+DO $$
+BEGIN
+  IF NOT EXISTS (
+    SELECT 1 FROM information_schema.columns
+     WHERE table_schema = current_schema() AND table_name = 'boards' AND column_name = 'deleted_at'
+  ) THEN
+    ALTER TABLE boards ADD COLUMN deleted_at BIGINT;
+  END IF;
+END $$;
 
 CREATE TABLE IF NOT EXISTS board_members (
   board_id TEXT NOT NULL REFERENCES boards(id) ON DELETE CASCADE,

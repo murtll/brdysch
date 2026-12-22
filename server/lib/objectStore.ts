@@ -1,6 +1,7 @@
 import { Transform } from "node:stream";
 import type { Readable } from "node:stream";
 import {
+  CopyObjectCommand,
   CreateBucketCommand,
   DeleteObjectCommand,
   DeleteObjectsCommand,
@@ -195,6 +196,18 @@ export async function headObject(key: string): Promise<ObjectMeta | null> {
     if (classifyObjectError(error) === "not_found") return null;
     throw error;
   }
+}
+
+/** Server-side copy within the bucket (used when duplicating a board keeps its uploads). */
+export async function copyObject(sourceKey: string, destinationKey: string): Promise<void> {
+  const encoded = sourceKey.split("/").map(encodeURIComponent).join("/");
+  await s3Client().send(
+    new CopyObjectCommand({
+      Bucket: config.s3.bucket,
+      CopySource: `${config.s3.bucket}/${encoded}`,
+      Key: destinationKey,
+    }),
+  );
 }
 
 export async function deleteObject(key: string): Promise<void> {

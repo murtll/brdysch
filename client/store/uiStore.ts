@@ -19,6 +19,8 @@ export interface Toast {
   id: string;
   message: string;
   tone: "info" | "error";
+  /** Optional link shown in the toast (e.g. open the newly created board copy). */
+  action?: { label: string; to: string };
 }
 
 export interface UiStore {
@@ -51,7 +53,7 @@ export interface UiStore {
   openImportDialog(format: ImportFormat): void;
   closeImportDialog(): void;
   toasts: Toast[];
-  pushToast(message: string, tone?: "info" | "error"): void;
+  pushToast(message: string, tone?: "info" | "error", action?: Toast["action"]): void;
   dismissToast(id: string): void;
 }
 
@@ -90,9 +92,11 @@ export const useUiStore = create<UiStore>((set) => ({
   openImportDialog: (importFormat) => set({ importFormat }),
   closeImportDialog: () => set({ importFormat: null }),
   toasts: [],
-  pushToast: (message, tone = "info") => {
+  pushToast: (message, tone = "info", action) => {
     const id = crypto.randomUUID();
-    set((state) => ({ toasts: [...state.toasts, { id, message, tone }] }));
+    set((state) => ({
+      toasts: [...state.toasts, { id, message, tone, ...(action === undefined ? {} : { action }) }],
+    }));
     window.setTimeout(() => useUiStore.getState().dismissToast(id), TOAST_TTL_MS);
   },
   dismissToast: (id) => set((state) => ({ toasts: state.toasts.filter((toast) => toast.id !== id) })),

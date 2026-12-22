@@ -61,6 +61,12 @@ pnpm run uploads:migrate  # copy legacy data/uploads blobs into S3-compatible st
 14c. **Google sign-in is optional OAuth2 code flow with PKCE** (`server/auth/google.ts`, routes under `/api/auth/google/*`, identities in `user_identities`). State/verifier/nonce live in an `oauth_state` cookie (path `/api/auth/google`); ID tokens are verified against Google's JWKS (signature, `iss`, `aud`, `nonce`, `exp`). Unverified Google emails are refused; a matching local email is linked and marked verified.
 15. **Optimistic writes must roll back** on `{ok:false}` acks and toast the mapped error; no phantom elements.
 
+## Boards: duplicates, soft delete, import
+
+- `POST /api/boards/:boardId/duplicate` (`board:duplicate`, teachers only): copies live elements (new ids, widget live state reset, upload refs remapped) and copies the board's uploads via server-side S3 copy into the new board prefix; title is `<title> Copy <n>` (first free number, `nextCopyTitle`). Members are not copied — the copy has only its owner. Board settings menu on the board and the card kebab menu on `/boards` both offer Duplicate (toast with an "Open copy" link) and Delete (with a confirmation dialog).
+- **Deleting a board is a soft delete**: `boards.deleted_at` is set instead of deleting rows; every read/authorization path filters `deleted_at IS NULL` (`findBoard`, `findBoardAccess`, `getMemberRole`, `listBoardSummaries`, element access/bumps, `sharesBoard`, invites via `findBoard`). Blobs and rows stay. Only account deletion (`deleteAccount`) removes owned boards physically.
+- The New board dialog on `/boards` has an **Import** split button: it creates the board and navigates to `/b/<id>?import=<format>`, which `BoardPage` turns into the import dialog for that format.
+
 ## Adding an element kind
 
 1. `shared/types.ts`: add the kind to `ElementKind`, define `XxxElement` with `data`, add it to `Element`.

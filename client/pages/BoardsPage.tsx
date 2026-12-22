@@ -1,5 +1,5 @@
 import { clsx } from "clsx";
-import { LogOut, Plus } from "lucide-react";
+import { Copy, FileCode2, FileJson, LogOut, MoreVertical, Plus, Trash2 } from "lucide-react";
 import { useCallback, useEffect, useState } from "react";
 import { Link, useNavigate } from "react-router-dom";
 import { listBoards, createBoard } from "@/api/boards";
@@ -7,12 +7,22 @@ import { describeApiError } from "@/api/client";
 import { Avatar } from "@/components/Avatar";
 import { Brand } from "@/components/Brand";
 import { Button } from "@/components/Button";
+import { ConfirmDialog } from "@/components/ConfirmDialog";
 import { Field, Input } from "@/components/Field";
 import { Modal } from "@/components/Modal";
 import { Spinner } from "@/components/Spinner";
+import { deleteBoardAction, duplicateBoardWithToast } from "@/lib/boardActions";
 import { formatRelativeTime } from "@/lib/format";
 import { useAuthStore } from "@/store/authStore";
+import { useUiStore } from "@/store/uiStore";
+import type { ImportFormat } from "@shared/import/types";
 import type { BoardSummary } from "@shared/types";
+
+const IMPORT_OPTIONS: { format: ImportFormat; label: string; icon: typeof FileJson }[] = [
+  { format: "miro", label: "Miro", icon: Copy },
+  { format: "unidraw", label: "UniDraw", icon: FileJson },
+  { format: "bpmn", label: "BPMN 2.0", icon: FileCode2 },
+];
 
 const ROLE_BADGE: Record<BoardSummary["role"], string> = {
   teacher: "bg-accent-soft text-accent-ink",
@@ -23,12 +33,18 @@ export function BoardsPage() {
   const user = useAuthStore((s) => s.user);
   const logout = useAuthStore((s) => s.logout);
   const navigate = useNavigate();
+  const pushToast = useUiStore((s) => s.pushToast);
   const [boards, setBoards] = useState<BoardSummary[] | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [createOpen, setCreateOpen] = useState(false);
   const [title, setTitle] = useState("");
   const [creating, setCreating] = useState(false);
   const [createError, setCreateError] = useState<string | null>(null);
+  const [importMenuOpen, setImportMenuOpen] = useState(false);
+  const [menuBoardId, setMenuBoardId] = useState<string | null>(null);
+  const [deleteTarget, setDeleteTarget] = useState<BoardSummary | null>(null);
+  const [deleting, setDeleting] = useState(false);
+  const [deleteError, setDeleteError] = useState<string | null>(null);
 
   const refresh = useCallback(async () => {
     setError(null);
@@ -56,6 +72,47 @@ export function BoardsPage() {
       setCreateError(describeApiError(err));
     } finally {
       setCreating(false);
+    }
+  };
+
+  const createAndImport = async (format: ImportFormat) => {
+    const trimmed = title.trim();
+    if (trimmed.length === 0) return;
+    setCreating(true);
+    setCreateError(null);
+    setImportMenuOpen(false);
+    try {
+      const board = await createBoard(trimmed);
+      navigate(`/b/${board.id}?import=${format}`);
+    } catch (err) {
+      setCreateError(describeApiError(err));
+    } finally {
+      setCreating(false);
+    }
+  };
+
+  const duplicate = async (boardId: string) => {
+    setMenuBoardId(null);
+    try {
+      await duplicateBoardWithToast(boardId, pushToast);
+      void refresh();
+    } catch (err) {
+      pushToast(err instanceof Error ? err.message : "Could not copy the board.", "error");
+    }
+  };
+
+  const confirmDelete = async () => {
+    if (deleteTarget === null || deleting) return;
+    setDeleting(true);
+    setDeleteError(null);
+    try {
+      await deleteBoardAction(deleteTarget.id);
+      setDeleteTarget(null);
+      void refresh();
+    } catch (err) {
+      setDeleteError(err instanceof Error ? err.message : "Could not delete the board.");
+    } finally {
+      setDeleting(false);
     }
   };
 
@@ -137,45 +194,141 @@ export function BoardsPage() {
 
         {boards !== null && boards.length > 0 ? (
           <ul className="grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-3">
-            {boards.map((board) => (
-              <li key={board.id}>
-                <Link
-                  to={`/b/${board.id}`}
-                  className="flex h-[116px] flex-col justify-between rounded-md border border-line bg-surface p-4 shadow-xs transition-shadow hover:border-line-strong hover:shadow-sm"
-                >
-                  <div className="flex items-start justify-between gap-2">
-                    <span className="line-clamp-2 text-sm font-medium text-ink">{board.title}</span>
-                    <span
-                      className={clsx(
-                        "rounded-pill px-2 py-0.5 text-[11px] font-medium capitalize",
-                        ROLE_BADGE[board.role],
-                      )}
-                    >
-                      {board.role}
-                    </span>
-                  </div>
-                  <div className="flex items-center justify-between text-[12px] text-ink-muted">
-                    <span>
-                      {board.memberCount} {board.memberCount === 1 ? "member" : "members"}
-                    </span>
-                    <span>Updated {formatRelativeTime(board.updatedAt)}</span>
-                  </div>
-                </Link>
-              </li>
-            ))}
+            {boards.map((board) => {
+              const canManage = board.role === "teacher";
+              const menuOpen = menuBoardId === board.id;
+              return (
+                <li key={board.id} className="relative">
+                  <Link
+                    to={`/b/${board.id}`}
+                    className="flex h-[116px] flex-col justify-between rounded-md border border-line bg-surface p-4 pr-10 shadow-xs transition-shadow hover:border-line-strong hover:shadow-sm"
+                  >
+                    <div className="flex items-start justify-between gap-2">
+                      <span className="line-clamp-2 text-sm font-medium text-ink">{board.title}</span>
+                      <span
+                        className={clsx(
+                          "rounded-pill px-2 py-0.5 text-[11px] font-medium capitalize",
+                          ROLE_BADGE[board.role],
+                        )}
+                      >
+                        {board.role}
+                      </span>
+                    </div>
+                    <div className="flex items-center justify-between text-[12px] text-ink-muted">
+                      <span>
+                        {board.memberCount} {board.memberCount === 1 ? "member" : "members"}
+                      </span>
+                      <span>Updated {formatRelativeTime(board.updatedAt)}</span>
+                    </div>
+                  </Link>
+                  {canManage ? (
+                    <div className="absolute right-2 top-2">
+                      <button
+                        type="button"
+                        aria-label={`Board actions for ${board.title}`}
+                        aria-haspopup="menu"
+                        aria-expanded={menuOpen}
+                        onClick={() => setMenuBoardId(menuOpen ? null : board.id)}
+                        className="flex h-7 w-7 cursor-pointer items-center justify-center rounded border border-transparent text-ink-muted hover:border-line hover:bg-surface-muted hover:text-ink"
+                      >
+                        <MoreVertical size={15} />
+                      </button>
+                      {menuOpen ? (
+                        <>
+                          <button
+                            type="button"
+                            aria-label="Close menu"
+                            tabIndex={-1}
+                            className="fixed inset-0 z-20 cursor-default"
+                            onClick={() => setMenuBoardId(null)}
+                          />
+                          <div
+                            role="menu"
+                            className="absolute right-0 top-8 z-30 w-40 rounded-sm border border-line bg-surface p-1 shadow-md"
+                          >
+                            <button
+                              type="button"
+                              role="menuitem"
+                              onClick={() => void duplicate(board.id)}
+                              className="flex w-full cursor-pointer items-center gap-2 rounded-xs px-2 py-1.5 text-left text-[13px] text-ink-soft hover:bg-surface-muted"
+                            >
+                              <Copy size={14} />
+                              Duplicate
+                            </button>
+                            <button
+                              type="button"
+                              role="menuitem"
+                              onClick={() => {
+                                setMenuBoardId(null);
+                                setDeleteError(null);
+                                setDeleteTarget(board);
+                              }}
+                              className="flex w-full cursor-pointer items-center gap-2 rounded-xs px-2 py-1.5 text-left text-[13px] text-danger hover:bg-danger-soft"
+                            >
+                              <Trash2 size={14} />
+                              Delete
+                            </button>
+                          </div>
+                        </>
+                      ) : null}
+                    </div>
+                  ) : null}
+                </li>
+              );
+            })}
           </ul>
         ) : null}
       </div>
 
       <Modal
         open={createOpen}
-        onClose={() => setCreateOpen(false)}
+        onClose={() => {
+          setCreateOpen(false);
+          setImportMenuOpen(false);
+        }}
         title="New board"
         description="You will be the teacher and can invite students afterwards."
         width="sm"
         footer={
           <>
             <Button onClick={() => setCreateOpen(false)}>Cancel</Button>
+            <div className="relative">
+              <Button
+                icon={<Plus size={14} />}
+                onClick={() => setImportMenuOpen((open) => !open)}
+                disabled={creating || title.trim().length === 0}
+              >
+                Import
+              </Button>
+              {importMenuOpen ? (
+                <>
+                  <button
+                    type="button"
+                    aria-label="Close import menu"
+                    tabIndex={-1}
+                    className="fixed inset-0 z-40 cursor-default"
+                    onClick={() => setImportMenuOpen(false)}
+                  />
+                  <div
+                    role="menu"
+                    className="absolute bottom-full right-0 z-50 mb-1 w-44 rounded-sm border border-line bg-surface p-1 shadow-md"
+                  >
+                    {IMPORT_OPTIONS.map((option) => (
+                      <button
+                        key={option.format}
+                        type="button"
+                        role="menuitem"
+                        onClick={() => void createAndImport(option.format)}
+                        className="flex w-full cursor-pointer items-center gap-2 rounded-xs px-2 py-1.5 text-left text-[13px] text-ink-soft hover:bg-surface-muted"
+                      >
+                        <option.icon size={14} />
+                        {option.label}
+                      </button>
+                    ))}
+                  </div>
+                </>
+              ) : null}
+            </div>
             <Button variant="primary" onClick={() => void create()} disabled={creating || title.trim().length === 0}>
               {creating ? (
                 <span className="flex items-center gap-2">
@@ -211,6 +364,26 @@ export function BoardsPage() {
           </Field>
         </form>
       </Modal>
+
+      <ConfirmDialog
+        open={deleteTarget !== null}
+        title="Delete board?"
+        description={
+          deleteTarget === null
+            ? ""
+            : `"${deleteTarget.title}" will be removed from your boards list and everyone loses access.`
+        }
+        confirmLabel="Delete board"
+        busy={deleting}
+        error={deleteError}
+        onCancel={() => {
+          if (!deleting) {
+            setDeleteTarget(null);
+            setDeleteError(null);
+          }
+        }}
+        onConfirm={() => void confirmDelete()}
+      />
     </main>
   );
 }

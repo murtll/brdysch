@@ -106,7 +106,7 @@ export function rowToElement(row: ElementRow): Element {
 /** One transaction: bump the board rev and return it. That rev is stamped on every element written by the mutation. */
 export async function bumpRev(boardId: Id, db: Queryable = pool): Promise<number> {
   const row = await queryOne<{ rev: number }>(
-    "UPDATE boards SET rev = rev + 1, updated_at = $1 WHERE id = $2 RETURNING rev",
+    "UPDATE boards SET rev = rev + 1, updated_at = $1 WHERE id = $2 AND deleted_at IS NULL RETURNING rev",
     [Date.now(), boardId],
     db,
   );

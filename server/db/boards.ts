@@ -22,7 +22,7 @@ export function rowToBoard(row: BoardRow): Board {
 }
 
 export async function findBoard(id: string, db: Queryable = pool): Promise<Board | null> {
-  const row = await queryOne<BoardRow>("SELECT * FROM boards WHERE id = $1", [id], db);
+  const row = await queryOne<BoardRow>("SELECT * FROM boards WHERE id = $1 AND deleted_at IS NULL", [id], db);
   return row ? rowToBoard(row) : null;
 }
 
@@ -36,7 +36,7 @@ export async function findBoardAccess(
     `SELECT b.id, b.title, b.owner_id, b.rev, b.created_at, b.updated_at, m.role AS member_role
        FROM boards b
        LEFT JOIN board_members m ON m.board_id = b.id AND m.user_id = $2
-      WHERE b.id = $1`,
+      WHERE b.id = $1 AND b.deleted_at IS NULL`,
     [boardId, userId],
     db,
   );
@@ -70,8 +70,25 @@ export async function renameBoardRecord(id: string, title: string, now: number, 
   return findBoard(id, db);
 }
 
-export async function deleteBoardRecord(id: string, db: Queryable = pool): Promise<void> {
-  await db.query("DELETE FROM boards WHERE id = $1", [id]);
+/** Soft delete: the row and its blobs stay; every board read filters deleted_at, so it vanishes from the app. */
+export async function softDeleteBoardRecord(id: string, now: number, db: Queryable = pool): Promise<boolean> {
+  const result = await db.query(
+    "UPDATE boards SET deleted_at = $2 WHERE id = $1 AND deleted_at IS NULL",
+    [id, now],
+  );
+  return (result.rowCount ?? 0) > 0;
+}
+
+/** Titles of the user's active (non-deleted) boards they own or belong to, for copy numbering. */
+export async function listActiveBoardTitles(userId: string, db: Queryable = pool): Promise<string[]> {
+  const rows = await query<{ title: string }>(
+    `SELECT b.title FROM boards b
+       JOIN board_members m ON m.board_id = b.id AND m.user_id = $1
+      WHERE b.deleted_at IS NULL`,
+    [userId],
+    db,
+  );
+  return rows.map((row) => row.title);
 }
 
 export async function listBoardSummaries(userId: string, db: Queryable = pool): Promise<BoardSummary[]> {
@@ -88,6 +105,7 @@ export async function listBoardSummaries(userId: string, db: Queryable = pool): 
        FROM boards b
        JOIN board_members m ON m.board_id = b.id AND m.user_id = $1
        JOIN users u ON u.id = b.owner_id
+      WHERE b.deleted_at IS NULL
       ORDER BY b.updated_at DESC, b.id ASC`,
     [userId],
     db,

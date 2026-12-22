@@ -1074,6 +1074,116 @@ describe("server app", () => {
     expect(notified?.map((element) => element.id)).toEqual(["batch-a", "batch-b"]);
   });
 
+  it("duplicates a board for a teacher with a Copy title and copied uploads/elements", async () => {
+    const boundary = "----brdyschDup";
+    const created = await app.inject({
+      method: "POST",
+      url: "/api/boards",
+      headers: { cookie: state.ownerCookie },
+      payload: { title: "Present Simple — Unit 9" },
+    });
+    const sourceId = (created.json() as { board: { id: string } }).board.id;
+
+    const uploaded = await app.inject({
+      method: "POST",
+      url: `/api/boards/${sourceId}/uploads`,
+      headers: { cookie: state.ownerCookie, "content-type": `multipart/form-data; boundary=${boundary}` },
+      payload: multipartBody(boundary, { kind: "image" }, { filename: "pic.png", mime: "image/png", bytes: PNG_1PX }),
+    });
+    expect(uploaded.statusCode).toBe(201);
+    const upload = (uploaded.json() as { upload: { id: string; url: string } }).upload;
+    const batch = await app.inject({
+      method: "POST",
+      url: `/api/boards/${sourceId}/elements/batch`,
+      headers: { cookie: state.ownerCookie },
+      payload: {
+        elements: [
+          {
+            id: "dup-sticky",
+            boardId: sourceId,
+            kind: "sticky",
+            x: 10,
+            y: 20,
+            w: 200,
+            h: 200,
+            z: 1,
+            createdBy: state.ownerId,
+            version: 1,
+            rev: 0,
+            deleted: false,
+            createdAt: 1,
+            updatedAt: 1,
+            data: { text: "Hello", color: "yellow" },
+          },
+          {
+            id: "dup-image",
+            boardId: sourceId,
+            kind: "image",
+            x: 40,
+            y: 60,
+            w: 200,
+            h: 200,
+            z: 2,
+            createdBy: state.ownerId,
+            version: 1,
+            rev: 0,
+            deleted: false,
+            createdAt: 1,
+            updatedAt: 1,
+            data: { uploadId: upload.id, url: upload.url, naturalW: 1, naturalH: 1, alt: "pic" },
+          },
+        ],
+      },
+    });
+    expect(batch.statusCode).toBe(201);
+
+    // Students cannot duplicate.
+    const forbidden = await app.inject({
+      method: "POST",
+      url: `/api/boards/${sourceId}/duplicate`,
+      headers: { cookie: state.viewerCookie },
+    });
+    expect(forbidden.statusCode).toBe(403);
+
+    const first = await app.inject({
+      method: "POST",
+      url: `/api/boards/${sourceId}/duplicate`,
+      headers: { cookie: state.ownerCookie },
+    });
+    expect(first.statusCode).toBe(201);
+    const copy = (first.json() as { board: { id: string; title: string } }).board;
+    expect(copy.title).toBe("Present Simple — Unit 9 Copy 1");
+    expect(copy.id).not.toBe(sourceId);
+
+    const second = await app.inject({
+      method: "POST",
+      url: `/api/boards/${sourceId}/duplicate`,
+      headers: { cookie: state.ownerCookie },
+    });
+    expect((second.json() as { board: { title: string } }).board.title).toBe("Present Simple — Unit 9 Copy 2");
+
+    const copiedList = await app.inject({
+      method: "GET",
+      url: `/api/boards/${copy.id}/elements`,
+      headers: { cookie: state.ownerCookie },
+    });
+    expect(copiedList.statusCode).toBe(200);
+    const copiedElements = (copiedList.json() as { elements: Element[] }).elements;
+    expect(copiedElements).toHaveLength(2);
+    expect(copiedElements.map((element) => element.id)).not.toContain("dup-sticky");
+    const copiedImage = copiedElements.find((element) => element.kind === "image");
+    const copiedUrl = (copiedImage?.data as { url: string }).url;
+    expect(copiedUrl).not.toBe(upload.url);
+    const copiedServed = await app.inject({ method: "GET", url: copiedUrl, headers: { cookie: state.ownerCookie } });
+    expect(copiedServed.statusCode).toBe(200);
+    // The copied board is visible in the list and has only its owner as a member.
+    const list = await app.inject({ method: "GET", url: "/api/boards", headers: { cookie: state.ownerCookie } });
+    expect((list.json() as { boards: { id: string }[] }).boards.some((board) => board.id === copy.id)).toBe(true);
+    const detail = await app.inject({ method: "GET", url: `/api/boards/${copy.id}`, headers: { cookie: state.ownerCookie } });
+    expect(detail.statusCode).toBe(200);
+    expect((detail.json() as { members: { userId: string }[] }).members).toHaveLength(1);
+  });
+
   it("denies upload access once a member is removed from the board", async () => {
     const removable = await register("removable@example.com", "Mia Park", "learn1234");
     await app.inject({
@@ -1111,7 +1221,7 @@ describe("server app", () => {
     expect(after.statusCode).toBe(404);
   });
 
-  it("unlinks uploaded blobs when a board is deleted", async () => {
+  it("soft-deletes a board: hidden from lists and reads, rows and blobs kept", async () => {
     const boundary = "----brdyschDelete";
     const created = await app.inject({
       method: "POST",
@@ -1133,8 +1243,9 @@ describe("server app", () => {
     });
     expect(uploaded.statusCode).toBe(201);
     const url = (uploaded.json() as { upload: { url: string } }).upload.url;
-    const served = await app.inject({ method: "GET", url, headers: { cookie: state.ownerCookie } });
-    expect(served.statusCode).toBe(200);
+
+    const listBefore = await app.inject({ method: "GET", url: "/api/boards", headers: { cookie: state.ownerCookie } });
+    expect((listBefore.json() as { boards: { id: string }[] }).boards.some((board) => board.id === boardId)).toBe(true);
 
     const deleted = await app.inject({
       method: "DELETE",
@@ -1143,14 +1254,53 @@ describe("server app", () => {
     });
     expect(deleted.statusCode).toBe(204);
 
-    const gone = await app.inject({ method: "GET", url, headers: { cookie: state.ownerCookie } });
+    // Gone from the list, from direct reads and from upload authorization.
+    const listAfter = await app.inject({ method: "GET", url: "/api/boards", headers: { cookie: state.ownerCookie } });
+    expect((listAfter.json() as { boards: { id: string }[] }).boards.some((board) => board.id === boardId)).toBe(false);
+    const gone = await app.inject({
+      method: "GET",
+      url: `/api/boards/${boardId}`,
+      headers: { cookie: state.ownerCookie },
+    });
     expect(gone.statusCode).toBe(404);
+    const uploadGone = await app.inject({ method: "GET", url, headers: { cookie: state.ownerCookie } });
+    expect(uploadGone.statusCode).toBe(404);
 
-    // The object itself is removed from S3-compatible storage, not only the database row.
+    // The row is marked deleted rather than removed, and the blob stays in storage.
     const { headObject, uploadObjectKey } = await import("./lib/objectStore");
-    const { findUploadByFilename } = await import("./db/uploads");
     const filename = url.split("/").pop() ?? "";
-    expect(await findUploadByFilename(filename)).toBeNull();
-    expect(await headObject(uploadObjectKey(boardId, filename))).toBeNull();
+    expect(await headObject(uploadObjectKey(boardId, filename))).not.toBeNull();
+    const row = await store.query<{ deleted_at: string | number | null }>(
+      "SELECT deleted_at FROM boards WHERE id = $1",
+      [boardId],
+    );
+    expect(row[0]?.deleted_at).not.toBeNull();
+    const deletedAgain = await app.inject({
+      method: "DELETE",
+      url: `/api/boards/${boardId}`,
+      headers: { cookie: state.ownerCookie },
+    });
+    expect(deletedAgain.statusCode).toBe(404);
+    // A deleted board also cannot be duplicated, invited into or edited.
+    const duplicateGone = await app.inject({
+      method: "POST",
+      url: `/api/boards/${boardId}/duplicate`,
+      headers: { cookie: state.ownerCookie },
+    });
+    expect(duplicateGone.statusCode).toBe(404);
+    const inviteGone = await app.inject({
+      method: "POST",
+      url: `/api/boards/${boardId}/invites`,
+      headers: { cookie: state.ownerCookie },
+      payload: { role: "student" },
+    });
+    expect(inviteGone.statusCode).toBe(404);
+    const renameGone = await app.inject({
+      method: "PATCH",
+      url: `/api/boards/${boardId}`,
+      headers: { cookie: state.ownerCookie },
+      payload: { title: "Zombie" },
+    });
+    expect(renameGone.statusCode).toBe(404);
   });
 });

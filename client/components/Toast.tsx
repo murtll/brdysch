@@ -1,5 +1,6 @@
 import { clsx } from "clsx";
 import { X } from "lucide-react";
+import { Link } from "react-router-dom";
 import { useUiStore } from "@/store/uiStore";
 
 export function ToastHost() {
@@ -25,6 +26,15 @@ export function ToastHost() {
           )}
         >
           <span>{toast.message}</span>
+          {toast.action ? (
+            <Link
+              to={toast.action.to}
+              onClick={() => dismissToast(toast.id)}
+              className="shrink-0 font-medium underline underline-offset-2 hover:opacity-80"
+            >
+              {toast.action.label}
+            </Link>
+          ) : null}
           <button
             type="button"
             onClick={() => dismissToast(toast.id)}

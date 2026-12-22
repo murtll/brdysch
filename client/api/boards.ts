@@ -27,6 +27,15 @@ export function getBoard(boardId: string): Promise<BoardDetail> {
   return api.get<BoardDetail>(`/boards/${encodeURIComponent(boardId)}`);
 }
 
+export async function deleteBoard(boardId: string): Promise<void> {
+  await api.del(`/boards/${encodeURIComponent(boardId)}`);
+}
+
+export async function duplicateBoard(boardId: string): Promise<Board> {
+  const res = await api.post<{ board: Board }>(`/boards/${encodeURIComponent(boardId)}/duplicate`);
+  return res.board;
+}
+
 export async function renameBoard(boardId: string, title: string): Promise<Board> {
   const res = await api.patch<{ board: Board }>(`/boards/${encodeURIComponent(boardId)}`, { title });
   return res.board;

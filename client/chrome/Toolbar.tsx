@@ -17,6 +17,7 @@ import {
   Image as ImageIcon,
   Mic,
   MousePointer2,
+  Copy,
   FileCode2,
   FileJson,
   Import as ImportIcon,
@@ -25,6 +26,7 @@ import {
   Puzzle,
   Settings,
   Square,
+  Trash2,
   StickyNote,
   Triangle,
   Type,
@@ -35,7 +37,10 @@ import {
 import { useState, type ReactNode } from "react";
 import { AlphaSlider } from "@/components/AlphaSlider";
 import { ColorSwatch } from "@/components/ColorSwatch";
+import { useNavigate } from "react-router-dom";
 import { useBoardStore } from "@/store/boardStore";
+import { deleteBoardAction, duplicateBoardWithToast } from "@/lib/boardActions";
+import { ConfirmDialog } from "@/components/ConfirmDialog";
 import { useColorHistory } from "@/store/colorHistory";
 import { useUiStore, type ArrowKind, type ShapeKind } from "@/store/uiStore";
 
@@ -138,12 +143,14 @@ function MenuItem({
   icon: Icon,
   label,
   active = false,
+  disabled = false,
   trailing,
   onClick,
 }: {
   icon: LucideIcon;
   label: string;
   active?: boolean;
+  disabled?: boolean;
   trailing?: ReactNode;
   onClick: () => void;
 }) {
@@ -151,10 +158,12 @@ function MenuItem({
     <button
       type="button"
       aria-pressed={active}
+      disabled={disabled}
       onClick={onClick}
       className={clsx(
         "flex w-full cursor-pointer items-center gap-2 rounded-xs px-2 py-1.5 text-left text-[13px]",
         active ? "bg-accent-soft text-accent-ink" : "text-ink-soft hover:bg-surface-muted",
+        "disabled:cursor-not-allowed disabled:opacity-40",
       )}
     >
       <Icon size={15} />
@@ -182,13 +191,47 @@ export function Toolbar() {
   const rememberColor = useColorHistory((s) => s.remember);
   const setWidgetPickerOpen = useUiStore((s) => s.setWidgetPickerOpen);
   const openImportDialog = useUiStore((s) => s.openImportDialog);
+  const pushToast = useUiStore((s) => s.pushToast);
+  const navigate = useNavigate();
   const role = useBoardStore((s) => s.role);
   const connection = useBoardStore((s) => s.connection);
+  const boardId = useBoardStore((s) => s.boardId);
   const [menu, setMenu] = useState<MenuKey>(null);
   const [boardPanel, setBoardPanel] = useState<BoardSettingsPanel>("root");
+  const [confirmDeleteOpen, setConfirmDeleteOpen] = useState(false);
+  const [deleting, setDeleting] = useState(false);
+  const [deleteError, setDeleteError] = useState<string | null>(null);
 
   const offline = connection !== "online";
   const canDraw = can(role, "element:create") && !offline;
+  const canDuplicateBoard = can(role, "board:duplicate") && !offline && boardId !== null;
+  const canDeleteBoard = can(role, "board:delete") && boardId !== null;
+
+  const duplicateBoardNow = async () => {
+    if (boardId === null) return;
+    setMenu(null);
+    setBoardPanel("root");
+    try {
+      await duplicateBoardWithToast(boardId, pushToast);
+    } catch (err) {
+      pushToast(err instanceof Error ? err.message : "Could not copy the board.", "error");
+    }
+  };
+
+  const confirmDelete = async () => {
+    if (boardId === null || deleting) return;
+    setDeleting(true);
+    setDeleteError(null);
+    try {
+      await deleteBoardAction(boardId);
+      setConfirmDeleteOpen(false);
+      navigate("/boards", { replace: true });
+    } catch (err) {
+      setDeleteError(err instanceof Error ? err.message : "Could not delete the board.");
+    } finally {
+      setDeleting(false);
+    }
+  };
   const canUpload = can(role, "upload:create") && !offline;
   const canAddWidget = can(role, "widget:control") && !offline;
   const ShapeIcon = SHAPES.find((shape) => shape.kind === shapeKind)?.icon ?? Square;
@@ -506,12 +549,33 @@ export function Toolbar() {
         {menu === "board" ? (
           <Menu onClose={() => setMenu(null)} placement="bottom">
             {boardPanel === "root" ? (
-              <MenuItem
-                icon={ImportIcon}
-                label="Import"
-                trailing={<ChevronRight size={14} />}
-                onClick={() => setBoardPanel("import")}
-              />
+              <>
+                <MenuItem
+                  icon={ImportIcon}
+                  label="Import"
+                  trailing={<ChevronRight size={14} />}
+                  onClick={() => setBoardPanel("import")}
+                />
+                <MenuItem
+                  icon={Copy}
+                  label="Duplicate board"
+                  disabled={!canDuplicateBoard}
+                  onClick={() => {
+                    void duplicateBoardNow();
+                  }}
+                />
+                <MenuItem
+                  icon={Trash2}
+                  label="Delete board"
+                  disabled={!canDeleteBoard}
+                  onClick={() => {
+                    setMenu(null);
+                    setBoardPanel("root");
+                    setDeleteError(null);
+                    setConfirmDeleteOpen(true);
+                  }}
+                />
+              </>
             ) : (
               <>
                 <MenuItem
@@ -539,6 +603,22 @@ export function Toolbar() {
           </Menu>
         ) : null}
       </div>
+
+      <ConfirmDialog
+        open={confirmDeleteOpen}
+        title="Delete board?"
+        description="The board will be removed from everyone's boards list and all access ends."
+        confirmLabel="Delete board"
+        busy={deleting}
+        error={deleteError}
+        onCancel={() => {
+          if (!deleting) {
+            setConfirmDeleteOpen(false);
+            setDeleteError(null);
+          }
+        }}
+        onConfirm={() => void confirmDelete()}
+      />
     </aside>
   );
 }

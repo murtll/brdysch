@@ -15,6 +15,7 @@ const ACTIONS: BoardAction[] = [
   "board:read",
   "board:rename",
   "board:delete",
+  "board:duplicate",
   "board:share",
   "member:manage",
   "invite:manage",
@@ -32,6 +33,7 @@ const MATRIX: Record<BoardAction, [boolean, boolean]> = {
   "board:read": [true, true],
   "board:rename": [true, false],
   "board:delete": [true, false],
+  "board:duplicate": [true, false],
   "board:share": [true, false],
   "member:manage": [true, false],
   "invite:manage": [true, false],
@@ -68,6 +70,7 @@ describe("permissions matrix", () => {
     expect(denied).toEqual([
       "board:rename",
       "board:delete",
+      "board:duplicate",
       "board:share",
       "member:manage",
       "invite:manage",

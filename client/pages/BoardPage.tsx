@@ -1,5 +1,5 @@
 import { useEffect, useRef } from "react";
-import { Link, useParams } from "react-router-dom";
+import { Link, useParams, useSearchParams } from "react-router-dom";
 import { BoardCanvas } from "@/canvas/BoardCanvas";
 import { FullPageSpinner } from "@/components/Spinner";
 import { BrandCorner } from "@/components/Brand";
@@ -16,11 +16,15 @@ import { ImportDialog } from "@/import/ImportDialog";
 import { MediaDialog } from "@/media/MediaDialog";
 import { useBoardSocket } from "@/realtime/useBoardSocket";
 import { useBoardStore } from "@/store/boardStore";
+import { useUiStore } from "@/store/uiStore";
+import { IMPORT_FORMATS } from "@shared/import/types";
+import type { ImportFormat } from "@shared/import/types";
 import { useViewportStore, viewportSize } from "@/store/viewportStore";
 import { WidgetPicker } from "@/widgets/WidgetPicker";
 
 export function BoardPage() {
   const { boardId = "" } = useParams<{ boardId: string }>();
+  const [searchParams, setSearchParams] = useSearchParams();
   const status = useBoardStore((s) => s.status);
   const error = useBoardStore((s) => s.error);
   const connection = useBoardStore((s) => s.connection);
@@ -35,6 +39,23 @@ export function BoardPage() {
     fitted.current = false;
     if (boardId) void load(boardId);
   }, [boardId, load]);
+
+  // `/b/<id>?import=bpmn` (created from the boards page's Import button) opens the import dialog once ready.
+  useEffect(() => {
+    if (status !== "ready") return;
+    const requested = searchParams.get("import");
+    if (requested === null) return;
+    if ((IMPORT_FORMATS as readonly string[]).includes(requested)) {
+      useUiStore.getState().openImportDialog(requested as ImportFormat);
+    }
+    setSearchParams(
+      (params) => {
+        params.delete("import");
+        return params;
+      },
+      { replace: true },
+    );
+  }, [status, searchParams, setSearchParams]);
 
   useEffect(() => {
     if (fitted.current || status !== "ready") return;

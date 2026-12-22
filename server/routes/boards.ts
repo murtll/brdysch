@@ -4,7 +4,7 @@ import { requireUser } from "../auth/session";
 import { listMembers } from "../db/members";
 import { ApiError, requireString } from "../lib/errors";
 import { notifyAccessRevoked, notifyBoardRenamed, notifyElementsCreated } from "../realtime/io";
-import { createBoard, deleteBoard, getBoardSnapshot, listBoards, renameBoard } from "../services/boards";
+import { createBoard, deleteBoard, duplicateBoard, getBoardSnapshot, listBoards, renameBoard } from "../services/boards";
 import { createElementsAsUser, listElementsForUser } from "../services/elements";
 import { listInvites } from "../services/invites";
 
@@ -38,6 +38,14 @@ export async function boardRoutes(app: FastifyInstance): Promise<void> {
     if (!result.ok) throw new ApiError(result.error);
     notifyBoardRenamed(boardId, result.board.title, result.board.rev);
     return { board: result.board };
+  });
+
+  app.post("/boards/:boardId/duplicate", async (request, reply) => {
+    const user = await requireUser(request);
+    const { boardId } = request.params as { boardId: string };
+    const result = await duplicateBoard(user.id, boardId);
+    if (!result.ok) throw new ApiError(result.error);
+    return reply.code(201).send({ board: result.board });
   });
 
   app.delete("/boards/:boardId", async (request, reply) => {
