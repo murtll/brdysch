@@ -12,6 +12,8 @@ export interface GestureRect {
   w: number;
   h: number;
   points?: number[];
+  /** Data fields that change mid-gesture (text width pinning `nowrap`). */
+  data?: Record<string, unknown>;
 }
 
 export interface GestureStore {

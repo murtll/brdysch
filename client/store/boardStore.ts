@@ -607,6 +607,7 @@ export const useBoardStore = create<BoardStore>((set, get) => {
             ...(before.kind === "arrow" || before.kind === "freehand"
               ? { data: { points: before.data.points } }
               : {}),
+            ...(before.kind === "text" ? { data: { nowrap: (before.data as { nowrap?: boolean }).nowrap } } : {}),
           } as ElementPatch);
           return { elements: { ...now.elements, [id]: restored } };
         });

@@ -26,7 +26,7 @@ export const MIN_SIZE: Record<ElementKind, { w: number; h: number }> = {
 // arrow/freehand start at their points' bounding box; the degenerate default is the minimum.
 export const DEFAULT_SIZE: Record<ElementKind, { w: number; h: number }> = {
   sticky: { w: 200, h: 200 },
-  text: { w: 320, h: 48 },
+  text: { w: 40, h: 33 },
   shape: { w: 160, h: 160 },
   arrow: { w: 8, h: 8 },
   freehand: { w: 4, h: 4 },
@@ -98,6 +98,12 @@ function resolveSize(
     const height =
       h ?? (naturalW !== null && naturalW > 0 && naturalH !== null ? (width * naturalH) / naturalW : DEFAULT_SIZE.image.h);
     return clampSize(kind, width, height);
+  }
+  if (kind === "text") {
+    // A new text box starts one line tall, matching the font's line box.
+    const fontSize = numberAt(data["fontSize"]) ?? 24;
+    const lineHeight = numberAt(data["lineHeight"]) ?? 1.35;
+    return clampSize(kind, w ?? DEFAULT_SIZE.text.w, h ?? Math.ceil(fontSize * lineHeight));
   }
   const fallback = DEFAULT_SIZE[kind];
   return clampSize(kind, w ?? fallback.w, h ?? fallback.h);

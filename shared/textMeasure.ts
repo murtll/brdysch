@@ -121,7 +121,7 @@ export interface AutoTextInput {
   fontSize: number;
   lineHeight?: number;
   fontFamily?: FontFamilyId;
-  /** Explicit `false` marks a fixed-width (wrapping) box: only its height grows. */
+  /** `false` keeps a fixed width and wraps; absent/true auto-fits the width to the longest line. */
   nowrap?: boolean;
   w: number;
   h: number;
@@ -133,22 +133,19 @@ export interface TextBoxSize {
 }
 
 /**
- * Exact box a text element needs for its current text: wide enough for the longest explicit line
- * and exactly as tall as the lines it renders to. Text changes refit it both ways (grow and
- * shrink) so no stale slack is left behind. Fixed-width (`nowrap: false`) boxes keep their width
- * and only refit their height; `w`/`h` are ignored for the auto dimension.
+ * Exact box a text element needs for its current text: auto-width boxes fit the longest
+ * explicit line and never wrap; fixed-width (`nowrap: false`) boxes keep their width, wrap at it
+ * and only refit their height. Height always fits the rendered line count exactly (grow and shrink).
  */
 export function fitTextBox(input: AutoTextInput, measure: TextMeasure, min: TextBoxSize): TextBoxSize {
   const fontSize = Number.isFinite(input.fontSize) && input.fontSize > 0 ? input.fontSize : 24;
   const lineHeight = input.lineHeight ?? DEFAULT_TEXT_LINE_HEIGHT;
-  const fixedWidth = input.nowrap === false;
+  const autoWidth = input.nowrap !== false;
   const naturalWidth = Math.ceil(longestLineWidth(input.text, input.marks, fontSize, measure, input.fontFamily));
-  const w = fixedWidth ? Math.max(input.w, min.w) : Math.max(min.w, naturalWidth + WIDTH_PAD);
-  // Auto-width boxes never wrap (CSS white-space: pre), so only explicit breaks count;
-  // fixed-width boxes wrap at `w` and need every wrapped row included.
-  const lines = fixedWidth
-    ? countWrappedLines(input.text, input.marks, w, fontSize, measure, input.fontFamily)
-    : Math.max(1, input.text.split("\n").length);
+  const w = autoWidth ? Math.max(min.w, naturalWidth + WIDTH_PAD) : Math.max(input.w, min.w);
+  const lines = autoWidth
+    ? Math.max(1, input.text.split("\n").length)
+    : countWrappedLines(input.text, input.marks, w, fontSize, measure, input.fontFamily);
   const h = Math.max(min.h, Math.ceil(lines * fontSize * lineHeight));
   return { w, h };
 }

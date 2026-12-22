@@ -634,6 +634,19 @@ function TextEditor({ element, disabled, patch }: EditorProps<TextElement>) {
           onChange={(align) => patch({ data: { align } })}
         />
         <div>
+          <NumberField
+            label="Width"
+            value={element.w}
+            min={40}
+            max={100000}
+            disabled={disabled}
+            onCommit={(w) => patch({ w })}
+          />
+          <p className="mt-1 text-[11px] text-ink-faint">
+            Set a width to wrap text here; height stays automatic.
+          </p>
+        </div>
+        <div>
           <Section>Colour</Section>
           <Swatches
             label="Text colour"

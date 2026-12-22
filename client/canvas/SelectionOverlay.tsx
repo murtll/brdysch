@@ -9,6 +9,13 @@ import { useGestureStore } from "@/store/gestureStore";
 const OUTLINE_SCREEN_PX = 1.5;
 const HANDLE_SCREEN_PX = 9;
 
+// Text height is always auto-fit, so only the two width handles are offered.
+const TEXT_HANDLES: Handle[] = ["e", "w"];
+
+function handlesFor(element: Element): Handle[] {
+  return element.kind === "text" ? TEXT_HANDLES : HANDLES;
+}
+
 const HANDLE_CURSOR: Record<Handle, string> = {
   n: "ns-resize",
   s: "ns-resize",
@@ -48,7 +55,7 @@ export function SelectionFrame({ element, zoom, withHandles = false, onStartResi
         style={{ inset: 0, borderWidth: outline }}
       />
       {withHandles
-        ? HANDLES.map((h) => {
+        ? handlesFor(element).map((h) => {
             const x = h.includes("w") ? 0 : h.includes("e") ? rect.w : rect.w / 2;
             const y = h.includes("n") ? 0 : h.includes("s") ? rect.h : rect.h / 2;
             return (

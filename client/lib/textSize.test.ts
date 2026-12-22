@@ -50,6 +50,24 @@ describe("withAutoTextSize", () => {
     expect(patch.h).toBe(Math.ceil(3 * 20 * 1.35));
   });
 
+  it("pins the width when the user sets one by hand and wraps inside it", () => {
+    const auto = text({ w: 100, data: { text: "a".repeat(20), fontSize: 20, align: "left", color: "#111827", marks: [] } });
+    const patch = withAutoTextSize(auto, { w: 90 }, measure);
+    expect(patch.w).toBe(90);
+    expect(patch.data).toEqual({ nowrap: false });
+    // Wrapped text inside the pinned width needs more than one line.
+    expect(patch.h).toBeGreaterThan(Math.ceil(20 * 1.35));
+  });
+
+  it("keeps a pinned width when the text changes", () => {
+    const pinned = text({
+      w: 100,
+      data: { text: "a".repeat(30), fontSize: 20, align: "left", color: "#111827", marks: [], nowrap: false },
+    });
+    const patch = withAutoTextSize(pinned, { data: { text: "short" } }, measure);
+    expect(patch.w).toBeUndefined();
+  });
+
   it("passes geometry-only patches and other kinds through untouched", () => {
     expect(withAutoTextSize(text(), { x: 10 }, measure)).toEqual({ x: 10 });
     const sticky = { ...text(), kind: "sticky" } as unknown as TextElement;

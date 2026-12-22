@@ -37,15 +37,22 @@ export const ElementView = memo(function ElementView({ element, editing }: { ele
   const w = gestureRect ? gestureRect.w : element.w;
   const h = gestureRect ? gestureRect.h : element.h;
   const bodyElement: Element =
-    gestureRect && (w !== element.w || h !== element.h || gestureRect.points !== undefined)
+    gestureRect &&
+    (w !== element.w || h !== element.h || gestureRect.points !== undefined || gestureRect.data !== undefined)
       ? ({
           ...element,
           x,
           y,
           w,
           h,
-          ...(gestureRect.points !== undefined
-            ? { data: { ...(element.data as Record<string, unknown>), points: gestureRect.points } }
+          ...(gestureRect.points !== undefined || gestureRect.data !== undefined
+            ? {
+                data: {
+                  ...(element.data as Record<string, unknown>),
+                  ...(gestureRect.points !== undefined ? { points: gestureRect.points } : {}),
+                  ...(gestureRect.data ?? {}),
+                },
+              }
             : {}),
         } as Element)
       : element;

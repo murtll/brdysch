@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useRef, useState, type CSSProperties, type PointerEvent as ReactPointerEvent, type ReactNode } from "react";
+import { useCallback, useEffect, useRef, useState, type CSSProperties, type ReactNode } from "react";
 import { cssColor } from "@shared/color";
 import { STICKY_COLORS } from "@shared/constants";
 import { fontFamilyStack, type FontFamilyId } from "@shared/fonts";
@@ -174,12 +174,6 @@ export function TextEditor({ element }: { element: StickyElement | TextElement }
     refreshActiveStyles();
   };
 
-  const onEdgePointerDown = (event: ReactPointerEvent<HTMLDivElement>) => {
-    event.preventDefault();
-    event.stopPropagation();
-    selectAllText();
-  };
-
   const close = () => {
     if (closingRef.current) return;
     closingRef.current = true;
@@ -334,35 +328,6 @@ export function TextEditor({ element }: { element: StickyElement | TextElement }
       >
         {initialChildren}
       </div>
-      {/* Clicking any edge of the text box selects all text so styles can be applied at once. */}
-      <div
-        aria-hidden
-        title="Click edge to select all text"
-        onMouseDown={(event) => event.preventDefault()}
-        onPointerDown={onEdgePointerDown}
-        className="absolute -top-[4px] inset-x-0 h-[8px] cursor-pointer"
-      />
-      <div
-        aria-hidden
-        title="Click edge to select all text"
-        onMouseDown={(event) => event.preventDefault()}
-        onPointerDown={onEdgePointerDown}
-        className="absolute -bottom-[4px] inset-x-0 h-[8px] cursor-pointer"
-      />
-      <div
-        aria-hidden
-        title="Click edge to select all text"
-        onMouseDown={(event) => event.preventDefault()}
-        onPointerDown={onEdgePointerDown}
-        className="absolute -left-[4px] inset-y-0 w-[8px] cursor-pointer"
-      />
-      <div
-        aria-hidden
-        title="Click edge to select all text"
-        onMouseDown={(event) => event.preventDefault()}
-        onPointerDown={onEdgePointerDown}
-        className="absolute -right-[4px] inset-y-0 w-[8px] cursor-pointer"
-      />
       <TextFormatToolbar
         className="absolute -top-9 left-0 z-10"
         activeStyles={activeStyles}

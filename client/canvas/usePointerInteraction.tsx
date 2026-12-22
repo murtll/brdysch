@@ -22,8 +22,10 @@ import {
 import { DRAG_PATCH_MS, GRID_SIZE } from "@shared/constants";
 import type { DrawPreviewPayload } from "@shared/socket";
 import { DEFAULT_SIZE, MIN_SIZE, isElementLocked } from "@shared/elements";
+import { fitTextBox, type TextMeasure } from "@shared/textMeasure";
+import { canvasTextMeasure } from "@/lib/textSize";
 import { can } from "@shared/permissions";
-import type { Element, ElementPatch, Id } from "@shared/types";
+import type { Element, ElementPatch, Id, TextElement } from "@shared/types";
 import { selectSortedElements, setGestureIds, useBoardStore } from "@/store/boardStore";
 import { useGestureStore, type GestureRect } from "@/store/gestureStore";
 import { useGuidesStore } from "@/store/guidesStore";
@@ -602,6 +604,8 @@ export function usePointerInteraction(
       event.preventDefault();
       event.stopPropagation();
       if (!editableNow()) return;
+      // Text height is always auto-fit: only the side handles act, and they change width only.
+      if (element.kind === "text" && handle !== "e" && handle !== "w") return;
       const startWorld = worldPoint(event);
       const start: Rect = { x: element.x, y: element.y, w: element.w, h: element.h };
       const min = MIN_SIZE[element.kind];
@@ -614,6 +618,27 @@ export function usePointerInteraction(
         keepAspect: event.shiftKey,
       };
       setGestureIds([element.id]);
+
+      const measure: TextMeasure | undefined = element.kind === "text" ? canvasTextMeasure() : undefined;
+
+      const fitTextHeight = (textElement: TextElement, width: number): number => {
+        if (!measure) return textElement.h;
+        const size = fitTextBox(
+          {
+            text: textElement.data.text,
+            marks: textElement.data.marks,
+            fontSize: textElement.data.fontSize,
+            lineHeight: textElement.data.lineHeight,
+            fontFamily: textElement.data.fontFamily,
+            nowrap: false,
+            w: width,
+            h: textElement.h,
+          },
+          measure,
+          MIN_SIZE.text,
+        );
+        return size.h;
+      };
 
       const buildRectAndPatch = (
         world: Vec2,
@@ -628,6 +653,21 @@ export function usePointerInteraction(
           min,
           { keepAspect, snapGrid: noSnap ? 0 : GRID_SIZE },
         );
+        if (element.kind === "text") {
+          // Pin the width (nowrap: false) so text wraps inside it; height stays auto.
+          const h = fitTextHeight(element, next.w);
+          const textPatch: ElementPatch = {
+            x: next.x,
+            y: next.y,
+            w: next.w,
+            h,
+            data: { nowrap: false },
+          };
+          return {
+            gesture: { id: element.id, x: next.x, y: next.y, w: next.w, h, data: { nowrap: false } },
+            patch: textPatch,
+          };
+        }
         const patch: ElementPatch = { x: next.x, y: next.y, w: next.w, h: next.h };
         let scaledPoints: number[] | undefined;
         if (startPoints && start.w > 0 && start.h > 0) {

@@ -52,7 +52,8 @@ describe("createElement", () => {
     expect(sticky.data).toEqual({ text: "", color: "yellow", marks: [] });
 
     const text = make("text");
-    expect({ w: text.w, h: text.h }).toEqual({ w: 320, h: 48 });
+    // New text boxes start at the auto-width minimum and one 24px line tall (24 × 1.35).
+    expect({ w: text.w, h: text.h }).toEqual({ w: 40, h: 33 });
     expect(text.data).toMatchObject({ fontSize: 24, align: "left", text: "", marks: [] });
 
     const shape = make("shape");

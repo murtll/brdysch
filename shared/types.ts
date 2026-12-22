@@ -177,7 +177,7 @@ export interface TextElement extends ElementBase {
     align: "left" | "center" | "right";
     color: string;
     marks?: TextMark[];
-    /** Absent/true: the box auto-fits its longest line; false marks a fixed-width wrapping box. */
+    /** Absent/true: width auto-fits the longest line; false pins a width the text wraps inside (manual resize/import). */
     nowrap?: boolean;
     /** Line height multiple (1..4); absent means the 1.35 default. */
     lineHeight?: number;
