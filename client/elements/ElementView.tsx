@@ -57,11 +57,10 @@ export const ElementView = memo(function ElementView({ element, editing }: { ele
       className={clsx("absolute", contourOnly && "pointer-events-none")}
       style={{ left: x, top: y, width: w, height: h }}
     >
-      {teacherCover ? <LockedCover className="z-0" style={{ inset: -4 }} /> : null}
+      {teacherCover ? <LockedCover style={{ inset: -4 }} /> : null}
       <div
         className={clsx(
-          "h-full w-full",
-          teacherCover && "relative z-10",
+          "relative h-full w-full",
           hidden && "pointer-events-none select-none blur-[6px] opacity-60",
         )}
         aria-hidden={hidden || undefined}
