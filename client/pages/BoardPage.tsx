@@ -21,6 +21,7 @@ import { IMPORT_FORMATS } from "@shared/import/types";
 import type { ImportFormat } from "@shared/import/types";
 import { useViewportStore, viewportSize } from "@/store/viewportStore";
 import { WidgetPicker } from "@/widgets/WidgetPicker";
+import { clsx } from "clsx";
 
 export function BoardPage() {
   const { boardId = "" } = useParams<{ boardId: string }>();
@@ -30,6 +31,8 @@ export function BoardPage() {
   const connection = useBoardStore((s) => s.connection);
   const load = useBoardStore((s) => s.load);
   const fitAll = useViewportStore((s) => s.fitAll);
+  const sidebarPosition = useUiStore((s) => s.sidebarPosition);
+  const horizontalSidebar = sidebarPosition === "top" || sidebarPosition === "bottom";
   const fitted = useRef(false);
 
   useBoardSocket(boardId.length > 0 ? boardId : null);
@@ -119,22 +122,25 @@ export function BoardPage() {
         </div>
       )}
 
-      <div className="relative flex min-h-0 flex-1">
-        <Toolbar />
-        <div className="relative min-w-0 flex-1">
-          <BoardCanvas />
-          <PresenceLayer />
-          <div className="pointer-events-none absolute inset-x-0 bottom-4 flex items-end justify-between px-4">
-            <div className="pointer-events-auto">
-              <ZoomControls />
+      <div className={clsx("relative flex min-h-0 flex-1", horizontalSidebar ? "flex-col" : "flex-row")}>
+        {sidebarPosition === "top" || sidebarPosition === "left" ? <Toolbar /> : null}
+        <div className="relative flex min-h-0 min-w-0 flex-1">
+          <div className="relative min-w-0 flex-1">
+            <BoardCanvas />
+            <PresenceLayer />
+            <div className="pointer-events-none absolute inset-x-0 bottom-4 flex items-end justify-between px-4">
+              <div className="pointer-events-auto">
+                <ZoomControls />
+              </div>
+              <div className="pointer-events-auto">
+                <PresenceAvatars max={5} />
+              </div>
             </div>
-            <div className="pointer-events-auto">
-              <PresenceAvatars max={5} />
-            </div>
+            <ParticipantsPanel />
           </div>
-          <ParticipantsPanel />
+          <Inspector />
         </div>
-        <Inspector />
+        {sidebarPosition === "bottom" || sidebarPosition === "right" ? <Toolbar /> : null}
       </div>
 
       <WidgetPicker />

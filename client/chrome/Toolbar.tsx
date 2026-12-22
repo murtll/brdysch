@@ -7,6 +7,7 @@ import type { ImportFormat } from "@shared/import";
 import { IMPORT_FORMAT_LABEL, IMPORT_FORMATS } from "@shared/import/types";
 import {
   ArrowUpRight,
+  ChevronDown,
   ChevronLeft,
   ChevronRight,
   Circle,
@@ -22,6 +23,10 @@ import {
   FileJson,
   Import as ImportIcon,
   Music,
+  PanelBottom,
+  PanelLeft,
+  PanelRight,
+  PanelTop,
   Pencil,
   Puzzle,
   Settings,
@@ -43,10 +48,30 @@ import { deleteBoardAction } from "@/lib/boardActions";
 import { ConfirmDialog } from "@/components/ConfirmDialog";
 import { DuplicateBoardDialog } from "@/components/DuplicateBoardDialog";
 import { useColorHistory } from "@/store/colorHistory";
-import { useUiStore, type ArrowKind, type ShapeKind } from "@/store/uiStore";
+import {
+  useUiStore,
+  type ArrowKind,
+  type ShapeKind,
+  type SidebarPosition,
+} from "@/store/uiStore";
 
 type MenuKey = "shape" | "audio" | "video" | "arrow" | "pencil" | "board" | null;
 type BoardSettingsPanel = "root" | "import";
+type MenuDir = "right" | "left" | "down" | "up";
+
+const SIDEBAR_POSITION_OPTIONS: { position: SidebarPosition; icon: LucideIcon; label: string }[] = [
+  { position: "left", icon: PanelLeft, label: "Left" },
+  { position: "right", icon: PanelRight, label: "Right" },
+  { position: "top", icon: PanelTop, label: "Top" },
+  { position: "bottom", icon: PanelBottom, label: "Bottom" },
+];
+
+function menuAnchorClass(dir: MenuDir, alignEnd: boolean): string {
+  if (dir === "right") return alignEnd ? "left-11 bottom-0" : "left-11 top-0";
+  if (dir === "left") return alignEnd ? "right-11 bottom-0" : "right-11 top-0";
+  if (dir === "down") return alignEnd ? "top-11 right-0" : "top-11 left-0";
+  return alignEnd ? "bottom-11 right-0" : "bottom-11 left-0";
+}
 
 const IMPORT_FORMAT_ICON: Record<ImportFormat, LucideIcon> = {
   miro: ClipboardPaste,
@@ -100,7 +125,7 @@ function ToolButton({ icon: Icon, label, active = false, disabled = false, onCli
       disabled={disabled}
       onClick={onClick}
       className={clsx(
-        "flex h-9 w-9 cursor-pointer items-center justify-center rounded-sm",
+        "relative z-10 flex h-9 w-9 cursor-pointer items-center justify-center rounded-sm",
         active ? "bg-accent-soft text-accent-ink" : "text-ink-soft hover:bg-surface-muted",
         "disabled:cursor-not-allowed disabled:opacity-40",
       )}
@@ -113,11 +138,13 @@ function ToolButton({ icon: Icon, label, active = false, disabled = false, onCli
 function Menu({
   onClose,
   children,
-  placement = "top",
+  dir,
+  alignEnd = false,
 }: {
   onClose: () => void;
   children: ReactNode;
-  placement?: "top" | "bottom";
+  dir: MenuDir;
+  alignEnd?: boolean;
 }) {
   return (
     <>
@@ -125,13 +152,13 @@ function Menu({
         type="button"
         aria-label="Close menu"
         tabIndex={-1}
-        className="fixed inset-y-0 left-12 right-0 z-20 cursor-default"
+        className="fixed inset-0 z-0 cursor-default"
         onClick={onClose}
       />
       <div
         className={clsx(
-          "absolute left-11 z-30 w-44 rounded-sm border border-line bg-surface p-1 shadow-md",
-          placement === "top" ? "top-0" : "bottom-0",
+          "absolute z-30 w-44 rounded-sm border border-line bg-surface p-1 shadow-md",
+          menuAnchorClass(dir, alignEnd),
         )}
       >
         {children}
@@ -187,6 +214,8 @@ export function Toolbar() {
   const setShapeKind = useUiStore((s) => s.setShapeKind);
   const arrowKind = useUiStore((s) => s.arrowKind);
   const setArrowKind = useUiStore((s) => s.setArrowKind);
+  const sidebarPosition = useUiStore((s) => s.sidebarPosition);
+  const setSidebarPosition = useUiStore((s) => s.setSidebarPosition);
   const openMediaDialog = useUiStore((s) => s.openMediaDialog);
   const drawColor = useUiStore((s) => s.drawColor);
   const setDrawColor = useUiStore((s) => s.setDrawColor);
@@ -205,11 +234,27 @@ export function Toolbar() {
   const boardId = useBoardStore((s) => s.boardId);
   const [menu, setMenu] = useState<MenuKey>(null);
   const [boardPanel, setBoardPanel] = useState<BoardSettingsPanel>("root");
+  const [positionExpanded, setPositionExpanded] = useState(false);
   const [confirmDeleteOpen, setConfirmDeleteOpen] = useState(false);
   const [duplicateOpen, setDuplicateOpen] = useState(false);
   const boardTitle = useBoardStore((s) => s.board?.title ?? null);
   const [deleting, setDeleting] = useState(false);
   const [deleteError, setDeleteError] = useState<string | null>(null);
+
+  const isHorizontal = sidebarPosition === "top" || sidebarPosition === "bottom";
+  const menuDir: MenuDir =
+    sidebarPosition === "left"
+      ? "right"
+      : sidebarPosition === "right"
+        ? "left"
+        : sidebarPosition === "top"
+          ? "down"
+          : "up";
+  const closeMenu = () => {
+    setMenu(null);
+    setBoardPanel("root");
+    setPositionExpanded(false);
+  };
 
   const offline = connection !== "online";
   const canDraw = can(role, "element:create") && !offline;
@@ -364,15 +409,17 @@ export function Toolbar() {
   );
 
   const drawMenu = (
-    <Menu onClose={() => setMenu(null)}>
+    <Menu onClose={closeMenu} dir={menuDir}>
       {dashRow}
       {widthRow}
       {colorSwatches}
     </Menu>
   );
 
-  return (
-    <aside className="relative z-20 flex w-12 shrink-0 flex-col items-center gap-1 border-r border-line bg-surface py-2">
+  const divider = <div className={clsx("shrink-0 bg-line", isHorizontal ? "mx-1 h-6 w-px" : "my-1 h-px w-6")} />;
+
+  const tools = (
+    <>
       {DRAW_TOOLS.map(renderTool)}
 
       <div className="relative">
@@ -387,7 +434,7 @@ export function Toolbar() {
           }}
         />
         {menu === "shape" ? (
-          <Menu onClose={() => setMenu(null)}>
+          <Menu onClose={closeMenu} dir={menuDir}>
             {SHAPES.map((shape) => (
               <MenuItem
                 key={shape.kind}
@@ -422,7 +469,7 @@ export function Toolbar() {
           />
           {menu === item.tool ? (
             item.tool === "arrow" ? (
-              <Menu onClose={() => setMenu(null)}>
+              <Menu onClose={closeMenu} dir={menuDir}>
                 {sectionLabel("Arrow type")}
                 {ARROW_KINDS.map((kind) => (
                   <MenuItem
@@ -447,7 +494,7 @@ export function Toolbar() {
         </div>
       ))}
 
-      <div className="my-1 h-px w-6 bg-line" />
+      {divider}
 
       <ToolButton
         icon={ImageIcon}
@@ -467,7 +514,7 @@ export function Toolbar() {
           onClick={() => setMenu(menu === "audio" ? null : "audio")}
         />
         {menu === "audio" ? (
-          <Menu onClose={() => setMenu(null)}>
+          <Menu onClose={closeMenu} dir={menuDir}>
             <MenuItem
               icon={Upload}
               label="Upload file"
@@ -496,7 +543,7 @@ export function Toolbar() {
           onClick={() => setMenu(menu === "video" ? null : "video")}
         />
         {menu === "video" ? (
-          <Menu onClose={() => setMenu(null)}>
+          <Menu onClose={closeMenu} dir={menuDir}>
             <MenuItem
               icon={Upload}
               label="Upload file"
@@ -517,7 +564,7 @@ export function Toolbar() {
         ) : null}
       </div>
 
-      <div className="my-1 h-px w-6 bg-line" />
+      {divider}
 
       <ToolButton
         icon={Puzzle}
@@ -528,82 +575,135 @@ export function Toolbar() {
           setWidgetPickerOpen(true);
         }}
       />
+    </>
+  );
 
-      <div className="relative mt-auto">
-        <ToolButton
-          icon={Settings}
-          label="Board settings"
-          active={menu === "board"}
-          onClick={() => {
-            if (menu === "board") {
-              setMenu(null);
-              setBoardPanel("root");
-            } else {
-              setBoardPanel("root");
-              setMenu("board");
-            }
-          }}
-        />
-        {menu === "board" ? (
-          <Menu onClose={() => setMenu(null)} placement="bottom">
-            {boardPanel === "root" ? (
-              <>
-                <MenuItem
-                  icon={ImportIcon}
-                  label="Import"
-                  trailing={<ChevronRight size={14} />}
-                  onClick={() => setBoardPanel("import")}
-                />
-                <MenuItem
-                  icon={Copy}
-                  label="Duplicate board"
-                  disabled={!canDuplicateBoard}
-                  onClick={() => {
-                    setMenu(null);
-                    setBoardPanel("root");
-                    setDuplicateOpen(true);
-                  }}
-                />
-                <MenuItem
-                  icon={Trash2}
-                  label="Delete board"
-                  danger
-                  disabled={!canDeleteBoard}
-                  onClick={() => {
-                    setMenu(null);
-                    setBoardPanel("root");
-                    setDeleteError(null);
-                    setConfirmDeleteOpen(true);
-                  }}
-                />
-              </>
-            ) : (
-              <>
-                <MenuItem
-                  icon={ChevronLeft}
-                  label="Import"
-                  onClick={() => setBoardPanel("root")}
-                />
-                <div className="px-2 pb-1 pt-1 text-[10px] font-semibold uppercase tracking-wide text-ink-muted">
-                  Format
-                </div>
-                {IMPORT_FORMATS.map((format) => (
-                  <MenuItem
-                    key={format}
-                    icon={IMPORT_FORMAT_ICON[format]}
-                    label={IMPORT_FORMAT_LABEL[format]}
-                    onClick={() => {
-                      setMenu(null);
-                      setBoardPanel("root");
-                      openImportDialog(format);
-                    }}
+  const settingsTool = (
+    <div className={clsx("relative", isHorizontal ? undefined : "mt-auto")}>
+      <ToolButton
+        icon={Settings}
+        label="Board settings"
+        active={menu === "board"}
+        onClick={() => {
+          if (menu === "board") {
+            closeMenu();
+          } else {
+            setBoardPanel("root");
+            setPositionExpanded(false);
+            setMenu("board");
+          }
+        }}
+      />
+      {menu === "board" ? (
+        <Menu onClose={closeMenu} dir={menuDir} alignEnd={!isHorizontal}>
+          {boardPanel === "root" ? (
+            <>
+              <MenuItem
+                icon={ImportIcon}
+                label="Import"
+                trailing={<ChevronRight size={14} />}
+                onClick={() => setBoardPanel("import")}
+              />
+              <MenuItem
+                icon={PanelLeft}
+                label="Sidebar position"
+                active={positionExpanded}
+                trailing={
+                  <ChevronDown
+                    size={14}
+                    className={clsx("transition-transform", positionExpanded && "rotate-180")}
                   />
-                ))}
-              </>
-            )}
-          </Menu>
-        ) : null}
-      </div>
+                }
+                onClick={() => setPositionExpanded((open) => !open)}
+              />
+              {positionExpanded ? (
+                <div className="mb-1 ml-3 flex flex-col gap-0.5 border-l border-line pl-1">
+                  {SIDEBAR_POSITION_OPTIONS.map((option) => (
+                    <MenuItem
+                      key={option.position}
+                      icon={option.icon}
+                      label={option.label}
+                      active={sidebarPosition === option.position}
+                      onClick={() => {
+                        setSidebarPosition(option.position);
+                        closeMenu();
+                      }}
+                    />
+                  ))}
+                </div>
+              ) : null}
+              <MenuItem
+                icon={Copy}
+                label="Duplicate board"
+                disabled={!canDuplicateBoard}
+                onClick={() => {
+                  closeMenu();
+                  setDuplicateOpen(true);
+                }}
+              />
+              <MenuItem
+                icon={Trash2}
+                label="Delete board"
+                danger
+                disabled={!canDeleteBoard}
+                onClick={() => {
+                  closeMenu();
+                  setDeleteError(null);
+                  setConfirmDeleteOpen(true);
+                }}
+              />
+            </>
+          ) : (
+            <>
+              <MenuItem
+                icon={ChevronLeft}
+                label="Import"
+                onClick={() => setBoardPanel("root")}
+              />
+              <div className="px-2 pb-1 pt-1 text-[10px] font-semibold uppercase tracking-wide text-ink-muted">
+                Format
+              </div>
+              {IMPORT_FORMATS.map((format) => (
+                <MenuItem
+                  key={format}
+                  icon={IMPORT_FORMAT_ICON[format]}
+                  label={IMPORT_FORMAT_LABEL[format]}
+                  onClick={() => {
+                    closeMenu();
+                    openImportDialog(format);
+                  }}
+                />
+              ))}
+            </>
+          )}
+        </Menu>
+      ) : null}
+    </div>
+  );
+
+  return (
+    <aside
+      aria-label="Tools"
+      className={clsx(
+        "relative z-20 flex shrink-0 items-center gap-1 bg-surface",
+        isHorizontal
+          ? clsx("h-12 flex-row border-line px-2", sidebarPosition === "top" ? "border-b" : "border-t")
+          : clsx("w-12 flex-col border-line py-2", sidebarPosition === "left" ? "border-r" : "border-l"),
+      )}
+    >
+      {isHorizontal ? (
+        <>
+          {settingsTool}
+          {divider}
+          {tools}
+        </>
+      ) : (
+        <>
+          {tools}
+          {divider}
+          {settingsTool}
+        </>
+      )}
 
       <DuplicateBoardDialog
         board={duplicateOpen && boardId !== null ? { id: boardId, title: boardTitle ?? "" } : null}
