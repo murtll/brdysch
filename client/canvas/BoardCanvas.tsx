@@ -18,7 +18,6 @@ import { useUiStore } from "@/store/uiStore";
 import { setSurface, surfaceOrigin, useViewportStore } from "@/store/viewportStore";
 import { DrawingPreview } from "./DrawingPreview";
 import { GuidesOverlay } from "./GuidesOverlay";
-import { LockedGroupBadges, LockedGroupCovers } from "./LockedGroupOverlay";
 import { MarqueeRect } from "./MarqueeRect";
 import { doubleClickAction } from "./groupFocus";
 import { stackWithOverlays } from "./overlayOrder";
@@ -236,7 +235,6 @@ export function BoardCanvas() {
         className="absolute left-0 top-0"
         style={{ transform: `translate(${tx}px, ${ty}px) scale(${k})`, transformOrigin: "0 0" }}
       >
-        <LockedGroupCovers elements={elements} role={role} behind />
         {stack.map((entry) =>
           entry.kind === "element" ? (
             <ElementView key={`el-${entry.element.id}`} element={entry.element} editing={entry.element.id === editingId} />
@@ -250,8 +248,6 @@ export function BoardCanvas() {
             />
           ),
         )}
-        <LockedGroupCovers elements={elements} role={role} />
-        <LockedGroupBadges elements={elements} role={role} />
         {selectedText ? <SelectedTextToolbar element={selectedText} /> : null}
         {textEditing ? <TextEditor key={textEditing.id} element={textEditing} /> : null}
         <DrawingPreview />

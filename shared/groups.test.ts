@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { collectGroups, elementsBounds, expandSelection, selectionGroupId } from "./groups";
+import { expandSelection, selectionGroupId } from "./groups";
 
 const el = (id: string, groupId?: string) => ({ id, groupId });
 
@@ -30,23 +30,5 @@ describe("selectionGroupId", () => {
     expect(selectionGroupId([el("c")])).toBeNull();
     expect(selectionGroupId([el("a", "g1"), el("d", "g2")])).toBeNull();
     expect(selectionGroupId([])).toBeNull();
-  });
-});
-
-describe("collectGroups / elementsBounds", () => {
-  it("groups members by id and skips ungrouped elements", () => {
-    const groups = collectGroups([el("a", "g1"), el("c"), el("b", "g1")]);
-    expect(groups.map((group) => [group.groupId, group.members.map((member) => member.id)])).toEqual([
-      ["g1", ["a", "b"]],
-    ]);
-  });
-
-  it("computes the bounding box across members", () => {
-    const bounds = elementsBounds([
-      { x: 10, y: 20, w: 50, h: 40 },
-      { x: 100, y: 0, w: 30, h: 10 },
-    ]);
-    expect(bounds).toEqual({ x: 10, y: 0, w: 120, h: 60 });
-    expect(elementsBounds([])).toBeNull();
   });
 });

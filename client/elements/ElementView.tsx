@@ -26,13 +26,9 @@ export const ElementView = memo(function ElementView({ element, editing }: { ele
   const gestureRect = useGestureStore((s) => s.rects?.[element.id]);
   const locked = isElementLocked(element);
   const canLock = can(role, "element:lock");
-  // Students get a blurred cover for a standalone locked element; a locked group is covered by one
-  // group-wide rectangle from the overlay, so its members render nothing.
+  // Students get a blurred cover; teachers see locked content normally with a non-blocking cover behind it.
   const hidden = locked && !canLock;
-  const grouped = element.groupId !== undefined;
-  const groupHidden = hidden && grouped;
-  // Teachers see locked content normally, with a non-blocking rectangle behind it.
-  const teacherCover = locked && canLock && !grouped;
+  const teacherCover = locked && canLock;
   // Arrows and freehand are thin strokes: their bounding box must not catch clicks, only the line.
   const contourOnly = element.kind === "arrow" || element.kind === "freehand";
 
@@ -58,26 +54,24 @@ export const ElementView = memo(function ElementView({ element, editing }: { ele
     <div
       data-element-id={element.id}
       data-element-root
-      className={clsx("absolute", (contourOnly || groupHidden) && "pointer-events-none")}
+      className={clsx("absolute", contourOnly && "pointer-events-none")}
       style={{ left: x, top: y, width: w, height: h }}
     >
       {teacherCover ? <LockedCover className="z-0" style={{ inset: -4 }} /> : null}
-      {groupHidden ? null : (
-        <div
-          className={clsx(
-            "h-full w-full",
-            teacherCover && "relative z-10",
-            hidden && "pointer-events-none select-none blur-[6px] opacity-60",
-          )}
-          aria-hidden={hidden || undefined}
-        >
-          <ErrorBoundary label={element.id} resetKey={`${element.kind}:${element.version}`}>
-            {renderBody(bodyElement, Boolean(editing))}
-          </ErrorBoundary>
-        </div>
-      )}
-      {hidden && !grouped ? <LockedCover style={{ inset: 0 }} /> : null}
-      {locked && canLock && !grouped ? (
+      <div
+        className={clsx(
+          "h-full w-full",
+          teacherCover && "relative z-10",
+          hidden && "pointer-events-none select-none blur-[6px] opacity-60",
+        )}
+        aria-hidden={hidden || undefined}
+      >
+        <ErrorBoundary label={element.id} resetKey={`${element.kind}:${element.version}`}>
+          {renderBody(bodyElement, Boolean(editing))}
+        </ErrorBoundary>
+      </div>
+      {hidden ? <LockedCover style={{ inset: 0 }} /> : null}
+      {locked && canLock ? (
         <div
           className="pointer-events-none absolute bottom-full left-1/2 z-10 mb-1 flex -translate-x-1/2 items-center gap-1 whitespace-nowrap rounded-pill border border-line bg-surface/90 px-2 py-0.5 text-[11px] font-medium text-ink-soft shadow-sm backdrop-blur-sm"
           title="Locked for students — unlock in the inspector"
