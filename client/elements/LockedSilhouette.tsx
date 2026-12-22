@@ -48,7 +48,8 @@ export function LockedSilhouette({ element }: { element: Element }) {
         width="100%"
         height="100%"
         viewBox={`0 0 ${w} ${h}`}
-        className="block overflow-visible text-ink-faint"
+        className="block text-ink-faint"
+        style={{ overflow: "hidden" }}
         aria-hidden
       >
         <polyline

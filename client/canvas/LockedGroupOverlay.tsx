@@ -66,7 +66,7 @@ function LockedGroupMarkers({ groups, teacher }: { groups: LockedGroup[]; teache
           <div
             key={groupId}
             data-locked-group-cover={groupId}
-            className="pointer-events-none absolute flex flex-col items-center justify-center gap-1 rounded-md border border-dashed border-line-strong bg-surface/40 text-ink-muted"
+            className="pointer-events-none absolute flex flex-col items-center justify-center gap-1 border border-dashed border-line-strong bg-surface/40 text-ink-muted"
             style={{ left: bounds.x, top: bounds.y, width: bounds.w, height: bounds.h }}
           >
             <Lock size={18} aria-hidden />
