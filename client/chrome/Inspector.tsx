@@ -1592,7 +1592,7 @@ export function Inspector() {
               </Button>
               <p className="mt-1 text-[11px] text-ink-faint">
                 {groupId !== null
-                  ? "Students see a locked group as one grey silhouette with a lock."
+                  ? "Students see a locked group as one grey rectangle with a lock."
                   : "Locked fragments appear blurred and read-only to students."}
               </p>
             </>
