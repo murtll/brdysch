@@ -2,11 +2,13 @@ import { describe, expect, it } from "vitest";
 import {
   IDENTITY_VIEWPORT,
   clampZoom,
+  dragCreateRect,
   fitRect,
   normalizeRect,
   normalizePoints,
   pointsBounds,
   rectsIntersect,
+  resizeRectFromHandle,
   scalePoints,
   scaleRectFromHandle,
   screenToWorld,
@@ -210,5 +212,91 @@ describe("pointsBounds / normalizePoints", () => {
     const out = normalizePoints([10, 10, 20, 30]);
     expect(out.rect).toEqual({ x: 10, y: 10, w: 10, h: 20 });
     expect(out.points).toEqual([0, 0, 10, 20]);
+  });
+});
+
+describe("scaleRectFromHandle (keepAspect)", () => {
+  const start: Rect = { x: 100, y: 100, w: 200, h: 100 };
+  const min = { w: 60, h: 60 };
+
+  it("preserves aspect ratio and opposite corner anchor for all corner handles", () => {
+    const cases: { handle: Handle; dx: number; dy: number; anchorX: number; anchorY: number }[] = [
+      { handle: "se", dx: 100, dy: 10, anchorX: 100, anchorY: 100 },
+      { handle: "sw", dx: -100, dy: 10, anchorX: 300, anchorY: 100 },
+      { handle: "ne", dx: 100, dy: -10, anchorX: 100, anchorY: 200 },
+      { handle: "nw", dx: -100, dy: -10, anchorX: 300, anchorY: 200 },
+    ];
+    for (const c of cases) {
+      const rect = scaleRectFromHandle(start, c.handle, c.dx, c.dy, min, true);
+      expect(rect.w / rect.h).toBeCloseTo(start.w / start.h, 9);
+      const ax = c.handle.includes("w") ? rect.x + rect.w : rect.x;
+      const ay = c.handle.includes("n") ? rect.y + rect.h : rect.y;
+      expect(ax).toBeCloseTo(c.anchorX, 9);
+      expect(ay).toBeCloseTo(c.anchorY, 9);
+    }
+  });
+
+  it("preserves aspect ratio on edge handles and centres the cross axis", () => {
+    const east = scaleRectFromHandle(start, "e", 100, 0, min, true);
+    expect(east).toEqual({ x: 100, y: 75, w: 300, h: 150 });
+    const north = scaleRectFromHandle(start, "n", 0, -50, min, true);
+    expect(north).toEqual({ x: 50, y: 50, w: 300, h: 150 });
+  });
+
+  it("clamps to min size without distorting aspect ratio", () => {
+    const shrunk = scaleRectFromHandle(start, "se", -500, -500, min, true);
+    expect(shrunk.w).toBeGreaterThanOrEqual(min.w);
+    expect(shrunk.h).toBeGreaterThanOrEqual(min.h);
+    expect(shrunk.w / shrunk.h).toBeCloseTo(start.w / start.h, 9);
+  });
+});
+
+describe("resizeRectFromHandle", () => {
+  it("snaps only the moved edges so the opposite anchor never shifts", () => {
+    const start: Rect = { x: 103, y: 105, w: 200, h: 100 };
+    const resized = resizeRectFromHandle(start, "nw", -11, -13, { w: 20, h: 20 }, { snapGrid: 8 });
+    expect(resized.x + resized.w).toBe(start.x + start.w);
+    expect(resized.y + resized.h).toBe(start.y + start.h);
+    expect(resized.x % 8).toBe(0);
+    expect(resized.y % 8).toBe(0);
+  });
+
+  it("keeps exact aspect ratio when both snapGrid and keepAspect are enabled", () => {
+    const start: Rect = { x: 100, y: 100, w: 200, h: 100 };
+    const resized = resizeRectFromHandle(start, "se", 37, 11, { w: 20, h: 20 }, { keepAspect: true, snapGrid: 8 });
+    expect(resized.x).toBe(100);
+    expect(resized.y).toBe(100);
+    expect(resized.w / resized.h).toBeCloseTo(2, 9);
+
+    // Dragging strictly vertically from an off-grid start must follow the vertical axis, not snap X.
+    const vert = resizeRectFromHandle(start, "se", 0, 12, { w: 20, h: 20 }, { keepAspect: true, snapGrid: 8 });
+    expect(vert.h).toBeCloseTo(116, 9);
+    expect(vert.w).toBeCloseTo(232, 9);
+  });
+});
+
+describe("dragCreateRect", () => {
+  it("creates a 1:1 square anchored at start in any drag quadrant when keepAspect is true", () => {
+    expect(dragCreateRect({ x: 100, y: 100 }, { x: 220, y: 150 }, { keepAspect: true })).toEqual({
+      x: 100,
+      y: 100,
+      w: 120,
+      h: 120,
+    });
+    expect(dragCreateRect({ x: 100, y: 100 }, { x: 40, y: 80 }, { keepAspect: true })).toEqual({
+      x: 40,
+      y: 40,
+      w: 60,
+      h: 60,
+    });
+  });
+
+  it("snaps start and end coordinates to the grid when snapGrid is set", () => {
+    expect(dragCreateRect({ x: 10, y: 11 }, { x: 99, y: 61 }, { snapGrid: 8 })).toEqual({
+      x: 8,
+      y: 8,
+      w: 88,
+      h: 56,
+    });
   });
 });

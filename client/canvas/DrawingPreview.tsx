@@ -3,8 +3,10 @@ import { arrowGeometry } from "./arrowGeometry";
 import { pointsAttr } from "./strokeSampling";
 import { useDrawingStore, type PeerPreview } from "@/store/drawingStore";
 import { useUiStore } from "@/store/uiStore";
+import { useViewportStore } from "@/store/viewportStore";
 
 const MARKER_ID = "draw-preview-arrowhead";
+const SHAPE_STROKE_WIDTH = 2;
 
 /** Another peer's stroke, drawn with the colour/width they are actually drawing with. */
 function PeerStroke({ connectionId, preview }: { connectionId: string; preview: PeerPreview }) {
@@ -79,7 +81,61 @@ export function DrawingPreview() {
     <>
       {peerOverlays}
       <LocalPreview />
+      <ShapeCreatePreview />
     </>
+  );
+}
+
+function ShapeCreatePreview() {
+  const preview = useDrawingStore((s) => s.shapePreview);
+  const zoom = useViewportStore((s) => s.k);
+  if (preview === null) return null;
+  const w = Math.max(1, preview.w);
+  const h = Math.max(1, preview.h);
+  const inset = Math.min(SHAPE_STROKE_WIDTH / 2, Math.min(w, h) / 2);
+  const innerW = Math.max(0, w - inset * 2);
+  const innerH = Math.max(0, h - inset * 2);
+  const outline = 1.5 / Math.max(0.01, zoom);
+  const paint = {
+    fill: "#ffffff",
+    stroke: "#111827",
+    strokeWidth: SHAPE_STROKE_WIDTH,
+    strokeLinejoin: "round" as const,
+  };
+
+  return (
+    <div
+      className="pointer-events-none absolute"
+      style={{ left: preview.x, top: preview.y, width: w, height: h }}
+    >
+      <svg
+        width="100%"
+        height="100%"
+        viewBox={`0 0 ${w} ${h}`}
+        preserveAspectRatio="none"
+        style={{ display: "block", overflow: "visible" }}
+      >
+        {preview.shape === "rect" ? (
+          <rect x={inset} y={inset} width={innerW} height={innerH} {...paint} />
+        ) : null}
+        {preview.shape === "ellipse" ? (
+          <ellipse cx={w / 2} cy={h / 2} rx={innerW / 2} ry={innerH / 2} {...paint} />
+        ) : null}
+        {preview.shape === "triangle" ? (
+          <polygon points={`${w / 2},${inset} ${w - inset},${h - inset} ${inset},${h - inset}`} {...paint} />
+        ) : null}
+        {preview.shape === "diamond" ? (
+          <polygon
+            points={`${w / 2},${inset} ${w - inset},${h / 2} ${w / 2},${h - inset} ${inset},${h / 2}`}
+            {...paint}
+          />
+        ) : null}
+      </svg>
+      <div
+        className="pointer-events-none absolute border-blue-500"
+        style={{ inset: 0, borderWidth: outline }}
+      />
+    </div>
   );
 }
 

@@ -307,4 +307,40 @@ describe("boardStore", () => {
     expect(useBoardStore.getState().selectedIds).toEqual(["e1"]);
     expect(toasts).toEqual(["That element no longer exists."]);
   });
+
+  it("accepts an explicit size when creating an element", () => {
+    const id = useBoardStore.getState().createElementAt("shape", { x: 40, y: 80 }, { shape: "ellipse" }, { w: 240, h: 120 });
+    const created = useBoardStore.getState().elements[id];
+    expect(created?.x).toBe(40);
+    expect(created?.y).toBe(80);
+    expect(created?.w).toBe(240);
+    expect(created?.h).toBe(120);
+  });
+
+  it("ignores stale throttled echoes while a gesture commit ack is still in flight", async () => {
+    const before = sticky({ id: "e1", x: 10, y: 20, rev: 1 });
+    useBoardStore.setState({ elements: { e1: before } });
+
+    let resolveAck!: (ack: { ok: true; rev: number; element: StickyElement }) => void;
+    vi.mocked(emitElementUpdate).mockImplementationOnce(
+      () =>
+        new Promise((resolve) => {
+          resolveAck = resolve;
+        }),
+    );
+
+    setGestureIds(["e1"]);
+    useBoardStore.getState().commitGesture("e1", { x: 250, y: 20 }, before);
+    setGestureIds([]);
+
+    // An older intermediate gestureUpdate broadcast arrives before the commit ack.
+    useBoardStore.getState().upsertElement(sticky({ id: "e1", x: 120, y: 20, rev: 2 }), 2);
+    expect(useBoardStore.getState().elements["e1"]?.x).toBe(250);
+
+    // Once the final commit ack settles, the authoritative server element is adopted.
+    resolveAck({ ok: true, rev: 3, element: sticky({ id: "e1", x: 250, y: 20, rev: 3 }) });
+    await flushAcks();
+    expect(useBoardStore.getState().elements["e1"]?.x).toBe(250);
+    expect(useBoardStore.getState().elements["e1"]?.rev).toBe(3);
+  });
 });

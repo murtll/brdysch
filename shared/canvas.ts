@@ -110,12 +110,14 @@ export function scalePoints(points: number[], sx: number, sy: number): number[] 
 }
 
 // Moves only the edges the handle owns; the opposite edge is the anchor.
+// When `keepAspect` is true (Shift), scales uniformly around the opposite anchor.
 export function scaleRectFromHandle(
   start: Rect,
   handle: Handle,
   dxWorld: number,
   dyWorld: number,
   min: { w: number; h: number },
+  keepAspect = false,
 ): Rect {
   const west = handle === "w" || handle === "nw" || handle === "sw";
   const east = handle === "e" || handle === "ne" || handle === "se";
@@ -124,6 +126,29 @@ export function scaleRectFromHandle(
 
   const right = start.x + start.w;
   const bottom = start.y + start.h;
+
+  if (keepAspect && start.w > 0 && start.h > 0) {
+    const minScale = Math.max(min.w / start.w, min.h / start.h);
+    const horizontal = west || east;
+    const vertical = north || south;
+    let rawScale: number;
+    if (horizontal && vertical) {
+      const scaleX = (east ? start.w + dxWorld : start.w - dxWorld) / start.w;
+      const scaleY = (south ? start.h + dyWorld : start.h - dyWorld) / start.h;
+      rawScale = Math.abs(dxWorld) / start.w >= Math.abs(dyWorld) / start.h ? scaleX : scaleY;
+    } else if (horizontal) {
+      rawScale = (east ? start.w + dxWorld : start.w - dxWorld) / start.w;
+    } else {
+      rawScale = (south ? start.h + dyWorld : start.h - dyWorld) / start.h;
+    }
+    const scale = Math.max(minScale, rawScale);
+    const w = start.w * scale;
+    const h = start.h * scale;
+    const x = west ? right - w : east ? start.x : start.x + (start.w - w) / 2;
+    const y = north ? bottom - h : south ? start.y : start.y + (start.h - h) / 2;
+    return { x, y, w, h };
+  }
+
   let left = west ? start.x + dxWorld : start.x;
   let top = north ? start.y + dyWorld : start.y;
   let r = east ? right + dxWorld : right;
@@ -138,6 +163,87 @@ export function scaleRectFromHandle(
     else if (south) b = top + min.h;
   }
   return { x: left, y: top, w: r - left, h: b - top };
+}
+
+export interface ResizeOptions {
+  keepAspect?: boolean;
+  snapGrid?: number;
+}
+
+// Resize from a handle with optional aspect-ratio lock and grid snapping that keeps the anchor fixed.
+export function resizeRectFromHandle(
+  start: Rect,
+  handle: Handle,
+  dxWorld: number,
+  dyWorld: number,
+  min: { w: number; h: number },
+  opts: ResizeOptions = {},
+): Rect {
+  const keepAspect = opts.keepAspect === true;
+  const grid = opts.snapGrid ?? 0;
+  if (grid <= 0) return scaleRectFromHandle(start, handle, dxWorld, dyWorld, min, keepAspect);
+
+  const west = handle === "w" || handle === "nw" || handle === "sw";
+  const east = handle === "e" || handle === "ne" || handle === "se";
+  const north = handle === "n" || handle === "ne" || handle === "nw";
+  const south = handle === "s" || handle === "se" || handle === "sw";
+  const right = start.x + start.w;
+  const bottom = start.y + start.h;
+
+  if (keepAspect && start.w > 0 && start.h > 0) {
+    const horizontal = west || east;
+    const vertical = north || south;
+    const useX =
+      horizontal && (!vertical || Math.abs(dxWorld) / start.w >= Math.abs(dyWorld) / start.h);
+    const snappedDx = useX
+      ? east
+        ? snap(right + dxWorld, grid) - right
+        : snap(start.x + dxWorld, grid) - start.x
+      : 0;
+    const snappedDy = !useX
+      ? south
+        ? snap(bottom + dyWorld, grid) - bottom
+        : snap(start.y + dyWorld, grid) - start.y
+      : 0;
+    return scaleRectFromHandle(start, handle, snappedDx, snappedDy, min, true);
+  }
+
+  let left = west ? snap(start.x + dxWorld, grid) : start.x;
+  let top = north ? snap(start.y + dyWorld, grid) : start.y;
+  let r = east ? snap(right + dxWorld, grid) : right;
+  let b = south ? snap(bottom + dyWorld, grid) : bottom;
+
+  if (r - left < min.w) {
+    if (west) left = r - min.w;
+    else if (east) r = left + min.w;
+  }
+  if (b - top < min.h) {
+    if (north) top = b - min.h;
+    else if (south) b = top + min.h;
+  }
+  return { x: left, y: top, w: r - left, h: b - top };
+}
+
+// Drag-to-create rectangle from `start` to `current`, optionally snapped and 1:1 locked (Shift).
+export function dragCreateRect(
+  start: Vec2,
+  current: Vec2,
+  opts: ResizeOptions = {},
+): Rect {
+  const grid = opts.snapGrid ?? 0;
+  const sx = grid > 0 ? snap(start.x, grid) : start.x;
+  const sy = grid > 0 ? snap(start.y, grid) : start.y;
+  const cx = grid > 0 ? snap(current.x, grid) : current.x;
+  const cy = grid > 0 ? snap(current.y, grid) : current.y;
+  const dx = cx - sx;
+  const dy = cy - sy;
+  if (opts.keepAspect) {
+    const side = Math.max(Math.abs(dx), Math.abs(dy));
+    const ex = sx + (dx < 0 ? -side : side);
+    const ey = sy + (dy < 0 ? -side : side);
+    return normalizeRect(sx, sy, ex, ey);
+  }
+  return normalizeRect(sx, sy, cx, cy);
 }
 
 export function isRectVisible(

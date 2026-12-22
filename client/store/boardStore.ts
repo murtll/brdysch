@@ -32,7 +32,7 @@ export interface BoardStore {
   toggleSelection(id: Id): void;
   clearSelection(): void;
   setEditing(id: Id | null): void;
-  createElementAt(kind: ElementKind, world: Vec2, seed?: Partial<Element["data"]>): Id;
+  createElementAt(kind: ElementKind, world: Vec2, seed?: Partial<Element["data"]>, size?: { w?: number; h?: number }): Id;
   patchElement(id: Id, patch: ElementPatch, opts?: { live?: boolean }): void;
   /** Local-only geometry preview for an in-flight drag/resize; no socket traffic, no version bump. */
   previewPatches(entries: { id: Id; patch: ElementPatch }[]): void;
@@ -75,9 +75,10 @@ function placedCopy(source: Element, boardId: Id, userId: Id, x: number, y: numb
   } as Element;
 }
 
-// While a local drag/resize gesture is in flight, server echoes for those ids must not snap the
-// element back to an older position: the rAF preview in usePointerInteraction owns the geometry.
+// While a local drag/resize gesture or its final commit ack is in flight, server echoes for those
+// ids must not snap the element back to an older intermediate position.
 let gestureIds: ReadonlySet<Id> = new Set<Id>();
+const pendingGestureCommits = new Map<Id, number>();
 
 export function setGestureIds(ids: readonly Id[]): void {
   gestureIds = new Set(ids);
@@ -171,6 +172,7 @@ export const useBoardStore = create<BoardStore>((set, get) => {
     load: async (boardId) => {
       const sameBoard = get().boardId === boardId && get().status === "ready";
       if (!sameBoard) {
+        pendingGestureCommits.clear();
         set({
           boardId,
           board: null,
@@ -207,6 +209,7 @@ export const useBoardStore = create<BoardStore>((set, get) => {
     },
 
     applyJoin: (ack) => {
+      if (ack.mode === "snapshot") pendingGestureCommits.clear();
       const state = get();
       const elements = ack.mode === "snapshot" ? {} : { ...state.elements };
       for (const element of ack.elements) {
@@ -229,9 +232,11 @@ export const useBoardStore = create<BoardStore>((set, get) => {
 
     upsertElement: (element, rev) => {
       set((state) => {
-        // An echo of our own in-flight drag/resize: the DOM preview owns the geometry, so skip the
-        // state write (and its subscriber churn) entirely; the commit ack fixes rev afterwards.
-        if (gestureIds.has(element.id) && !element.deleted) return state;
+        // An echo of our own in-flight drag/resize or a throttled intermediate update arriving before
+        // the final commit ack: skip overwriting local geometry so the element never snaps backwards.
+        if ((gestureIds.has(element.id) || (pendingGestureCommits.get(element.id) ?? 0) > 0) && !element.deleted) {
+          return state;
+        }
         const existing = state.elements[element.id];
         const nextRev = rev === undefined ? state.rev : Math.max(state.rev, rev);
         if (existing && element.rev < existing.rev) {
@@ -269,7 +274,7 @@ export const useBoardStore = create<BoardStore>((set, get) => {
 
     setEditing: (id) => set({ editingId: id }),
 
-    createElementAt: (kind, world, seed) => {
+    createElementAt: (kind, world, seed, size) => {
       const state = get();
       const boardId = state.boardId;
       const userId = useAuthStore.getState().user?.id ?? null;
@@ -282,6 +287,8 @@ export const useBoardStore = create<BoardStore>((set, get) => {
         createdBy: userId,
         x: world.x,
         y: world.y,
+        w: size?.w,
+        h: size?.h,
         z: nextZ(Object.values(state.elements)),
         data: seed ? { ...(seed as Record<string, unknown>) } : undefined,
       });
@@ -344,10 +351,18 @@ export const useBoardStore = create<BoardStore>((set, get) => {
       if (!current) return;
       if (state.connection !== "online" || !can(state.role, "element:update")) return;
       const patched = applyPatch(current, patch);
+      pendingGestureCommits.set(id, (pendingGestureCommits.get(id) ?? 0) + 1);
       set({ elements: { ...state.elements, [id]: patched } });
       void emitElementUpdate(id, patch, current.version).then((ack) => {
+        const remaining = (pendingGestureCommits.get(id) ?? 1) - 1;
+        if (remaining <= 0) pendingGestureCommits.delete(id);
+        else pendingGestureCommits.set(id, remaining);
         if (ack.ok) {
-          acceptAck(ack);
+          if (remaining <= 0 && !gestureIds.has(id)) {
+            acceptAck(ack);
+          } else {
+            set((now) => (ack.rev > now.rev ? { rev: ack.rev } : now));
+          }
           return;
         }
         toastRejection(ack.error);

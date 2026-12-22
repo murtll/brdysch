@@ -25,6 +25,7 @@ export function ShapeView({ element }: { element: ShapeElement }) {
       width="100%"
       height="100%"
       viewBox={`0 0 ${w} ${h}`}
+      preserveAspectRatio="none"
       style={{ display: "block", overflow: "visible" }}
     >
       {shape === "rect" ? (
