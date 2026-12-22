@@ -112,8 +112,7 @@ describe("UniDraw parser", () => {
     expect(one?.data).toMatchObject({ nowrap: true, lineHeight: 1.1 });
     expect(wrap?.data["nowrap"]).toBeUndefined();
     expect(wrap?.data).toMatchObject({ lineHeight: 1.6, text: "1. a\n2. b" });
-    // One spare line is reserved for the wider system font used when rendering.
-    expect(wrap?.h).toBeCloseTo(40 + 12 * 1.6, 0);
+    expect(wrap?.h).toBe(40);
   });
 
   it("keeps the visible crop region of an image inside its full box", () => {

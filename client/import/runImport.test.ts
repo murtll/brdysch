@@ -144,6 +144,25 @@ describe("runImport", () => {
     expect(deps.createBatch).not.toHaveBeenCalled();
   });
 
+  it("re-fits imported text boxes to the app font when a text measurer is provided", async () => {
+    // Stub: every glyph is 0.9 × fontSize wide — much wider than the stub box assumes.
+    const measure = (value: string, style: { fontSize: number }) => value.length * style.fontSize * 0.9;
+    const doc = JSON.stringify({
+      type: "unidraw",
+      version: 1,
+      elements: [
+        { id: "t", type: "text", schema: 2, position: { x: 0, y: 0 }, size: { width: 60, height: 14 }, zIndex: 1, alpha: 100, isDeleted: false, isDTO: true, text: "<p>aaaaaaaaaa</p>", style: { tfs: 10, tc: "#111827", ta: "s" } },
+      ],
+      files: {},
+    });
+    const deps = fakeDeps({ measureText: measure });
+    const result = await runImport({ ...BASE_INPUT, source: doc, format: "unidraw", newId: () => crypto.randomUUID(), deps });
+    const text = result.elements[0];
+    expect(text?.kind).toBe("text");
+    expect((text?.data as { fontSize: number }).fontSize).toBeLessThan(10);
+    expect(text?.w).toBe(60);
+  });
+
   it("imports a Miro clipboard payload and formats a result message", async () => {
     const payload = {
       data: {

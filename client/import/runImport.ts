@@ -3,6 +3,7 @@
 
 import { MAX_ELEMENTS_PER_BOARD } from "@shared/constants";
 import { buildImportedElements, chunkElements } from "@shared/import/build";
+import { fitImportedTextElements, type TextMeasure } from "@shared/import/fit";
 import { parseImport } from "@shared/import/index";
 import type { ImportedAsset, ImportedBoard, ImportFormat, MaterializedImage } from "@shared/import/types";
 import type { Element, Id } from "@shared/types";
@@ -16,6 +17,8 @@ export type ImportProgress =
 export interface ImportDeps {
   uploadImage(asset: ImportedAsset): Promise<MaterializedImage>;
   createBatch(elements: Element[]): Promise<{ elements: Element[]; rev: number }>;
+  /** Canvas text measurement used to re-fit imported text boxes to the app's wider font. */
+  measureText?: TextMeasure;
   onProgress?(progress: ImportProgress): void;
 }
 
@@ -48,7 +51,10 @@ export class ImportCapacityError extends Error {
 
 export async function runImport(input: RunImportInput): Promise<RunImportResult> {
   const parsed = parseImport(input.source, input.format);
-  const board = parsed.board;
+  const measureText = input.deps.measureText;
+  const board = measureText
+    ? { ...parsed.board, elements: fitImportedTextElements(parsed.board.elements, measureText) }
+    : parsed.board;
   // Only upload assets that actually produced an image element.
   const referenced = new Set(
     board.elements.map((element) => element.assetId).filter((id): id is string => id !== undefined),

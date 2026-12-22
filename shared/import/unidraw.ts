@@ -199,14 +199,12 @@ function textElement(
   const fontSize = fontSizeOf(style["tfs"], 16);
   // UniDraw wraps only when `tw` is true; otherwise the stored width is the measured single line.
   const wraps = style["tw"] === true;
-  // UniDraw measured boxes with its own font; our wider system font may take one more line on wrap.
-  const boxHeight = wraps ? geom.h + fontSize * lineHeight : geom.h;
   ctx.collector.add({
     kind: "text",
     x: round2(geom.x),
     y: round2(geom.y),
     w: round2(Math.max(40, geom.w)),
-    h: round2(Math.max(24, boxHeight)),
+    h: round2(Math.max(24, geom.h)),
     z,
     data: {
       text: clampText(rich.text),
