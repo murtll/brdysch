@@ -760,10 +760,7 @@ export function usePointerInteraction(
       const hiddenFromMe = hit !== undefined && isElementLocked(hit) && !can(board.role, "element:lock");
       if (elementId && hit && !hit.deleted && !hiddenFromMe) {
         if (event.shiftKey) board.toggleSelection(elementId);
-        // While a group member is focused, clicking another member switches the focus to it.
-        else if (board.focusedId !== null && hit.groupId !== undefined) {
-          if (board.focusedId !== elementId) board.focusElement(elementId);
-        } else if (!board.selectedIds.includes(elementId)) board.setSelection([elementId]);
+        else if (!board.selectedIds.includes(elementId)) board.setSelection([elementId]);
         if (editable && useBoardStore.getState().selectedIds.length > 0) {
           startMove(world, screen, null);
         }

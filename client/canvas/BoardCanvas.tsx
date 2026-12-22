@@ -20,6 +20,7 @@ import { DrawingPreview } from "./DrawingPreview";
 import { GuidesOverlay } from "./GuidesOverlay";
 import { LockedGroupBadges, LockedGroupCovers } from "./LockedGroupOverlay";
 import { MarqueeRect } from "./MarqueeRect";
+import { doubleClickAction } from "./groupFocus";
 import { stackWithOverlays } from "./overlayOrder";
 import { SelectionFrame } from "./SelectionOverlay";
 import { usePointerInteraction } from "./usePointerInteraction";
@@ -189,9 +190,12 @@ export function BoardCanvas() {
     if (!element) return;
     if (store.role === null || !can(store.role, "element:update") || store.connection !== "online") return;
     if (isElementLocked(element) && !can(store.role, "element:lock")) return;
-    // Double-click isolates one member inside its group so only it moves and edits.
-    if (element.groupId !== undefined) store.focusElement(element.id);
-    if (element.kind !== "sticky" && element.kind !== "text") return;
+    const action = doubleClickAction(element, store.focusedId);
+    if (action === "focus") {
+      store.focusElement(element.id);
+      return;
+    }
+    if (action !== "edit") return;
     store.setSelection([element.id]);
     store.setEditing(element.id);
   };
