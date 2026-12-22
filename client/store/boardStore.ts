@@ -368,7 +368,10 @@ export const useBoardStore = create<BoardStore>((set, get) => {
     },
 
     applyJoin: (ack) => {
-      if (ack.mode === "snapshot") pendingGestureCommits.clear();
+      if (ack.mode === "snapshot") {
+        pendingGestureCommits.clear();
+        patchQueues.clear();
+      }
       const state = get();
       const elements = ack.mode === "snapshot" ? {} : { ...state.elements };
       for (const element of ack.elements) {
