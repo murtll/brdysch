@@ -1,7 +1,7 @@
 import { Lock } from "lucide-react";
 import { useMemo } from "react";
 import { isElementLocked } from "@shared/elements";
-import { collectGroups, elementsBounds } from "@shared/groups";
+import { collectGroups, elementsBounds, silhouetteBounds } from "@shared/groups";
 import { can } from "@shared/permissions";
 import type { Element, Id, Role } from "@shared/types";
 import { useGestureStore } from "@/store/gestureStore";
@@ -46,7 +46,7 @@ function LockedGroupMarkers({ groups, teacher }: { groups: LockedGroup[]; teache
             })
           : members;
         const locked = live.filter((element) => isElementLocked(element));
-        const bounds = elementsBounds(locked);
+        const bounds = elementsBounds(locked.map(silhouetteBounds));
         if (!bounds) return null;
         if (teacher) {
           return (

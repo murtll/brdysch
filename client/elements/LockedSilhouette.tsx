@@ -1,3 +1,4 @@
+import { SILHOUETTE_STROKE } from "@shared/groups";
 import type { Element } from "@shared/types";
 
 // Grey stand-in for one element of a locked group: students see the group's shape, never its content.
@@ -48,15 +49,14 @@ export function LockedSilhouette({ element }: { element: Element }) {
         width="100%"
         height="100%"
         viewBox={`0 0 ${w} ${h}`}
-        className="block text-ink-faint"
-        style={{ overflow: "hidden" }}
+        className="block overflow-visible text-ink-faint"
         aria-hidden
       >
         <polyline
           points={points.join(" ")}
           fill="none"
           stroke="currentColor"
-          strokeWidth={6}
+          strokeWidth={SILHOUETTE_STROKE}
           strokeLinecap="round"
           strokeLinejoin="round"
         />

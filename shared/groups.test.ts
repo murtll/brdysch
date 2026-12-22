@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { collectGroups, elementsBounds, expandSelection, selectionGroupId } from "./groups";
+import { collectGroups, elementsBounds, expandSelection, selectionGroupId, silhouetteBounds, SILHOUETTE_STROKE } from "./groups";
 
 const el = (id: string, groupId?: string) => ({ id, groupId });
 
@@ -39,6 +39,23 @@ describe("collectGroups / elementsBounds", () => {
     expect(groups.map((group) => [group.groupId, group.members.map((member) => member.id)])).toEqual([
       ["g1", ["a", "b"]],
     ]);
+  });
+
+  it("expands line silhouettes by half the stroke so the frame covers the ink", () => {
+    const pad = SILHOUETTE_STROKE / 2;
+    expect(silhouetteBounds({ kind: "freehand", x: 10, y: 20, w: 100, h: 50 })).toEqual({
+      x: 10 - pad,
+      y: 20 - pad,
+      w: 100 + pad * 2,
+      h: 50 + pad * 2,
+    });
+    expect(silhouetteBounds({ kind: "arrow", x: 0, y: 0, w: 80, h: 10 })).toEqual({
+      x: -pad,
+      y: -pad,
+      w: 80 + pad * 2,
+      h: 10 + pad * 2,
+    });
+    expect(silhouetteBounds({ kind: "sticky", x: 10, y: 20, w: 100, h: 50 })).toEqual({ x: 10, y: 20, w: 100, h: 50 });
   });
 
   it("computes the bounding box across members", () => {
