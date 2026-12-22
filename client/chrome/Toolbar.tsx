@@ -140,7 +140,7 @@ function Submenu({
       ref={ref}
       role="dialog"
       aria-label={title}
-      className="z-40 rounded-sm border border-line bg-surface p-2 shadow-lg"
+      className="z-40 rounded-md border border-line bg-surface p-2 shadow-lg"
       style={placeSubmenu(anchor, dir, height)}
     >
       <div className="px-1 pb-1.5 text-[12px] font-semibold text-ink">{title}</div>
