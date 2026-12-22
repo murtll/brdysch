@@ -1,6 +1,6 @@
 // Transient state for an in-flight drag/resize: the live world rects of the moving elements.
 // Kept out of boardStore so the canvas and inspector do not re-render every animation frame;
-// only the moved DOM nodes and the selection outline read it imperatively.
+// only the moving ElementView(s) and SelectionFrame(s) subscribe to their own id.
 
 import type { Id } from "@shared/types";
 import { create } from "zustand";
@@ -11,6 +11,7 @@ export interface GestureRect {
   y: number;
   w: number;
   h: number;
+  points?: number[];
 }
 
 export interface GestureStore {

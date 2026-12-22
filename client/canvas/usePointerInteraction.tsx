@@ -7,11 +7,12 @@ import {
   type RefObject,
 } from "react";
 import {
+  dragCreateRect,
   normalizePoints,
   normalizeRect,
   rectsIntersect,
+  resizeRectFromHandle,
   scalePoints,
-  scaleRectFromHandle,
   screenToWorld,
   snap,
   type Handle,
@@ -20,11 +21,11 @@ import {
 } from "@shared/canvas";
 import { DRAG_PATCH_MS, GRID_SIZE } from "@shared/constants";
 import type { DrawPreviewPayload } from "@shared/socket";
-import { MIN_SIZE, isElementLocked } from "@shared/elements";
+import { DEFAULT_SIZE, MIN_SIZE, isElementLocked } from "@shared/elements";
 import { can } from "@shared/permissions";
-import type { Element, ElementKind, ElementPatch, Id } from "@shared/types";
+import type { Element, ElementPatch, Id } from "@shared/types";
 import { selectSortedElements, setGestureIds, useBoardStore } from "@/store/boardStore";
-import { useGestureStore } from "@/store/gestureStore";
+import { useGestureStore, type GestureRect } from "@/store/gestureStore";
 import { useUiStore } from "@/store/uiStore";
 import { surfaceOrigin, useViewportStore } from "@/store/viewportStore";
 import { nextPreview, useDrawingStore, type DrawPreview } from "@/store/drawingStore";
@@ -35,7 +36,7 @@ import { sampleStroke, strokeEventSamples } from "./strokeSampling";
 
 const INTERACTIVE_SELECTOR =
   "input, textarea, select, button, a, label, audio, video, [contenteditable='true'], [data-interactive]";
-const CLICK_SLOP_PX = 3;
+const CLICK_SLOP_PX = 4;
 const MIN_ARROW_PX = 8;
 
 export type { DrawPreview };
@@ -87,7 +88,6 @@ export interface PointerInteraction {
   marquee: Rect | null;
   panning: boolean;
   spaceHeld: boolean;
-  layerRef: RefObject<HTMLDivElement | null>;
   onPointerDown: (event: ReactPointerEvent<HTMLDivElement>) => void;
   startResize: (event: ReactPointerEvent<HTMLElement>, element: Element, handle: Handle) => void;
 }
@@ -102,22 +102,13 @@ function editableNow(): boolean {
 }
 
 export function usePointerInteraction(
-  surfaceRef: RefObject<HTMLDivElement | null>,
+  _surfaceRef: RefObject<HTMLDivElement | null>,
 ): PointerInteraction {
   const [marquee, setMarquee] = useState<Rect | null>(null);
   const [panning, setPanning] = useState(false);
   const [spaceHeld, setSpaceHeld] = useState(false);
 
   const activeRef = useRef<(() => void) | null>(null);
-  const layerRef = useRef<HTMLDivElement | null>(null);
-
-  // The dragged nodes are moved imperatively inside rAF; React only sees the final commit.
-  const nodeFor = useCallback((id: Id): HTMLElement | null => {
-    const layer = layerRef.current;
-    if (!layer) return null;
-    const escaped = typeof CSS !== "undefined" && CSS.escape ? CSS.escape(id) : id;
-    return layer.querySelector<HTMLElement>(`[data-element-root][data-element-id="${escaped}"]`);
-  }, []);
 
   useEffect(() => {
     const onKeyDown = (event: KeyboardEvent) => {
@@ -149,6 +140,8 @@ export function usePointerInteraction(
       if (rafRef.current !== null) cancelAnimationFrame(rafRef.current);
       const network = networkRef.current;
       if (network.timer !== null) clearTimeout(network.timer);
+      useGestureStore.getState().end();
+      useDrawingStore.getState().setShapePreview(null);
       setGestureIds([]);
     };
   }, []);
@@ -272,42 +265,20 @@ export function usePointerInteraction(
         .map((element) => ({ id: element.id, x: element.x, y: element.y, w: element.w, h: element.h, snapshot: element }));
       if (origin.length === 0) return;
       setGestureIds(origin.map((item) => item.id));
-      const nodes = origin.map((item) => ({ id: item.id, w: item.w, h: item.h, node: nodeFor(item.id) }));
-      const byId = new Map(nodes.map((entry) => [entry.id, entry]));
+      const sizeById = new Map(origin.map((item) => [item.id, { w: item.w, h: item.h }]));
       let moved = false;
       let latest: { world: Vec2; noSnap: boolean } = { world: startWorld, noSnap: false };
 
-      const applyDom = (world: Vec2, noSnap: boolean): { id: Id; patch: ElementPatch }[] => {
+      // Both ElementView and SelectionFrame subscribe to gestureStore, so they move in lockstep.
+      const pushGesture = (world: Vec2, noSnap: boolean): { id: Id; patch: ElementPatch }[] => {
         const offsets = dragOffsets(origin, startWorld, world, noSnap);
-        for (const entry of offsets) {
-          const target = byId.get(entry.id);
-          if (target?.node) {
-            target.node.style.willChange = "transform";
-            target.node.style.transform = `translate(${entry.dx}px, ${entry.dy}px)`;
-          }
-        }
         useGestureStore.getState().update(
           offsets.map((entry) => {
-            const target = byId.get(entry.id);
-            return { id: entry.id, x: entry.x, y: entry.y, w: target?.w ?? 0, h: target?.h ?? 0 };
+            const size = sizeById.get(entry.id);
+            return { id: entry.id, x: entry.x, y: entry.y, w: size?.w ?? 0, h: size?.h ?? 0 };
           }),
         );
         return offsets.map((entry) => ({ id: entry.id, patch: { x: entry.x, y: entry.y } }));
-      };
-
-      const clearDom = (final?: { id: Id; patch: ElementPatch }[]) => {
-        const finalById = new Map((final ?? []).map((entry) => [entry.id, entry.patch]));
-        for (const item of nodes) {
-          if (!item.node) continue;
-          const patch = finalById.get(item.id);
-          if (patch && patch.x !== undefined && patch.y !== undefined) {
-            // Write the final position straight to the node so React's later render is a no-op.
-            item.node.style.left = `${patch.x}px`;
-            item.node.style.top = `${patch.y}px`;
-          }
-          item.node.style.transform = "";
-          item.node.style.willChange = "";
-        }
       };
 
       attach(
@@ -315,18 +286,16 @@ export function usePointerInteraction(
           const screen = localPoint(event);
           if (
             !moved &&
-            Math.abs(screen.x - startScreen.x) < CLICK_SLOP_PX &&
-            Math.abs(screen.y - startScreen.y) < CLICK_SLOP_PX
+            Math.hypot(screen.x - startScreen.x, screen.y - startScreen.y) < CLICK_SLOP_PX
           ) {
             return;
           }
-          if (!moved) useGestureStore.getState().begin([]);
           moved = true;
           latest = { world: worldPoint(event), noSnap: event.altKey };
           if (rafRef.current === null) {
             rafRef.current = requestAnimationFrame(() => {
               rafRef.current = null;
-              applyDom(latest.world, latest.noSnap);
+              pushGesture(latest.world, latest.noSnap);
             });
           }
           sendThrottled(() => {
@@ -344,26 +313,110 @@ export function usePointerInteraction(
           }
           cancelFrames();
           latest = { world: worldPoint(event), noSnap: event.altKey };
-          const patches = applyDom(latest.world, latest.noSnap);
-          useGestureStore.getState().end();
-          clearDom(patches);
+          const offsets = dragOffsets(origin, startWorld, latest.world, latest.noSnap);
+          const patchById = new Map<Id, ElementPatch>(
+            offsets.map((entry) => [entry.id, { x: entry.x, y: entry.y }]),
+          );
           const store = useBoardStore.getState();
-          const patchById = new Map(patches.map((entry) => [entry.id, entry.patch]));
+          // Commit to boardStore before clearing gestureStore so elements never flicker back.
           for (const item of origin) {
             const patch = patchById.get(item.id);
             if (patch) store.commitGesture(item.id, patch, item.snapshot);
           }
+          useGestureStore.getState().end();
           setGestureIds([]);
         },
         () => {
           cancelFrames();
-          clearDom();
           useGestureStore.getState().end();
           setGestureIds([]);
         },
       );
     },
-    [attach, cancelFrames, localPoint, nodeFor, sendThrottled, worldPoint],
+    [attach, cancelFrames, localPoint, sendThrottled, worldPoint],
+  );
+
+  const startCreateShape = useCallback(
+    (startWorld: Vec2, startScreen: Vec2) => {
+      const shapeKind = useUiStore.getState().shapeKind;
+      let dragged = false;
+      let latest: { world: Vec2; noSnap: boolean; keepAspect: boolean } = {
+        world: startWorld,
+        noSnap: false,
+        keepAspect: false,
+      };
+
+      const computeRect = (world: Vec2, noSnap: boolean, keepAspect: boolean): Rect =>
+        dragCreateRect(startWorld, world, {
+          keepAspect,
+          snapGrid: noSnap ? 0 : GRID_SIZE,
+        });
+
+      const schedulePreview = () => {
+        if (!dragged || rafRef.current !== null) return;
+        rafRef.current = requestAnimationFrame(() => {
+          rafRef.current = null;
+          const rect = computeRect(latest.world, latest.noSnap, latest.keepAspect);
+          useDrawingStore.getState().setShapePreview({ shape: shapeKind, ...rect });
+        });
+      };
+
+      const onModifierChange = (event: KeyboardEvent) => {
+        if (event.key !== "Shift" && event.key !== "Alt") return;
+        latest = { ...latest, keepAspect: event.shiftKey, noSnap: event.altKey };
+        schedulePreview();
+      };
+      window.addEventListener("keydown", onModifierChange);
+      window.addEventListener("keyup", onModifierChange);
+      const cleanupKeys = () => {
+        window.removeEventListener("keydown", onModifierChange);
+        window.removeEventListener("keyup", onModifierChange);
+      };
+
+      attach(
+        (event) => {
+          const screen = localPoint(event);
+          if (!dragged && Math.hypot(screen.x - startScreen.x, screen.y - startScreen.y) < CLICK_SLOP_PX) {
+            return;
+          }
+          dragged = true;
+          latest = { world: worldPoint(event), noSnap: event.altKey, keepAspect: event.shiftKey };
+          schedulePreview();
+        },
+        (upEvent) => {
+          cleanupKeys();
+          cancelFrames();
+          useDrawingStore.getState().setShapePreview(null);
+          const board = useBoardStore.getState();
+          let x: number;
+          let y: number;
+          let w: number;
+          let h: number;
+          if (!dragged) {
+            // Single click places a default-sized shape centred on the click point.
+            w = DEFAULT_SIZE.shape.w;
+            h = DEFAULT_SIZE.shape.h;
+            x = upEvent.altKey ? startWorld.x - w / 2 : snap(startWorld.x - w / 2, GRID_SIZE);
+            y = upEvent.altKey ? startWorld.y - h / 2 : snap(startWorld.y - h / 2, GRID_SIZE);
+          } else {
+            const rect = computeRect(worldPoint(upEvent), upEvent.altKey, upEvent.shiftKey);
+            x = rect.x;
+            y = rect.y;
+            w = Math.max(MIN_SIZE.shape.w, rect.w);
+            h = Math.max(MIN_SIZE.shape.h, rect.h);
+          }
+          const id = board.createElementAt("shape", { x, y }, { shape: shapeKind }, { w, h });
+          if (id !== "") board.setSelection([id]);
+          useUiStore.getState().setTool("select");
+        },
+        () => {
+          cleanupKeys();
+          cancelFrames();
+          useDrawingStore.getState().setShapePreview(null);
+        },
+      );
+    },
+    [attach, cancelFrames, localPoint, worldPoint],
   );
 
   const startMarquee = useCallback(
@@ -519,92 +572,105 @@ export function usePointerInteraction(
       const min = MIN_SIZE[element.kind];
       const startPoints =
         element.kind === "arrow" || element.kind === "freehand" ? [...element.data.points] : null;
-      const node = nodeFor(element.id);
       let moved = false;
-      let latest: { world: Vec2; noSnap: boolean } = { world: startWorld, noSnap: false };
+      let latest: { world: Vec2; noSnap: boolean; keepAspect: boolean } = {
+        world: startWorld,
+        noSnap: event.altKey,
+        keepAspect: event.shiftKey,
+      };
       setGestureIds([element.id]);
 
       const buildRectAndPatch = (
         world: Vec2,
         noSnap: boolean,
-      ): { rect: { x: number; y: number; w: number; h: number }; patch: ElementPatch } => {
-        let next = scaleRectFromHandle(start, handle, world.x - startWorld.x, world.y - startWorld.y, min);
-        if (!noSnap) {
-          next = {
-            x: snap(next.x, GRID_SIZE),
-            y: snap(next.y, GRID_SIZE),
-            w: Math.max(min.w, snap(next.w, GRID_SIZE)),
-            h: Math.max(min.h, snap(next.h, GRID_SIZE)),
-          };
-        }
+        keepAspect: boolean,
+      ): { gesture: GestureRect; patch: ElementPatch } => {
+        const next = resizeRectFromHandle(
+          start,
+          handle,
+          world.x - startWorld.x,
+          world.y - startWorld.y,
+          min,
+          { keepAspect, snapGrid: noSnap ? 0 : GRID_SIZE },
+        );
         const patch: ElementPatch = { x: next.x, y: next.y, w: next.w, h: next.h };
+        let scaledPoints: number[] | undefined;
         if (startPoints && start.w > 0 && start.h > 0) {
-          patch.data = { points: roundPoints(scalePoints(startPoints, next.w / start.w, next.h / start.h)) };
+          scaledPoints = roundPoints(scalePoints(startPoints, next.w / start.w, next.h / start.h));
+          patch.data = { points: scaledPoints };
         }
-        return { rect: { x: next.x, y: next.y, w: next.w, h: next.h }, patch };
+        return {
+          gesture: {
+            id: element.id,
+            x: next.x,
+            y: next.y,
+            w: next.w,
+            h: next.h,
+            ...(scaledPoints ? { points: scaledPoints } : {}),
+          },
+          patch,
+        };
       };
 
-      const applyDom = (world: Vec2, noSnap: boolean) => {
-        const { rect } = buildRectAndPatch(world, noSnap);
-        if (node) {
-          node.style.left = `${rect.x}px`;
-          node.style.top = `${rect.y}px`;
-          node.style.width = `${rect.w}px`;
-          node.style.height = `${rect.h}px`;
-        }
-        useGestureStore.getState().update([{ id: element.id, ...rect }]);
-        return rect;
+      const scheduleResize = () => {
+        if (!moved || rafRef.current !== null) return;
+        rafRef.current = requestAnimationFrame(() => {
+          rafRef.current = null;
+          const { gesture } = buildRectAndPatch(latest.world, latest.noSnap, latest.keepAspect);
+          useGestureStore.getState().update([gesture]);
+        });
       };
 
-      const clearDom = () => {
-        if (!node) return;
-        node.style.left = "";
-        node.style.top = "";
-        node.style.width = "";
-        node.style.height = "";
+      const onModifierChange = (keyEvent: KeyboardEvent) => {
+        if (keyEvent.key !== "Shift" && keyEvent.key !== "Alt") return;
+        latest = { ...latest, keepAspect: keyEvent.shiftKey, noSnap: keyEvent.altKey };
+        scheduleResize();
+      };
+      window.addEventListener("keydown", onModifierChange);
+      window.addEventListener("keyup", onModifierChange);
+      const cleanupKeys = () => {
+        window.removeEventListener("keydown", onModifierChange);
+        window.removeEventListener("keyup", onModifierChange);
       };
 
       attach(
         (moveEvent) => {
-          if (!moved) useGestureStore.getState().begin([]);
           moved = true;
-          latest = { world: worldPoint(moveEvent), noSnap: moveEvent.altKey };
-          if (rafRef.current === null) {
-            rafRef.current = requestAnimationFrame(() => {
-              rafRef.current = null;
-              applyDom(latest.world, latest.noSnap);
-            });
-          }
+          latest = { world: worldPoint(moveEvent), noSnap: moveEvent.altKey, keepAspect: moveEvent.shiftKey };
+          scheduleResize();
           sendThrottled(() => {
             useBoardStore
               .getState()
-              .gestureUpdate(element.id, buildRectAndPatch(latest.world, latest.noSnap).patch);
+              .gestureUpdate(
+                element.id,
+                buildRectAndPatch(latest.world, latest.noSnap, latest.keepAspect).patch,
+              );
           });
         },
         (upEvent) => {
+          cleanupKeys();
           if (!moved) {
             setGestureIds([]);
             return;
           }
           cancelFrames();
-          latest = { world: worldPoint(upEvent), noSnap: upEvent.altKey };
-          const { patch } = buildRectAndPatch(latest.world, latest.noSnap);
-          useGestureStore.getState().end();
-          clearDom();
+          latest = { world: worldPoint(upEvent), noSnap: upEvent.altKey, keepAspect: upEvent.shiftKey };
+          const { patch } = buildRectAndPatch(latest.world, latest.noSnap, latest.keepAspect);
           const store = useBoardStore.getState();
-          store.previewPatches([{ id: element.id, patch }]);
+          // Commit to boardStore before clearing gestureStore so ElementView and SelectionFrame stay locked.
           store.commitGesture(element.id, patch, element);
+          useGestureStore.getState().end();
           setGestureIds([]);
         },
         () => {
+          cleanupKeys();
           cancelFrames();
-          clearDom();
           useGestureStore.getState().end();
           setGestureIds([]);
         },
       );
     },
-    [attach, cancelFrames, nodeFor, sendThrottled, worldPoint],
+    [attach, cancelFrames, sendThrottled, worldPoint],
   );
 
   const onPointerDown = useCallback(
@@ -629,28 +695,18 @@ export function usePointerInteraction(
         return;
       }
 
-      // Clicking an existing element with a creation tool selected switches back to Select and
-      // focuses that element so it can be dragged right away instead of spawning a new shape.
-      const hitId = target instanceof Element
-        ? (target.closest<HTMLElement>("[data-element-id]")?.dataset["elementId"] ?? null)
-        : null;
-      const hitElement = hitId ? board.elements[hitId] : undefined;
-      const hitHidden = hitElement !== undefined && isElementLocked(hitElement) && !can(board.role, "element:lock");
-      if (hitId && hitElement && !hitElement.deleted && !hitHidden && tool !== "select") {
-        useUiStore.getState().setTool("select");
-        board.setSelection([hitId]);
-        if (editableNow()) startMove(world, screen, null);
+      const editable = editableNow();
+      // Creation tools always place on top of existing shapes/elements rather than activating them.
+      if (editable && tool === "shape") {
+        startCreateShape(world, screen);
         return;
       }
-
-      const editable = editableNow();
-      if (editable && (tool === "sticky" || tool === "text" || tool === "shape")) {
-        const kind: ElementKind = tool;
-        const seed = tool === "shape" ? { shape: useUiStore.getState().shapeKind } : undefined;
-        const id = board.createElementAt(kind, world, seed);
+      if (editable && (tool === "sticky" || tool === "text")) {
+        const id = board.createElementAt(tool, world);
         if (id === "") return;
         board.setSelection([id]);
-        startMove(world, screen, tool === "sticky" || tool === "text" ? id : null);
+        useUiStore.getState().setTool("select");
+        startMove(world, screen, id);
         return;
       }
       if (editable && tool === "pencil") {
@@ -662,9 +718,11 @@ export function usePointerInteraction(
         return;
       }
 
-      const elementId = hitId;
-      const hit = hitElement;
-      const hiddenFromMe = hitHidden;
+      const elementId = target instanceof Element
+        ? (target.closest<HTMLElement>("[data-element-id]")?.dataset["elementId"] ?? null)
+        : null;
+      const hit = elementId ? board.elements[elementId] : undefined;
+      const hiddenFromMe = hit !== undefined && isElementLocked(hit) && !can(board.role, "element:lock");
       if (elementId && hit && !hit.deleted && !hiddenFromMe) {
         if (event.shiftKey) board.toggleSelection(elementId);
         else if (!board.selectedIds.includes(elementId)) board.setSelection([elementId]);
@@ -677,8 +735,8 @@ export function usePointerInteraction(
       if (!event.shiftKey) board.clearSelection();
       startMarquee(world, event.shiftKey);
     },
-    [localPoint, spaceHeld, startArrow, startDraw, startMarquee, startMove, startPan],
+    [localPoint, spaceHeld, startArrow, startCreateShape, startDraw, startMarquee, startMove, startPan],
   );
 
-  return { marquee, panning, spaceHeld, layerRef, onPointerDown, startResize };
+  return { marquee, panning, spaceHeld, onPointerDown, startResize };
 }

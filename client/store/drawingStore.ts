@@ -1,13 +1,22 @@
-// Transient state for an in-flight freehand/arrow preview. Kept out of BoardCanvas and the
-// pointer hook's React state so a pointermove only re-renders the preview polyline, not the board.
+// Transient state for an in-flight freehand/arrow/shape preview. Kept out of BoardCanvas and the
+// pointer hook's React state so a pointermove only re-renders the preview overlay, not the board.
 // The points array is mutated in place; `version` is the change signal subscribers compare.
 
+import type { ShapeKind } from "@/store/uiStore";
 import { create } from "zustand";
 
 export interface DrawPreview {
   kind: "freehand" | "arrow";
   points: number[];
   version: number;
+}
+
+export interface ShapePreview {
+  shape: ShapeKind;
+  x: number;
+  y: number;
+  w: number;
+  h: number;
 }
 
 /** Another peer's in-flight stroke, rendered as an overlay until they finish or go quiet. */
@@ -23,6 +32,8 @@ export interface PeerPreview {
 export interface DrawingStore {
   preview: DrawPreview | null;
   setPreview(preview: DrawPreview | null): void;
+  shapePreview: ShapePreview | null;
+  setShapePreview(preview: ShapePreview | null): void;
   /** connectionId -> that peer's current stroke. */
   peerPreviews: Record<string, PeerPreview>;
   setPeerPreview(connectionId: string, preview: PeerPreview | null): void;
@@ -39,6 +50,8 @@ export function nextPreview(kind: DrawPreview["kind"], points: number[]): DrawPr
 export const useDrawingStore = create<DrawingStore>((set) => ({
   preview: null,
   setPreview: (preview) => set({ preview }),
+  shapePreview: null,
+  setShapePreview: (shapePreview) => set({ shapePreview }),
   peerPreviews: {},
   setPeerPreview: (connectionId, preview) =>
     set((state) => {

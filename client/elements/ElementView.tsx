@@ -4,6 +4,7 @@ import { isElementLocked } from "@shared/elements";
 import { can } from "@shared/permissions";
 import type { Element } from "@shared/types";
 import { useBoardStore } from "@/store/boardStore";
+import { useGestureStore } from "@/store/gestureStore";
 import { ErrorBoundary } from "@/components/ErrorBoundary";
 import { WidgetView } from "@/widgets/WidgetView";
 import { ArrowView } from "./ArrowView";
@@ -16,21 +17,42 @@ import { TextView } from "./TextView";
 import { VideoView } from "./VideoView";
 
 // Positioned root for one element; DOM order (sortByZ) is the paint order, no z-index.
-// Memoised: a drag replaces only the dragged element objects, so the rest of the board skips re-rendering.
+// Memoised: during a drag/resize only the moving element's gesture selector changes, so the rest of
+// the board skips re-rendering while ElementView and SelectionFrame stay pixel-locked.
 export const ElementView = memo(function ElementView({ element, editing }: { element: Element; editing?: boolean }) {
   const role = useBoardStore((s) => s.role);
+  const gestureRect = useGestureStore((s) => s.rects?.[element.id]);
   const locked = isElementLocked(element);
   const canLock = can(role, "element:lock");
   // Teachers see locked fragments normally (with a hint); students get a blurred cover.
   const hidden = locked && !canLock;
   // Arrows and freehand are thin strokes: their bounding box must not catch clicks, only the line.
   const contourOnly = element.kind === "arrow" || element.kind === "freehand";
+
+  const x = gestureRect ? gestureRect.x : element.x;
+  const y = gestureRect ? gestureRect.y : element.y;
+  const w = gestureRect ? gestureRect.w : element.w;
+  const h = gestureRect ? gestureRect.h : element.h;
+  const bodyElement: Element =
+    gestureRect && (w !== element.w || h !== element.h || gestureRect.points !== undefined)
+      ? ({
+          ...element,
+          x,
+          y,
+          w,
+          h,
+          ...(gestureRect.points !== undefined
+            ? { data: { ...(element.data as Record<string, unknown>), points: gestureRect.points } }
+            : {}),
+        } as Element)
+      : element;
+
   return (
     <div
       data-element-id={element.id}
       data-element-root
       className={contourOnly ? "absolute pointer-events-none" : "absolute"}
-      style={{ left: element.x, top: element.y, width: element.w, height: element.h }}
+      style={{ left: x, top: y, width: w, height: h }}
     >
       <div
         className={
@@ -41,7 +63,7 @@ export const ElementView = memo(function ElementView({ element, editing }: { ele
         aria-hidden={hidden || undefined}
       >
         <ErrorBoundary label={element.id} resetKey={`${element.kind}:${element.version}`}>
-          {renderBody(element, Boolean(editing))}
+          {renderBody(bodyElement, Boolean(editing))}
         </ErrorBoundary>
       </div>
       {hidden ? (
