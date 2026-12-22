@@ -7,18 +7,19 @@ import { notifyAccessRevoked, notifyBoardRenamed, notifyElementsCreated } from "
 import { createBoard, deleteBoard, duplicateBoard, getBoardSnapshot, listBoards, renameBoard, suggestCopyTitle } from "../services/boards";
 import { createElementsAsUser, listElementsForUser } from "../services/elements";
 import { listInvites } from "../services/invites";
+import { BoardParams, CreateBoardBody, DuplicateBoardBody, ElementsBatchBody } from "./schemas";
 
 export async function boardRoutes(app: FastifyInstance): Promise<void> {
-  app.get("/boards", async (request) => ({ boards: await listBoards((await requireUser(request)).id) }));
+  app.get("/boards", async (request, reply) => ({ boards: await listBoards((await requireUser(request, reply)).id) }));
 
-  app.post("/boards", async (request, reply) => {
-    const user = await requireUser(request);
+  app.post("/boards", { schema: { body: CreateBoardBody } }, async (request, reply) => {
+    const user = await requireUser(request, reply);
     const board = await createBoard(user.id, requireString(request.body, "title"));
     return reply.code(201).send({ board });
   });
 
-  app.get("/boards/:boardId", async (request) => {
-    const user = await requireUser(request);
+  app.get("/boards/:boardId", { schema: { params: BoardParams } }, async (request, reply) => {
+    const user = await requireUser(request, reply);
     const { boardId } = request.params as { boardId: string };
     const snapshot = await getBoardSnapshot({ userId: user.id, boardId });
     if (!snapshot.ok) throw new ApiError(snapshot.error);
@@ -31,8 +32,8 @@ export async function boardRoutes(app: FastifyInstance): Promise<void> {
     };
   });
 
-  app.patch("/boards/:boardId", async (request) => {
-    const user = await requireUser(request);
+  app.patch("/boards/:boardId", { schema: { params: BoardParams, body: CreateBoardBody } }, async (request, reply) => {
+    const user = await requireUser(request, reply);
     const { boardId } = request.params as { boardId: string };
     const result = await renameBoard(user.id, boardId, requireString(request.body, "title"));
     if (!result.ok) throw new ApiError(result.error);
@@ -40,16 +41,16 @@ export async function boardRoutes(app: FastifyInstance): Promise<void> {
     return { board: result.board };
   });
 
-  app.get("/boards/:boardId/copy-title", async (request) => {
-    const user = await requireUser(request);
+  app.get("/boards/:boardId/copy-title", { schema: { params: BoardParams } }, async (request, reply) => {
+    const user = await requireUser(request, reply);
     const { boardId } = request.params as { boardId: string };
     const result = await suggestCopyTitle(user.id, boardId);
     if (!result.ok) throw new ApiError(result.error);
     return { title: result.title };
   });
 
-  app.post("/boards/:boardId/duplicate", async (request, reply) => {
-    const user = await requireUser(request);
+  app.post("/boards/:boardId/duplicate", { schema: { params: BoardParams, body: DuplicateBoardBody } }, async (request, reply) => {
+    const user = await requireUser(request, reply);
     const { boardId } = request.params as { boardId: string };
     const body = request.body as { title?: unknown } | null;
     const title = typeof body?.title === "string" ? body.title : undefined;
@@ -58,8 +59,8 @@ export async function boardRoutes(app: FastifyInstance): Promise<void> {
     return reply.code(201).send({ board: result.board });
   });
 
-  app.delete("/boards/:boardId", async (request, reply) => {
-    const user = await requireUser(request);
+  app.delete("/boards/:boardId", { schema: { params: BoardParams } }, async (request, reply) => {
+    const user = await requireUser(request, reply);
     const { boardId } = request.params as { boardId: string };
     const members = await listMembers(boardId);
     const result = await deleteBoard(user.id, boardId);
@@ -70,16 +71,16 @@ export async function boardRoutes(app: FastifyInstance): Promise<void> {
     return reply.code(204).send();
   });
 
-  app.get("/boards/:boardId/elements", async (request) => {
-    const user = await requireUser(request);
+  app.get("/boards/:boardId/elements", { schema: { params: BoardParams } }, async (request, reply) => {
+    const user = await requireUser(request, reply);
     const { boardId } = request.params as { boardId: string };
     const result = await listElementsForUser(user.id, boardId);
     if (!result.ok) throw new ApiError(result.error);
     return { rev: result.rev, elements: result.elements };
   });
 
-  app.post("/boards/:boardId/elements/batch", async (request, reply) => {
-    const user = await requireUser(request);
+  app.post("/boards/:boardId/elements/batch", { schema: { params: BoardParams, body: ElementsBatchBody } }, async (request, reply) => {
+    const user = await requireUser(request, reply);
     const { boardId } = request.params as { boardId: string };
     const body = request.body as { elements?: unknown } | null;
     if (!Array.isArray(body?.elements) || body.elements.length === 0) {

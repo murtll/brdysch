@@ -28,6 +28,7 @@ import { newId } from "../lib/ids";
 import { authRateLimiter, createRateLimiter } from "../lib/rateLimit";
 import { signInWithGoogle } from "../services/oauth";
 import { confirmEmail, requestVerificationResend, sendVerificationCode } from "../services/verification";
+import { LoginBody, RegisterBody, ResendVerificationBody, VerifyEmailBody } from "./schemas";
 
 const EMAIL_RE = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
 
@@ -97,7 +98,7 @@ function redirectUriFor(request: { headers: Record<string, unknown> }): string |
 }
 
 export async function authRoutes(app: FastifyInstance): Promise<void> {
-  app.post("/auth/register", async (request, reply) => {
+  app.post("/auth/register", { schema: { body: RegisterBody } }, async (request, reply) => {
     const email = validateEmail(requireString(request.body, "email"));
     const name = requireString(request.body, "name").trim();
     if (name.length < 1 || name.length > 60) {
@@ -133,7 +134,7 @@ export async function authRoutes(app: FastifyInstance): Promise<void> {
     return reply.code(201).send({ user, verificationRequired: true });
   });
 
-  app.post("/auth/login", async (request, reply) => {
+  app.post("/auth/login", { schema: { body: LoginBody } }, async (request, reply) => {
     const email = requireString(request.body, "email").trim().toLowerCase();
     const password = requireString(request.body, "password");
     if (email === "" || password === "") throw new ApiError("validation_error", "Email and password are required");
@@ -154,7 +155,7 @@ export async function authRoutes(app: FastifyInstance): Promise<void> {
     return reply.send({ user: credential.user });
   });
 
-  app.post("/auth/verify-email", async (request, reply) => {
+  app.post("/auth/verify-email", { schema: { body: VerifyEmailBody } }, async (request, reply) => {
     const email = validateEmail(requireString(request.body, "email"));
     const code = requireString(request.body, "code").trim();
     if (!isVerificationCode(code)) throw new ApiError("verification_invalid");
@@ -173,7 +174,7 @@ export async function authRoutes(app: FastifyInstance): Promise<void> {
     return reply.send({ user: result.user });
   });
 
-  app.post("/auth/resend-verification", async (request, reply) => {
+  app.post("/auth/resend-verification", { schema: { body: ResendVerificationBody } }, async (request, reply) => {
     const email = validateEmail(requireString(request.body, "email"));
     const key = rateKey(email, request.ip);
     if (verificationRateLimiter.isLimited(key)) throw new ApiError("too_many_attempts");
@@ -192,7 +193,7 @@ export async function authRoutes(app: FastifyInstance): Promise<void> {
     return reply.code(204).send();
   });
 
-  app.get("/auth/me", async (request) => ({ user: await requireUser(request) }));
+  app.get("/auth/me", async (request, reply) => ({ user: await requireUser(request, reply) }));
 
   app.get("/auth/providers", async () => ({ google: googleConfig() !== null }));
 

@@ -200,12 +200,21 @@ importers:
       '@fastify/static':
         specifier: ^8.1.1
         version: 8.3.0
+      '@fastify/type-provider-typebox':
+        specifier: ^6.3.1
+        version: 6.3.1(ajv-formats@3.0.1)(typebox@1.4.10)
+      ajv-formats:
+        specifier: ^3.0.1
+        version: 3.0.1
       clsx:
         specifier: ^2.1.1
         version: 2.1.1
       fastify:
         specifier: ^5.2.1
         version: 5.12.10
+      kysely:
+        specifier: ^0.29.10
+        version: 0.29.10
       lucide-react:
         specifier: ^0.475.0
         version: 0.475.0(react@19.3.1)
@@ -233,6 +242,9 @@ importers:
       tsx:
         specifier: ^4.19.3
         version: 4.23.16
+      typebox:
+        specifier: ^1.4.10
+        version: 1.4.10
       zustand:
         specifier: ^5.0.3
         version: 5.1.0(@types/react@19.3.4)(react@19.3.1)
@@ -785,6 +797,12 @@ packages:
 
   '@fastify/static@8.3.0':
     resolution: {integrity: sha512-yKxviR5PH1OKNnisIzZKmgZSus0r2OZb8qCSbqmw34aolT4g3UlzYfeBRym+HJ1J471CR8e2ldNub4PubD1coA==}
+
+  '@fastify/type-provider-typebox@6.3.1':
+    resolution: {integrity: sha512-N6GDSWcEMiTaqrVRazowVNQ5p/O8kmk/03sHWSytZk7UTt9llxAclFjlSV1q0fl75MjiZ/nL1lEkkxkvvGvecg==}
+    peerDependencies:
+      ajv-formats: ^3.0.1
+      typebox: ^1.1.14
 
   '@isaacs/cliui@9.0.0':
     resolution: {integrity: sha512-AokJm4tuBHillT+FpMtxQ60n8ObyXBatq7jD2/JA9dxbDDokKQm8KMht5ibGzLVU9IJDIKK4TPKgMHEYMn3lMg==}
@@ -1492,6 +1510,10 @@ packages:
     engines: {node: '>=6'}
     hasBin: true
 
+  kysely@0.29.10:
+    resolution: {integrity: sha512-iA90P/U8gpUd2LNn3rm4Y+aZnOdBkN+AWzHHgBPe8tVNC3BtOvmMY1uYngwFSK/bZ71a9b6EXY8hoEwAt2rgNA==}
+    engines: {node: '>=22.0.0'}
+
   light-my-request@6.8.4:
     resolution: {integrity: sha512-As7TK6TLedSWqXyRhISJw2BHXYFsxI7CzmuX2nyJYsh3S7GRoVg/zXpAMbl4SY3Masq8wE/Y0n7a5SSpiNqFAQ==}
 
@@ -1968,6 +1990,9 @@ packages:
     resolution: {integrity: sha512-AdAQF29QXfohymtFo7DAJVTfkiWrfPNVxlfs0vrS9Sly/FZfPBJRG308k51LNHY6lxPCdjIlxKwCGVY2kyqmKA==}
     engines: {node: '>=18.0.0'}
     hasBin: true
+
+  typebox@1.4.10:
+    resolution: {integrity: sha512-J4vXsQP+0BgbTD/VXngh2nNvCYDoOUmxX86q3f3CMXDns2O5P5HNezEspzwH3pBztHDy6rFQb6X6FqoXsZocqA==}
 
   typescript@5.9.3:
     resolution: {integrity: sha512-jl1vZzPDinLr9eUt3J/t7V6FgNEw9QjvBPdysz9KfQDD41fQrC2Y4vKQdiaUpFT4bXlb1RHhLpp8wtm6M5TgSw==}
@@ -2634,6 +2659,11 @@ snapshots:
       fastify-plugin: 5.1.0
       fastq: 1.20.5
       glob: 11.1.0
+
+  '@fastify/type-provider-typebox@6.3.1(ajv-formats@3.0.1)(typebox@1.4.10)':
+    dependencies:
+      ajv-formats: 3.0.1
+      typebox: 1.4.10
 
   '@isaacs/cliui@9.0.0': {}
 
@@ -3327,6 +3357,8 @@ snapshots:
 
   json5@2.2.3: {}
 
+  kysely@0.29.10: {}
+
   light-my-request@6.8.4:
     dependencies:
       '@fastify/deepmerge': 3.2.4
@@ -3758,6 +3790,8 @@ snapshots:
       esbuild: 0.28.2
     optionalDependencies:
       fsevents: 2.3.3
+
+  typebox@1.4.10: {}
 
   typescript@5.9.3: {}
 

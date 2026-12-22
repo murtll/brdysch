@@ -36,7 +36,13 @@ export async function createSession(
   return { token, expiresAt };
 }
 
-export async function resolveSession(token: string): Promise<UserPublic | null> {
+export interface ResolvedSession {
+  user: UserPublic;
+  /** True when the DB row was extended on this request; the caller should re-send the cookie. */
+  renewed: boolean;
+}
+
+export async function resolveSession(token: string): Promise<ResolvedSession | null> {
   const tokenHash = hashToken(token);
   const record = await findSession(tokenHash);
   if (!record) return null;
@@ -45,8 +51,13 @@ export async function resolveSession(token: string): Promise<UserPublic | null> 
     await deleteSession(tokenHash);
     return null;
   }
-  if (record.expiresAt - now < SESSION_RENEW_THRESHOLD_MS) await extendSession(tokenHash, now + sessionTtlMs);
-  return findUserById(record.userId);
+  let renewed = false;
+  if (record.expiresAt - now < SESSION_RENEW_THRESHOLD_MS) {
+    await extendSession(tokenHash, now + sessionTtlMs);
+    renewed = true;
+  }
+  const user = await findUserById(record.userId);
+  return user ? { user, renewed } : null;
 }
 
 export async function destroySession(token: string): Promise<void> {
@@ -81,23 +92,38 @@ export function clearSessionCookie(reply: FastifyReply): void {
   });
 }
 
-/** Handshake-friendly entry point: raw `Cookie` header in, user out (§4.1). */
+/** Handshake-friendly entry point: raw `Cookie` header in, user out (§4.1). Socket handshakes have no HTTP reply, so renewal only touches the DB row. */
 export async function userFromRequestCookie(cookieHeader?: string): Promise<UserPublic | null> {
   const token = parseCookie(cookieHeader, SESSION_COOKIE);
-  return token === null ? null : resolveSession(token);
+  const resolved = token === null ? null : await resolveSession(token);
+  return resolved?.user ?? null;
 }
 
 export function sessionToken(request: FastifyRequest): string | null {
   return request.cookies[SESSION_COOKIE] ?? parseCookie(request.headers.cookie, SESSION_COOKIE);
 }
 
-export async function currentUser(request: FastifyRequest): Promise<UserPublic | null> {
+/**
+ * Resolves the session behind the request cookie. When the sliding renewal kicked in, `onRenew`
+ * receives the token so the caller can re-send the cookie with a fresh Max-Age — otherwise the
+ * browser cookie would expire at its original expiry while the DB row thinks it was extended.
+ */
+export async function currentUser(
+  request: FastifyRequest,
+  onRenew?: (token: string) => void,
+): Promise<UserPublic | null> {
   const token = sessionToken(request);
-  return token === null ? null : resolveSession(token);
+  if (token === null) return null;
+  const resolved = await resolveSession(token);
+  if (!resolved) return null;
+  if (resolved.renewed) onRenew?.(token);
+  return resolved.user;
 }
 
-export async function requireUser(request: FastifyRequest): Promise<UserPublic> {
-  const user = await currentUser(request);
+export async function requireUser(request: FastifyRequest, reply?: FastifyReply): Promise<UserPublic> {
+  const user = await currentUser(request, (token) => {
+    if (reply) setSessionCookie(reply, token);
+  });
   if (!user) throw new ApiError("unauthenticated");
   return user;
 }

@@ -1,66 +1,16 @@
-// PostgreSQL access layer: a single pool plus small typed helpers. Statements use $1..$n placeholders.
-// `Db` is anything that can run a query (the pool or a transaction client), so callers can pass a
-// client to keep several statements atomic.
+// PostgreSQL access layer entry point: pool/Kysely handle come from connection.ts, row mappers and
+// migration helpers live here. Raw atomic CTE statements go through `query`/`queryOne` or Kysely's
+// CompiledQuery; typed builders cover simple CRUD so their SQL shape and round trips stay explicit.
 
-import type { PoolClient, QueryResultRow } from "pg";
-import { Pool } from "pg";
 import type { Element, ElementKind, Id } from "../../shared/types";
 import { isWidgetKind, normalizeWidgetData } from "../../shared/widgets";
-import { config } from "../lib/config";
-import { SCHEMA_SQL } from "./migrations";
+import { db, type Db } from "./connection";
 
+export { closeDb, db, getPool, query, queryOne, withTransaction } from "./connection";
+export type { Db } from "./connection";
+export type { Database } from "./schema";
+export type { Trx } from "./connection";
 export { newId } from "../lib/ids";
-
-export interface Queryable {
-  query<R extends QueryResultRow = QueryResultRow>(text: string, values?: unknown[]): Promise<{ rows: R[]; rowCount: number | null }>;
-}
-
-export const pool = new Pool({ connectionString: config.databaseUrl });
-
-/** Runs a parameterised query on the pool (or a supplied transaction client). */
-export async function query<R extends QueryResultRow = QueryResultRow>(
-  text: string,
-  values: unknown[] = [],
-  db: Queryable = pool,
-): Promise<R[]> {
-  const result = await db.query<R>(text, values);
-  return result.rows;
-}
-
-export async function queryOne<R extends QueryResultRow = QueryResultRow>(
-  text: string,
-  values: unknown[] = [],
-  db: Queryable = pool,
-): Promise<R | null> {
-  const rows = await query<R>(text, values, db);
-  return rows[0] ?? null;
-}
-
-/** Runs `fn` inside BEGIN/COMMIT on a dedicated client, rolling back on any thrown error. */
-export async function withTransaction<T>(fn: (client: Queryable) => Promise<T>): Promise<T> {
-  const client: PoolClient = await pool.connect();
-  try {
-    await client.query("BEGIN");
-    const result = await fn(client);
-    await client.query("COMMIT");
-    return result;
-  } catch (error) {
-    await client.query("ROLLBACK").catch(() => undefined);
-    throw error;
-  } finally {
-    client.release();
-  }
-}
-
-/** Creates the schema if missing; safe to call repeatedly. */
-export async function applyMigrations(db: Queryable = pool): Promise<void> {
-  await db.query(SCHEMA_SQL);
-}
-
-/** Closes the pool (tests and graceful shutdown). */
-export async function closeDb(): Promise<void> {
-  await pool.end();
-}
 
 export interface ElementRow {
   id: string;
@@ -104,21 +54,28 @@ export function rowToElement(row: ElementRow): Element {
 }
 
 /** One transaction: bump the board rev and return it. That rev is stamped on every element written by the mutation. */
-export async function bumpRev(boardId: Id, db: Queryable = pool): Promise<number> {
-  const row = await queryOne<{ rev: number }>(
-    "UPDATE boards SET rev = rev + 1, updated_at = $1 WHERE id = $2 AND deleted_at IS NULL RETURNING rev",
-    [Date.now(), boardId],
-    db,
-  );
+export async function bumpRev(boardId: Id, conn: Db = db): Promise<number> {
+  const row = await conn
+    .updateTable("boards")
+    .set({ rev: (eb) => eb("rev", "+", 1), updated_at: Date.now() })
+    .where("id", "=", boardId)
+    .where("deleted_at", "is", null)
+    .returning("rev")
+    .executeTakeFirst();
   return Number(row?.rev ?? 0);
 }
 
 /** Rev-delta resync (D6): tombstones included so clients can drop deleted ids. */
-export async function listElementsSince(boardId: Id, sinceRev: number, db: Queryable = pool): Promise<Element[]> {
-  const rows = await query<ElementRow>(
-    "SELECT * FROM elements WHERE board_id = $1 AND rev > $2 ORDER BY rev ASC, id ASC",
-    [boardId, sinceRev],
-    db,
-  );
-  return rows.map(rowToElement);
+export async function listElementsSince(boardId: Id, sinceRev: number, conn: Db = db): Promise<Element[]> {
+  const rows = await conn
+    .selectFrom("elements")
+    .selectAll()
+    .where("board_id", "=", boardId)
+    .where("rev", ">", sinceRev)
+    .orderBy("rev", "asc")
+    .orderBy("id", "asc")
+    .execute();
+  return rows.map((row) => rowToElement(row as unknown as ElementRow));
 }
+
+export { applyMigrations, migrateToLatest } from "./migrator";

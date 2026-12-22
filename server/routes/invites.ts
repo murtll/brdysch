@@ -3,6 +3,7 @@ import { isInvitableRole } from "../../shared/permissions";
 import { requireUser } from "../auth/session";
 import { ApiError, optionalNumber, optionalString, requireString } from "../lib/errors";
 import { acceptInvite, createInvite, listInvites, previewInvite, revokeInvite } from "../services/invites";
+import { BoardInviteParams, BoardParams, CreateInviteBody, TokenParams } from "./schemas";
 
 function absoluteUrl(request: FastifyRequest, path: string): string {
   const host = (request.headers["x-forwarded-host"] as string | undefined) ?? request.headers.host;
@@ -12,8 +13,8 @@ function absoluteUrl(request: FastifyRequest, path: string): string {
 }
 
 export async function inviteRoutes(app: FastifyInstance): Promise<void> {
-  app.post("/boards/:boardId/invites", async (request, reply) => {
-    const user = await requireUser(request);
+  app.post("/boards/:boardId/invites", { schema: { params: BoardParams, body: CreateInviteBody } }, async (request, reply) => {
+    const user = await requireUser(request, reply);
     const { boardId } = request.params as { boardId: string };
     const role = requireString(request.body, "role");
     if (!isInvitableRole(role)) throw new ApiError("validation_error", "role must be teacher or student");
@@ -30,31 +31,31 @@ export async function inviteRoutes(app: FastifyInstance): Promise<void> {
     });
   });
 
-  app.get("/boards/:boardId/invites", async (request) => {
-    const user = await requireUser(request);
+  app.get("/boards/:boardId/invites", { schema: { params: BoardParams } }, async (request, reply) => {
+    const user = await requireUser(request, reply);
     const { boardId } = request.params as { boardId: string };
     const result = await listInvites(user.id, boardId);
     if (!result.ok) throw new ApiError(result.error);
     return { invites: result.invites };
   });
 
-  app.delete("/boards/:boardId/invites/:inviteId", async (request, reply) => {
-    const user = await requireUser(request);
+  app.delete("/boards/:boardId/invites/:inviteId", { schema: { params: BoardInviteParams } }, async (request, reply) => {
+    const user = await requireUser(request, reply);
     const { boardId, inviteId } = request.params as { boardId: string; inviteId: string };
     const result = await revokeInvite(user.id, boardId, inviteId);
     if (!result.ok) throw new ApiError(result.error);
     return reply.code(204).send();
   });
 
-  app.get("/invites/:token", async (request) => {
+  app.get("/invites/:token", { schema: { params: TokenParams } }, async (request, reply) => {
     const { token } = request.params as { token: string };
     const result = await previewInvite(token);
     if (!result.ok) throw new ApiError(result.error);
     return { preview: result.preview };
   });
 
-  app.post("/invites/:token/accept", async (request) => {
-    const user = await requireUser(request);
+  app.post("/invites/:token/accept", { schema: { params: TokenParams } }, async (request, reply) => {
+    const user = await requireUser(request, reply);
     const { token } = request.params as { token: string };
     const result = await acceptInvite(user.id, token);
     if (!result.ok) throw new ApiError(result.error);

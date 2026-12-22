@@ -26,7 +26,7 @@ function isFileTooLarge(error: unknown): boolean {
 
 export async function uploadRoutes(app: FastifyInstance): Promise<void> {
   app.post("/boards/:boardId/uploads", async (request, reply) => {
-    const user = await requireUser(request);
+    const user = await requireUser(request, reply);
     const { boardId } = request.params as { boardId: string };
     if (!request.isMultipart()) throw new ApiError("validation_error", "Expected multipart/form-data");
     if (!(await findBoard(boardId))) throw new ApiError("not_found");

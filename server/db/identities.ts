@@ -1,4 +1,4 @@
-import { pool, queryOne, type Queryable } from "./index";
+import { db, type Db } from "./index";
 
 export const GOOGLE_PROVIDER = "google";
 
@@ -12,24 +12,35 @@ export interface IdentityRecord {
 export async function findIdentity(
   provider: string,
   subject: string,
-  db: Queryable = pool,
+  conn: Db = db,
 ): Promise<IdentityRecord | null> {
-  const row = await queryOne<{ provider: string; subject: string; user_id: string }>(
-    "SELECT provider, subject, user_id FROM user_identities WHERE provider = $1 AND subject = $2",
-    [provider, subject],
-    db,
-  );
+  const row = await conn
+    .selectFrom("user_identities")
+    .select(["provider", "subject", "user_id"])
+    .where("provider", "=", provider)
+    .where("subject", "=", subject)
+    .executeTakeFirst();
   return row ? { provider: row.provider, subject: row.subject, userId: row.user_id } : null;
 }
 
 export async function linkIdentity(
   input: { provider: string; subject: string; userId: string; email: string | null; createdAt: number },
-  db: Queryable = pool,
+  conn: Db = db,
 ): Promise<void> {
-  await db.query(
-    `INSERT INTO user_identities (provider, subject, user_id, email, created_at)
-     VALUES ($1, $2, $3, $4, $5)
-     ON CONFLICT (provider, subject) DO UPDATE SET user_id = EXCLUDED.user_id, email = EXCLUDED.email`,
-    [input.provider, input.subject, input.userId, input.email, input.createdAt],
-  );
+  await conn
+    .insertInto("user_identities")
+    .values({
+      provider: input.provider,
+      subject: input.subject,
+      user_id: input.userId,
+      email: input.email,
+      created_at: input.createdAt,
+    })
+    .onConflict((oc) =>
+      oc.columns(["provider", "subject"]).doUpdateSet({
+        user_id: (eb) => eb.ref("excluded.user_id"),
+        email: (eb) => eb.ref("excluded.email"),
+      }),
+    )
+    .execute();
 }

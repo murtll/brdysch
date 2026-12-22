@@ -279,6 +279,40 @@ describe("server app", () => {
     expect((authenticated.json() as { user: { email: string } }).user.email).toBe("teacher@example.com");
   });
 
+  it("re-sends the session cookie when the sliding renewal extends the row", async () => {
+    const session = await register("slide-test@example.com", "Sliding Tester", "teach1234");
+    const token = session.cookie.split("=")[1] ?? "";
+
+    // Fresh session (30 days left): no renewal, no Set-Cookie on a plain read.
+    const fresh = await app.inject({ method: "GET", url: "/api/auth/me", headers: { cookie: session.cookie } });
+    expect(fresh.statusCode).toBe(200);
+    expect(fresh.headers["set-cookie"]).toBeUndefined();
+
+    // Move the row inside the 15-day renewal window; the next request must slide both row and cookie.
+    const soon = Date.now() + 5 * 24 * 60 * 60 * 1000;
+    await store.query("UPDATE sessions SET expires_at = $1 WHERE token_hash = $2", [
+      soon,
+      (await import("./auth/session")).hashToken(token),
+    ]);
+    const renewed = await app.inject({ method: "GET", url: "/api/boards", headers: { cookie: session.cookie } });
+    expect(renewed.statusCode).toBe(200);
+    const setCookie = String(renewed.headers["set-cookie"] ?? "");
+    expect(setCookie).toContain(`sid=${token}`);
+    expect(setCookie).toContain(`Max-Age=${30 * 24 * 60 * 60}`);
+    expect(setCookie.toLowerCase()).toContain("httponly");
+    expect(setCookie.toLowerCase()).toContain("samesite=lax");
+
+    // The row was extended too, so the next request within the window does not re-send again.
+    const row = await store.query<{ expires_at: string | number }>(
+      "SELECT expires_at FROM sessions WHERE token_hash = $1",
+      [(await import("./auth/session")).hashToken(token)],
+    );
+    expect(Number(row[0]?.expires_at)).toBeGreaterThan(soon + 20 * 24 * 60 * 60 * 1000);
+    const again = await app.inject({ method: "GET", url: "/api/auth/me", headers: { cookie: session.cookie } });
+    expect(again.statusCode).toBe(200);
+    expect(again.headers["set-cookie"]).toBeUndefined();
+  });
+
   it("revokes the session and clears the cookie on logout, and is idempotent", async () => {
     const session = await register("logout-test@example.com", "Logout Tester", "teach1234");
     const me = await app.inject({ method: "GET", url: "/api/auth/me", headers: { cookie: session.cookie } });
@@ -870,6 +904,55 @@ describe("server app", () => {
       responded: 1,
       avgScore: 1,
     });
+  });
+
+  it("rejects malformed route payloads with validation_error via TypeBox schemas", async () => {
+    const cases: { url: string; payload: unknown; cookie: string }[] = [
+      { url: "/api/auth/login", payload: { email: "a@b.c" }, cookie: "" },
+      { url: "/api/auth/register", payload: { email: "a@b.c", name: "X" }, cookie: "" },
+      { url: "/api/auth/verify-email", payload: { email: "a@b.c" }, cookie: "" },
+      { url: "/api/boards", payload: { title: "" }, cookie: state.ownerCookie },
+      { url: "/api/boards", payload: {}, cookie: state.ownerCookie },
+      { url: "/api/boards", payload: { title: 123 }, cookie: state.ownerCookie },
+    ];
+    for (const item of cases) {
+      const response = await app.inject({
+        method: "POST",
+        url: item.url,
+        ...(item.cookie === "" ? {} : { headers: { cookie: item.cookie } }),
+        payload: item.payload as never,
+      });
+      expect(response.statusCode, `${item.url} ${JSON.stringify(item.payload)}`).toBe(400);
+      expect(response.json()).toMatchObject({ error: { code: "validation_error" } });
+    }
+
+    const badInvite = await app.inject({
+      method: "POST",
+      url: `/api/boards/${state.boardId}/invites`,
+      headers: { cookie: state.ownerCookie },
+      payload: { role: "owner" },
+    });
+    expect(badInvite.statusCode).toBe(400);
+    expect(badInvite.json()).toMatchObject({ error: { code: "validation_error" } });
+
+    const badMember = await app.inject({
+      method: "POST",
+      url: `/api/boards/${state.boardId}/members`,
+      headers: { cookie: state.ownerCookie },
+      payload: { role: "student" },
+    });
+    expect(badMember.statusCode).toBe(400);
+    expect(badMember.json()).toMatchObject({ error: { code: "validation_error" } });
+
+    // A non-object JSON body for an optional-body route is still validated (null is the explicit "no body").
+    const badDuplicate = await app.inject({
+      method: "POST",
+      url: `/api/boards/${state.boardId}/duplicate`,
+      headers: { cookie: state.ownerCookie },
+      payload: { title: 5 },
+    });
+    expect(badDuplicate.statusCode).toBe(400);
+    expect(badDuplicate.json()).toMatchObject({ error: { code: "validation_error" } });
   });
 
   it("reports an oversized JSON body as validation_error rather than upload_too_large", async () => {

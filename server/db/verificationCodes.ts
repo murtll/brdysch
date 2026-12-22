@@ -1,4 +1,4 @@
-import { pool, queryOne, type Queryable } from "./index";
+import { db, type Db } from "./index";
 
 export interface VerificationCodeRecord {
   codeHash: string;
@@ -7,53 +7,56 @@ export interface VerificationCodeRecord {
   sentAt: number;
 }
 
-interface VerificationCodeRow {
-  code_hash: string;
-  expires_at: string | number;
-  attempts: string | number;
-  sent_at: string | number;
-}
-
-function rowToRecord(row: VerificationCodeRow): VerificationCodeRecord {
-  return {
-    codeHash: row.code_hash,
-    expiresAt: Number(row.expires_at),
-    attempts: Number(row.attempts),
-    sentAt: Number(row.sent_at),
-  };
-}
-
-export async function findVerificationCode(userId: string, db: Queryable = pool): Promise<VerificationCodeRecord | null> {
-  const row = await queryOne<VerificationCodeRow>(
-    "SELECT code_hash, expires_at, attempts, sent_at FROM email_verification_codes WHERE user_id = $1",
-    [userId],
-    db,
-  );
-  return row ? rowToRecord(row) : null;
+export async function findVerificationCode(userId: string, conn: Db = db): Promise<VerificationCodeRecord | null> {
+  const row = await conn
+    .selectFrom("email_verification_codes")
+    .select(["code_hash", "expires_at", "attempts", "sent_at"])
+    .where("user_id", "=", userId)
+    .executeTakeFirst();
+  return row
+    ? {
+        codeHash: row.code_hash,
+        expiresAt: Number(row.expires_at),
+        attempts: Number(row.attempts),
+        sentAt: Number(row.sent_at),
+      }
+    : null;
 }
 
 export async function upsertVerificationCode(
   input: { userId: string; codeHash: string; expiresAt: number; sentAt: number },
-  db: Queryable = pool,
+  conn: Db = db,
 ): Promise<void> {
-  await db.query(
-    `INSERT INTO email_verification_codes (user_id, code_hash, expires_at, attempts, sent_at)
-     VALUES ($1, $2, $3, 0, $4)
-     ON CONFLICT (user_id) DO UPDATE SET code_hash = EXCLUDED.code_hash, expires_at = EXCLUDED.expires_at,
-       attempts = 0, sent_at = EXCLUDED.sent_at`,
-    [input.userId, input.codeHash, input.expiresAt, input.sentAt],
-  );
+  await conn
+    .insertInto("email_verification_codes")
+    .values({
+      user_id: input.userId,
+      code_hash: input.codeHash,
+      expires_at: input.expiresAt,
+      attempts: 0,
+      sent_at: input.sentAt,
+    })
+    .onConflict((oc) =>
+      oc.column("user_id").doUpdateSet({
+        code_hash: (eb) => eb.ref("excluded.code_hash"),
+        expires_at: (eb) => eb.ref("excluded.expires_at"),
+        attempts: 0,
+        sent_at: (eb) => eb.ref("excluded.sent_at"),
+      }),
+    )
+    .execute();
 }
 
-export async function incrementVerificationAttempts(userId: string, db: Queryable = pool): Promise<number> {
-  const row = await queryOne<{ attempts: string | number }>(
-    "UPDATE email_verification_codes SET attempts = attempts + 1 WHERE user_id = $1 RETURNING attempts",
-    [userId],
-    db,
-  );
+export async function incrementVerificationAttempts(userId: string, conn: Db = db): Promise<number> {
+  const row = await conn
+    .updateTable("email_verification_codes")
+    .set({ attempts: (eb) => eb("attempts", "+", 1) })
+    .where("user_id", "=", userId)
+    .returning("attempts")
+    .executeTakeFirst();
   return Number(row?.attempts ?? 0);
 }
 
-export async function deleteVerificationCode(userId: string, db: Queryable = pool): Promise<void> {
-  await db.query("DELETE FROM email_verification_codes WHERE user_id = $1", [userId]);
+export async function deleteVerificationCode(userId: string, conn: Db = db): Promise<void> {
+  await conn.deleteFrom("email_verification_codes").where("user_id", "=", userId).execute();
 }

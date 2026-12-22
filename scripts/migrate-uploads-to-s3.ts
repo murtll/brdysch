@@ -4,7 +4,7 @@ import { createReadStream } from "node:fs";
 import { access, readdir, unlink } from "node:fs/promises";
 import { resolve } from "node:path";
 import { MAX_UPLOAD_BYTES } from "../shared/constants";
-import { applyMigrations, pool, query } from "../server/db/index";
+import { applyMigrations, closeDb, query } from "../server/db/index";
 import { config } from "../server/lib/config";
 import { ensureBucket, headObject, putObjectStream, uploadObjectKey } from "../server/lib/objectStore";
 
@@ -70,4 +70,4 @@ console.log(
 if (orphanFiles.length > 0) {
   console.log(`Left untouched (no upload row): ${orphanFiles.join(", ")}`);
 }
-await pool.end();
+await closeDb();

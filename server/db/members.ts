@@ -1,15 +1,17 @@
 import type { InviteRole, MemberSummary, Membership, Role } from "../../shared/types";
-import { pool, query, queryOne, type Queryable } from "./index";
 import { avatarUrlFor } from "./users";
+import { sql } from "kysely";
+import { db, type Db } from "./index";
 
-export async function getMemberRole(boardId: string, userId: string, db: Queryable = pool): Promise<Role | null> {
+export async function getMemberRole(boardId: string, userId: string, conn: Db = db): Promise<Role | null> {
   // Soft-deleted boards grant no role: every authorization check goes through here.
-  const row = await queryOne<{ role: Role }>(
-    `SELECT m.role FROM board_members m JOIN boards b ON b.id = m.board_id AND b.deleted_at IS NULL
-      WHERE m.board_id = $1 AND m.user_id = $2`,
-    [boardId, userId],
-    db,
-  );
+  const row = await conn
+    .selectFrom("board_members as m")
+    .innerJoin("boards as b", (join) => join.onRef("b.id", "=", "m.board_id").on("b.deleted_at", "is", null))
+    .select("m.role")
+    .where("m.board_id", "=", boardId)
+    .where("m.user_id", "=", userId)
+    .executeTakeFirst();
   return row ? row.role : null;
 }
 
@@ -18,49 +20,61 @@ export async function insertMember(
   userId: string,
   role: Role,
   createdAt: number,
-  db: Queryable = pool,
+  conn: Db = db,
 ): Promise<void> {
-  await db.query(
-    `INSERT INTO board_members (board_id, user_id, role, created_at) VALUES ($1, $2, $3, $4)
-     ON CONFLICT (board_id, user_id) DO UPDATE SET role = EXCLUDED.role, created_at = EXCLUDED.created_at`,
-    [boardId, userId, role, createdAt],
-  );
+  await conn
+    .insertInto("board_members")
+    .values({ board_id: boardId, user_id: userId, role, created_at: createdAt })
+    .onConflict((oc) =>
+      oc.columns(["board_id", "user_id"]).doUpdateSet({
+        role: (eb) => eb.ref("excluded.role"),
+        created_at: (eb) => eb.ref("excluded.created_at"),
+      }),
+    )
+    .execute();
 }
 
 export async function updateMemberRoleRow(
   boardId: string,
   userId: string,
   role: InviteRole,
-  db: Queryable = pool,
+  conn: Db = db,
 ): Promise<void> {
-  await db.query("UPDATE board_members SET role = $1 WHERE board_id = $2 AND user_id = $3", [role, boardId, userId]);
+  await conn
+    .updateTable("board_members")
+    .set({ role })
+    .where("board_id", "=", boardId)
+    .where("user_id", "=", userId)
+    .execute();
 }
 
-export async function deleteMemberRow(boardId: string, userId: string, db: Queryable = pool): Promise<void> {
-  await db.query("DELETE FROM board_members WHERE board_id = $1 AND user_id = $2", [boardId, userId]);
+export async function deleteMemberRow(boardId: string, userId: string, conn: Db = db): Promise<void> {
+  await conn
+    .deleteFrom("board_members")
+    .where("board_id", "=", boardId)
+    .where("user_id", "=", userId)
+    .execute();
 }
 
-export async function findMembership(boardId: string, userId: string, db: Queryable = pool): Promise<Membership | null> {
-  const row = await queryOne<{
-    board_id: string;
-    user_id: string;
-    role: Role;
-    created_at: string | number;
-    u_id: string;
-    u_email: string;
-    u_name: string;
-    u_avatar_key: string | null;
-    u_avatar_updated_at: string | number | null;
-    u_created_at: string | number;
-  }>(
-    `SELECT m.board_id, m.user_id, m.role, m.created_at, u.id AS u_id, u.email AS u_email, u.name AS u_name,
-            u.avatar_key AS u_avatar_key, u.avatar_updated_at AS u_avatar_updated_at,
-            u.created_at AS u_created_at
-       FROM board_members m JOIN users u ON u.id = m.user_id
-      WHERE m.board_id = $1 AND m.user_id = $2`,
-    [boardId, userId],
-    db,
-  );
+export async function findMembership(boardId: string, userId: string, conn: Db = db): Promise<Membership | null> {
+  const row = await conn
+    .selectFrom("board_members as m")
+    .innerJoin("users as u", "u.id", "m.user_id")
+    .select([
+      "m.board_id",
+      "m.user_id",
+      "m.role",
+      "m.created_at",
+      "u.id as u_id",
+      "u.email as u_email",
+      "u.name as u_name",
+      "u.avatar_key as u_avatar_key",
+      "u.avatar_updated_at as u_avatar_updated_at",
+      "u.created_at as u_created_at",
+    ])
+    .where("m.board_id", "=", boardId)
+    .where("m.user_id", "=", userId)
+    .executeTakeFirst();
   if (!row) return null;
   return {
     boardId: row.board_id,
@@ -81,22 +95,23 @@ export async function findMembership(boardId: string, userId: string, db: Querya
   };
 }
 
-export async function listMembers(boardId: string, db: Queryable = pool): Promise<MemberSummary[]> {
-  const rows = await query<{
-    user_id: string;
-    role: Role;
-    name: string;
-    email: string;
-    avatar_key: string | null;
-    avatar_updated_at: string | number | null;
-  }>(
-    `SELECT m.user_id, m.role, u.name, u.email, u.avatar_key, u.avatar_updated_at
-       FROM board_members m JOIN users u ON u.id = m.user_id
-      WHERE m.board_id = $1
-      ORDER BY CASE m.role WHEN 'teacher' THEN 0 ELSE 1 END, m.created_at ASC, u.name ASC`,
-    [boardId],
-    db,
-  );
+export async function listMembers(boardId: string, conn: Db = db): Promise<MemberSummary[]> {
+  const rows = await conn
+    .selectFrom("board_members as m")
+    .innerJoin("users as u", "u.id", "m.user_id")
+    .select([
+      "m.user_id",
+      "m.role",
+      "u.name",
+      "u.email",
+      "u.avatar_key",
+      "u.avatar_updated_at",
+    ])
+    .where("m.board_id", "=", boardId)
+    .orderBy(sql`CASE WHEN m.role = 'teacher' THEN 0 ELSE 1 END`)
+    .orderBy("m.created_at", "asc")
+    .orderBy("u.name", "asc")
+    .execute();
   return rows.map((row) => ({
     userId: row.user_id,
     role: row.role,
@@ -111,36 +126,38 @@ export async function listMembers(boardId: string, db: Queryable = pool): Promis
 }
 
 /** `expected` in widget aggregates (§16): students on the board. */
-export async function countStudents(boardId: string, db: Queryable = pool): Promise<number> {
-  const row = await queryOne<{ total: string | number }>(
-    "SELECT COUNT(*) AS total FROM board_members WHERE board_id = $1 AND role = 'student'",
-    [boardId],
-    db,
-  );
+export async function countStudents(boardId: string, conn: Db = db): Promise<number> {
+  const row = await conn
+    .selectFrom("board_members")
+    .select((eb) => eb.fn.countAll<string>().as("total"))
+    .where("board_id", "=", boardId)
+    .where("role", "=", "student")
+    .executeTakeFirst();
   return Number(row?.total ?? 0);
 }
 
 /** Student user ids on a board; teacher practice responses are kept out of the class aggregate. */
-export async function listStudentIds(boardId: string, db: Queryable = pool): Promise<string[]> {
-  const rows = await query<{ user_id: string }>(
-    "SELECT user_id FROM board_members WHERE board_id = $1 AND role = 'student'",
-    [boardId],
-    db,
-  );
+export async function listStudentIds(boardId: string, conn: Db = db): Promise<string[]> {
+  const rows = await conn
+    .selectFrom("board_members")
+    .select("user_id")
+    .where("board_id", "=", boardId)
+    .where("role", "=", "student")
+    .execute();
   return rows.map((row) => row.user_id);
 }
 
 /** True when the two users share at least one board (used to gate avatar visibility). */
-export async function sharesBoard(viewerId: string, targetId: string, db: Queryable = pool): Promise<boolean> {
-  const row = await queryOne<{ found: number }>(
-    `SELECT 1 AS found
-       FROM board_members a
-       JOIN board_members b ON b.board_id = a.board_id
-       JOIN boards board ON board.id = a.board_id AND board.deleted_at IS NULL
-      WHERE a.user_id = $1 AND b.user_id = $2
-      LIMIT 1`,
-    [viewerId, targetId],
-    db,
-  );
-  return row !== null;
+export async function sharesBoard(viewerId: string, targetId: string, conn: Db = db): Promise<boolean> {
+  const row = await conn
+    .selectFrom("board_members as a")
+    .innerJoin("board_members as b", "b.board_id", "a.board_id")
+    .innerJoin("boards as board", (join) => join.onRef("board.id", "=", "a.board_id").on("board.deleted_at", "is", null))
+    .select((eb) => eb.lit(1).as("found"))
+    .where("a.user_id", "=", viewerId)
+    .where("b.user_id", "=", targetId)
+    .limit(1)
+    .executeTakeFirst();
+  return row !== undefined;
 }
+

@@ -1,6 +1,7 @@
 // Account settings: profile edits, avatar, email change, password change and deletion.
 
 import type { Readable } from "node:stream";
+import { sql } from "kysely";
 import type { UserPublic } from "../../shared/types";
 import { MIN_PASSWORD_LENGTH, hashPassword, verifyPassword } from "../auth/password";
 import {
@@ -19,7 +20,7 @@ import {
   incrementEmailChangeAttempts,
   upsertEmailChange,
 } from "../db/emailChangeCodes";
-import { query, withTransaction } from "../db/index";
+import { withTransaction } from "../db/index";
 import { deleteVerificationCode } from "../db/verificationCodes";
 import { deleteOtherSessions, deleteUserSessions } from "../db/sessions";
 import {
@@ -216,25 +217,30 @@ export interface DeletedBoard {
 }
 
 export async function deleteAccount(userId: string): Promise<{ ok: true; deletedBoards: DeletedBoard[] } | Fail> {
-  const owned = await withTransaction(async (db) => {
-    const rows = await query<{ id: string; member_ids: string[] }>(
-      `SELECT b.id, COALESCE(array_agg(m.user_id) FILTER (WHERE m.user_id IS NOT NULL), '{}') AS member_ids
-         FROM boards b LEFT JOIN board_members m ON m.board_id = b.id
-        WHERE b.owner_id = $1
-        GROUP BY b.id`,
-      [userId],
-      db,
-    );
+  const owned = await withTransaction(async (trx) => {
+    const rows = await trx
+      .selectFrom("boards as b")
+      .leftJoin("board_members as m", "m.board_id", "b.id")
+      .select([
+        "b.id",
+        (eb) =>
+          eb.fn
+            .coalesce(eb.fn.agg<string[]>("array_agg", ["m.user_id"]).filterWhere("m.user_id", "is not", null), sql<string[]>`'{}'::text[]`)
+            .as("member_ids"),
+      ])
+      .where("b.owner_id", "=", userId)
+      .groupBy("b.id")
+      .execute();
     const boards: DeletedBoard[] = rows.map((row) => ({
       boardId: row.id,
-      memberIds: row.member_ids.filter((id) => id !== userId),
+      memberIds: (row.member_ids ?? []).filter((id) => id !== userId),
     }));
     if (boards.length > 0) {
-      await db.query("DELETE FROM boards WHERE owner_id = $1", [userId]);
+      await trx.deleteFrom("boards").where("owner_id", "=", userId).execute();
     }
-    await reassignUserContent(userId, db);
-    await deleteUserSessions(userId, db);
-    await deleteUser(userId, db);
+    await reassignUserContent(userId, trx);
+    await deleteUserSessions(userId, trx);
+    await deleteUser(userId, trx);
     return boards;
   });
   for (const board of owned) {

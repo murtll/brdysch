@@ -1,7 +1,7 @@
-// PostgreSQL schema. Every statement is idempotent (`IF NOT EXISTS`), so the whole file is replayed
-// on boot and on every test run; there is no version table.
+-- Baseline schema: tables, indexes and the legacy data fixes of the pre-migrator era.
+-- Every statement is idempotent so the same file also upgrades databases created before the
+-- migrator existed (baseline stamping runs it once, and DO blocks cover missing columns).
 
-export const SCHEMA_SQL = `
 CREATE TABLE IF NOT EXISTS users (
   id TEXT PRIMARY KEY,
   email TEXT NOT NULL UNIQUE,
@@ -11,28 +11,6 @@ CREATE TABLE IF NOT EXISTS users (
   created_at BIGINT NOT NULL
 );
 CREATE UNIQUE INDEX IF NOT EXISTS idx_users_email_lower ON users (lower(email));
--- Existing databases predate email verification: add the column once and treat current accounts as verified.
-DO $$
-BEGIN
-  IF NOT EXISTS (
-    SELECT 1 FROM information_schema.columns
-     WHERE table_schema = current_schema() AND table_name = 'users' AND column_name = 'email_verified_at'
-  ) THEN
-    ALTER TABLE users ADD COLUMN email_verified_at BIGINT;
-    UPDATE users SET email_verified_at = created_at;
-  END IF;
-END $$;
-
-DO $$
-BEGIN
-  IF NOT EXISTS (
-    SELECT 1 FROM information_schema.columns
-     WHERE table_schema = current_schema() AND table_name = 'users' AND column_name = 'avatar_key'
-  ) THEN
-    ALTER TABLE users ADD COLUMN avatar_key TEXT;
-    ALTER TABLE users ADD COLUMN avatar_updated_at BIGINT;
-  END IF;
-END $$;
 
 -- Pending email change: the code is sent to the NEW address, so ownership is proven before the switch.
 CREATE TABLE IF NOT EXISTS email_change_codes (
@@ -81,15 +59,6 @@ CREATE TABLE IF NOT EXISTS boards (
   updated_at BIGINT NOT NULL,
   deleted_at BIGINT
 );
-DO $$
-BEGIN
-  IF NOT EXISTS (
-    SELECT 1 FROM information_schema.columns
-     WHERE table_schema = current_schema() AND table_name = 'boards' AND column_name = 'deleted_at'
-  ) THEN
-    ALTER TABLE boards ADD COLUMN deleted_at BIGINT;
-  END IF;
-END $$;
 
 CREATE TABLE IF NOT EXISTS board_members (
   board_id TEXT NOT NULL REFERENCES boards(id) ON DELETE CASCADE,
@@ -161,10 +130,3 @@ CREATE TABLE IF NOT EXISTS widget_responses (
   PRIMARY KEY (element_id, user_id, round)
 );
 CREATE INDEX IF NOT EXISTS idx_widget_responses_board ON widget_responses (board_id, element_id);
-
--- The cloze widget was renamed to fill-gaps; older rows keep their data, only the kind moves.
-UPDATE elements SET kind = 'fill-gaps' WHERE kind = 'cloze';
-UPDATE widget_responses
-   SET payload = jsonb_set(payload, '{kind}', '"fill-gaps"')
- WHERE payload->>'kind' = 'cloze';
-`;

@@ -12,5 +12,8 @@ export default defineConfig({
     globals: true,
     environment: "node",
     include: ["shared/**/*.test.ts", "server/**/*.test.ts", "client/**/*.test.ts"],
+    // Each DB test file rewrites process.env.DATABASE_URL to its own schema before a dynamic import;
+    // isolation keeps those module-level pools (and env) from leaking between files in one worker.
+    isolate: true,
   },
 });

@@ -1,8 +1,7 @@
 # DB tooling plan: Kysely, SQL migrations, JSON Schema routes, pool hardening
 
-Status: plan only (nothing implemented yet). Target: keep the current hand-written SQL model,
-add type safety at the edges, replace the replay-the-whole-schema migrator and shrink manual
-request validation.
+Status: implemented in `feat/db-tooling` (Kysely + SQL migrator + TypeBox schemas + pool
+hardening + sliding-cookie fix). Original plan kept below for reference.
 
 ## 1. Where we are
 

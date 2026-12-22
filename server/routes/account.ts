@@ -15,6 +15,7 @@ import {
 import { AVATAR_MAX_AGE_SECONDS } from "../services/avatarServe";
 import { sharesBoard } from "../db/members";
 import { notifyAccessRevoked } from "../realtime/io";
+import { ChangePasswordBody, ConfirmEmailBody, UpdateEmailBody, UpdateNameBody } from "./schemas";
 
 function isFileTooLarge(error: unknown): boolean {
   if (typeof error !== "object" || error === null) return false;
@@ -23,15 +24,15 @@ function isFileTooLarge(error: unknown): boolean {
 }
 
 export async function accountRoutes(app: FastifyInstance): Promise<void> {
-  app.patch("/account", async (request) => {
-    const user = await requireUser(request);
+  app.patch("/account", { schema: { body: UpdateNameBody } }, async (request, reply) => {
+    const user = await requireUser(request, reply);
     const updated = await updateName(user.id, requireString(request.body, "name"));
     if (!updated) throw new ApiError("not_found");
     return { user: updated };
   });
 
-  app.post("/account/avatar", async (request) => {
-    const user = await requireUser(request);
+  app.post("/account/avatar", async (request, reply) => {
+    const user = await requireUser(request, reply);
     if (!request.isMultipart()) throw new ApiError("validation_error", "Expected multipart/form-data");
     let result: Awaited<ReturnType<typeof setAvatar>> | null = null;
     try {
@@ -58,29 +59,29 @@ export async function accountRoutes(app: FastifyInstance): Promise<void> {
     return { user: result.user };
   });
 
-  app.delete("/account/avatar", async (request) => {
-    const user = await requireUser(request);
+  app.delete("/account/avatar", async (request, reply) => {
+    const user = await requireUser(request, reply);
     const updated = await removeAvatar(user.id);
     if (!updated) throw new ApiError("not_found");
     return { user: updated };
   });
 
-  app.post("/account/email", async (request, reply) => {
-    const user = await requireUser(request);
+  app.post("/account/email", { schema: { body: UpdateEmailBody } }, async (request, reply) => {
+    const user = await requireUser(request, reply);
     const result = await requestEmailChange(user.id, requireString(request.body, "email"), { requireCooldown: true });
     if (!result.ok) throw new ApiError(result.error);
     return reply.code(202).send({ email: result.email });
   });
 
-  app.post("/account/email/confirm", async (request) => {
-    const user = await requireUser(request);
+  app.post("/account/email/confirm", { schema: { body: ConfirmEmailBody } }, async (request, reply) => {
+    const user = await requireUser(request, reply);
     const result = await confirmEmailChange({ userId: user.id, code: requireString(request.body, "code") });
     if (!result.ok) throw new ApiError(result.error);
     return { user: result.user };
   });
 
-  app.post("/account/password", async (request, reply) => {
-    const user = await requireUser(request);
+  app.post("/account/password", { schema: { body: ChangePasswordBody } }, async (request, reply) => {
+    const user = await requireUser(request, reply);
     const token = sessionToken(request);
     if (token === null) throw new ApiError("unauthenticated");
     const result = await changePassword({
@@ -94,7 +95,7 @@ export async function accountRoutes(app: FastifyInstance): Promise<void> {
   });
 
   app.delete("/account", async (request, reply) => {
-    const user = await requireUser(request);
+    const user = await requireUser(request, reply);
     const result = await deleteAccount(user.id);
     if (!result.ok) throw new ApiError(result.error);
     // Sockets on the deleted boards are dropped; the membership rows are already gone with the board.
@@ -109,7 +110,7 @@ export async function accountRoutes(app: FastifyInstance): Promise<void> {
 /** Avatars are visible to the owner and to anyone who shares at least one board with them. */
 export async function avatarAssetRoutes(app: FastifyInstance): Promise<void> {
   app.get("/avatars/:userId", async (request, reply) => {
-    const viewer = await requireUser(request);
+    const viewer = await requireUser(request, reply);
     const { userId } = request.params as { userId: string };
     if (viewer.id !== userId && !(await sharesBoard(viewer.id, userId))) {
       // Same answer as a missing avatar so ids cannot be probed.

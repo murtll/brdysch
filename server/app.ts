@@ -5,6 +5,7 @@ import multipart from "@fastify/multipart";
 import fastifyStatic from "@fastify/static";
 import Fastify from "fastify";
 import type { FastifyInstance, FastifyRequest } from "fastify";
+import { TypeBoxValidatorCompiler, type TypeBoxTypeProvider } from "@fastify/type-provider-typebox";
 import { MAX_UPLOAD_BYTES } from "../shared/constants";
 import type { ApiErrorCode } from "../shared/types";
 import { applyMigrations } from "./db/index";
@@ -49,6 +50,31 @@ export async function buildApp(): Promise<FastifyInstance> {
   const app = Fastify({
     logger: config.nodeEnv === "test" ? false : { level: "info" },
     bodyLimit: JSON_BODY_LIMIT,
+  })
+    .withTypeProvider<TypeBoxTypeProvider>()
+    .setValidatorCompiler(TypeBoxValidatorCompiler);
+  app.setErrorHandler((error, request, reply) => {
+    if (error instanceof ApiError) {
+      return reply.code(error.status).send({ error: { code: error.code, message: error.message } });
+    }
+    const candidate = error as { statusCode?: unknown; code?: unknown; message?: string; validation?: unknown };
+    const status = typeof candidate.statusCode === "number" ? candidate.statusCode : 500;
+    const message = error instanceof Error ? error.message : "Request failed";
+    if (status < 500) {
+      // Route schema validation (TypeBox) and body parsing errors are client mistakes; only
+      // @fastify/multipart's file-too-large error means an oversized upload.
+      const isValidation = candidate.code === "FST_ERR_VALIDATION" || Array.isArray(candidate.validation);
+      const code: ApiErrorCode =
+        status === 413 && candidate.code === "FST_REQ_FILE_TOO_LARGE"
+          ? "upload_too_large"
+          : status === 415
+            ? "unsupported_media_type"
+            : "validation_error";
+      void isValidation;
+      return reply.code(status).send({ error: { code, message } });
+    }
+    request.log.error(error);
+    return reply.code(500).send({ error: { code: "internal_error", message: "Something went wrong" } });
   });
 
   await app.register(cookie);
@@ -64,27 +90,6 @@ export async function buildApp(): Promise<FastifyInstance> {
 
   app.addHook("onRequest", async (request) => csrfGuard(request));
 
-  app.setErrorHandler((error, request, reply) => {
-    if (error instanceof ApiError) {
-      return reply.code(error.status).send({ error: { code: error.code, message: error.message } });
-    }
-    const candidate = error as { statusCode?: unknown; code?: unknown };
-    const status = typeof candidate.statusCode === "number" ? candidate.statusCode : 500;
-    const message = error instanceof Error ? error.message : "Request failed";
-    if (status < 500) {
-      // Only @fastify/multipart's file-too-large error means an oversized upload; a 413 from the JSON
-      // body limit (or board_full, handled above) is a bad request.
-      const code: ApiErrorCode =
-        status === 413 && candidate.code === "FST_REQ_FILE_TOO_LARGE"
-          ? "upload_too_large"
-          : status === 415
-            ? "unsupported_media_type"
-            : "validation_error";
-      return reply.code(status).send({ error: { code, message } });
-    }
-    request.log.error(error);
-    return reply.code(500).send({ error: { code: "internal_error", message: "Something went wrong" } });
-  });
 
   app.setNotFoundHandler((request, reply) => {
     const wantsDocument = request.method === "GET" || request.method === "HEAD";

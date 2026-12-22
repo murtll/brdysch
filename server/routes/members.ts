@@ -7,6 +7,7 @@ import { ApiError, requireString } from "../lib/errors";
 import { notifyAccessRevoked, notifyRoleChanged } from "../realtime/io";
 import { getRole } from "../services/boards";
 import { addMemberByEmail, changeMemberRole, removeMember } from "../services/members";
+import { AddMemberBody, BoardMemberParams, BoardParams, ChangeRoleBody } from "./schemas";
 
 function requireInviteRole(body: unknown): "teacher" | "student" {
   const role = requireString(body, "role");
@@ -15,16 +16,16 @@ function requireInviteRole(body: unknown): "teacher" | "student" {
 }
 
 export async function memberRoutes(app: FastifyInstance): Promise<void> {
-  app.get("/boards/:boardId/members", async (request) => {
-    const user = await requireUser(request);
+  app.get("/boards/:boardId/members", { schema: { params: BoardParams } }, async (request, reply) => {
+    const user = await requireUser(request, reply);
     const { boardId } = request.params as { boardId: string };
     if (!(await findBoard(boardId))) throw new ApiError("not_found");
     if (!can(await getRole(boardId, user.id), "board:read")) throw new ApiError("forbidden");
     return { members: await listMembers(boardId) };
   });
 
-  app.post("/boards/:boardId/members", async (request, reply) => {
-    const user = await requireUser(request);
+  app.post("/boards/:boardId/members", { schema: { params: BoardParams, body: AddMemberBody } }, async (request, reply) => {
+    const user = await requireUser(request, reply);
     const { boardId } = request.params as { boardId: string };
     const role = requireInviteRole(request.body);
     const result = await addMemberByEmail(user.id, boardId, requireString(request.body, "email"), role);
@@ -33,8 +34,8 @@ export async function memberRoutes(app: FastifyInstance): Promise<void> {
     return reply.code(201).send({ member: result.member });
   });
 
-  app.patch("/boards/:boardId/members/:userId", async (request) => {
-    const user = await requireUser(request);
+  app.patch("/boards/:boardId/members/:userId", { schema: { params: BoardMemberParams, body: ChangeRoleBody } }, async (request, reply) => {
+    const user = await requireUser(request, reply);
     const { boardId, userId } = request.params as { boardId: string; userId: string };
     const result = await changeMemberRole(user.id, boardId, userId, requireInviteRole(request.body));
     if (!result.ok) throw new ApiError(result.error);
@@ -42,8 +43,8 @@ export async function memberRoutes(app: FastifyInstance): Promise<void> {
     return { member: result.member };
   });
 
-  app.delete("/boards/:boardId/members/:userId", async (request, reply) => {
-    const user = await requireUser(request);
+  app.delete("/boards/:boardId/members/:userId", { schema: { params: BoardMemberParams } }, async (request, reply) => {
+    const user = await requireUser(request, reply);
     const { boardId, userId } = request.params as { boardId: string; userId: string };
     const result = await removeMember(user.id, boardId, userId);
     if (!result.ok) throw new ApiError(result.error);
