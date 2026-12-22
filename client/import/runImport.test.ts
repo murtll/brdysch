@@ -144,6 +144,30 @@ describe("runImport", () => {
     expect(deps.createBatch).not.toHaveBeenCalled();
   });
 
+  it("applies chosen replacements for unbundled fonts and notes them", async () => {
+    const doc = JSON.stringify({
+      type: "unidraw",
+      version: 1,
+      elements: [
+        { id: "t", type: "text", schema: 2, position: { x: 0, y: 0 }, size: { width: 200, height: 40 }, zIndex: 1, alpha: 100, isDeleted: false, isDTO: true, text: "<p>Hello</p>", style: { tfs: 12, tff: "Neue Haas Unica, Segoe UI Emoji", tc: "#111827", ta: "s" } },
+      ],
+      files: {},
+    });
+    const deps = fakeDeps();
+    const result = await runImport({
+      ...BASE_INPUT,
+      source: doc,
+      format: "unidraw",
+      fontChoices: { "neue haas unica": "serif" },
+      newId: () => crypto.randomUUID(),
+      deps,
+    });
+    const text = result.elements[0];
+    expect(text?.data).toMatchObject({ fontFamily: "serif" });
+    expect((text?.data as Record<string, unknown>)["fontName"]).toBeUndefined();
+    expect(result.board.notes.some((note) => note.includes('Font "neue haas unica" is not bundled and was replaced with EB Garamond'))).toBe(true);
+  });
+
   it("re-fits imported text boxes to the app font when a text measurer is provided", async () => {
     // Stub: every glyph is 0.9 × fontSize wide — much wider than the stub box assumes.
     const measure = (value: string, style: { fontSize: number }) => value.length * style.fontSize * 0.9;

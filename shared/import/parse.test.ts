@@ -52,14 +52,15 @@ describe("UniDraw parser", () => {
     expect(text?.data["marks"]).toEqual([{ start: 4, end: 7, bold: true }]);
   });
 
-  it("imports the chosen UniDraw font family into the matching preset", () => {
+  it("imports bundled UniDraw font families into their presets and keeps unknown ones for the chooser", () => {
     const board = parseUnidrawJson(
       unidrawDoc([
-        baseElement({ id: "sans", type: "text", text: "<p>sans</p>", style: { tfs: 12, tff: "Neue Haas Unica, Segoe UI Emoji" } }),
+        baseElement({ id: "sans", type: "text", text: "<p>sans</p>", style: { tfs: 12, tff: "Inter, Segoe UI Emoji" } }),
         baseElement({ id: "serif", type: "text", text: "<p>serif</p>", style: { tfs: 12, tff: "EB Garamond, Segoe UI Emoji" } }),
-        baseElement({ id: "mono", type: "text", text: "<p>mono</p>", style: { tfs: 12, tff: "Fira Mono, Segoe UI Emoji" } }),
+        baseElement({ id: "mono", type: "text", text: "<p>mono</p>", style: { tfs: 12, tff: "IBM Plex Mono, Segoe UI Emoji" } }),
         baseElement({ id: "script", type: "text", text: "<p>script</p>", style: { tfs: 12, tff: "Caveat, Segoe UI Emoji" } }),
         baseElement({ id: "sticky", type: "sticker", text: "<p>note</p>", style: { fc: "#fff79e", tff: "EB Garamond, Segoe UI Emoji" } }),
+        baseElement({ id: "unknown", type: "text", text: "<p>unknown</p>", style: { tfs: 12, tff: "Neue Haas Unica, Segoe UI Emoji" } }),
       ]),
     );
     const byText = new Map(board.elements.map((element) => [element.data["text"] ?? "note", element]));
@@ -69,6 +70,9 @@ describe("UniDraw parser", () => {
     expect(byText.get("mono")?.data["fontFamily"]).toBe("mono");
     expect(byText.get("script")?.data["fontFamily"]).toBe("handwriting");
     expect(byText.get("note")?.data["fontFamily"]).toBe("serif");
+    // Not bundled: the raw family name is kept for the chooser step.
+    expect(byText.get("unknown")?.data["fontName"]).toBe("neue haas unica");
+    expect(byText.get("unknown")?.data["fontFamily"]).toBeUndefined();
   });
 
   it("maps shapes, fills, strokes and their embedded labels", () => {
@@ -380,7 +384,7 @@ describe("Miro clipboard parser", () => {
                 scale: { scale: 1 },
                 rotation: { rotation: 0 },
                 text: "<p>Mono</p>",
-                style: '{"ffn":"Fira Mono"}',
+                style: '{"ffn":"IBM Plex Mono"}',
               },
             },
           },

@@ -4,7 +4,7 @@
 // decoded payload structure documented in the Velm importer and UniDraw's Miro converter.
 
 import { normalizeColor } from "../color";
-import { DEFAULT_FONT_FAMILY, fontFamilyFromMiro, type FontFamilyId } from "../fonts";
+import { fontFamilyFromMiro, matchFontFamily } from "../fonts";
 import { decodeClipboardPayload, extractClipboardPayload } from "./clipboard";
 import { applyOpacityPercent, miroColor, nearestStickyColor } from "./color";
 import { htmlToRichText, type HtmlTextDefaults } from "./text";
@@ -58,8 +58,15 @@ function textDefaults(style: Raw): HtmlTextDefaults {
   return { bold: flag("b"), italic: flag("i"), underline: flag("u"), strike: flag("s") };
 }
 
-function styleFont(style: Raw): FontFamilyId {
-  return fontFamilyFromMiro(style["ffn"]);
+function fontData(sourceName: string): Record<string, unknown> {
+  if (sourceName.length === 0) return {};
+  const matched = matchFontFamily(sourceName);
+  if (matched !== null) return matched === "sans" ? {} : { fontFamily: matched };
+  return { fontName: sourceName };
+}
+
+function styleFont(style: Raw): Record<string, unknown> {
+  return fontData(fontFamilyFromMiro(style["ffn"]));
 }
 
 function alignOf(value: unknown): "left" | "center" | "right" {
@@ -252,7 +259,7 @@ function addText(
   const fs = styleNum(style, "fs");
   const fontSize = fs !== null && fs > 0 ? Math.max(8, Math.min(96, Math.round(fs))) : fallbackFontSize;
   const textColor = defaults.color ?? "#111827";
-  const fontFamily = styleFont(style);
+  const font = styleFont(style);
   ctx.collector.add({
     kind: "text",
     x: round2(geom.x),
@@ -266,7 +273,7 @@ function addText(
       align: alignOf(style["ta"]),
       color: normalizeColor(textColor) || "#111827",
       marks: rich.marks,
-      ...(fontFamily === DEFAULT_FONT_FAMILY ? {} : { fontFamily }),
+      ...font,
     },
   });
 }
@@ -381,7 +388,7 @@ function convertObject(ctx: ObjectsContext, index: number): void {
       const rich = htmlToRichText(str(json["text"]), textDefaults(style));
       const fillColor = styleColor(style, "sbc");
       const textColor = styleColor(style, "tc");
-      const fontFamily = styleFont(style);
+      const font = styleFont(style);
       ctx.collector.add({
         kind: "sticky",
         x: round2(x),
@@ -394,7 +401,7 @@ function convertObject(ctx: ObjectsContext, index: number): void {
           color: nearestStickyColor(fillColor),
           ...(fillColor === null ? {} : { fill: normalizeColor(fillColor) }),
           ...(textColor === null ? {} : { textColor: normalizeColor(textColor) }),
-          ...(fontFamily === DEFAULT_FONT_FAMILY ? {} : { fontFamily }),
+          ...font,
           marks: rich.marks,
         },
       });
@@ -407,7 +414,7 @@ function convertObject(ctx: ObjectsContext, index: number): void {
       const rich = htmlToRichText(str(json["text"]), textDefaults(style));
       if (rich.text.trim().length === 0) break;
       const colorCandidate = styleColor(style, "tc") ?? "#111827";
-      const fontFamily = styleFont(style);
+      const font = styleFont(style);
       ctx.collector.add({
         kind: "text",
         x: round2(x),
@@ -421,7 +428,7 @@ function convertObject(ctx: ObjectsContext, index: number): void {
           align: alignOf(style["ta"]),
           color: normalizeColor(colorCandidate) || "#111827",
           marks: rich.marks,
-          ...(fontFamily === DEFAULT_FONT_FAMILY ? {} : { fontFamily }),
+          ...font,
         },
       });
       break;
@@ -473,7 +480,7 @@ function convertObject(ctx: ObjectsContext, index: number): void {
               fontSize,
               align: mapped.shape === "rect" ? alignOf(style["ta"]) : "center",
               color: normalizeColor(styleColor(style, "tc") ?? "#111827") || "#111827",
-              ...(styleFont(style) === DEFAULT_FONT_FAMILY ? {} : { fontFamily: styleFont(style) }),
+              ...styleFont(style),
               marks: rich.marks,
             },
           });

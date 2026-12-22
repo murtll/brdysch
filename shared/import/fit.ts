@@ -4,7 +4,7 @@
 // original width (nowrap) or both width and height (wrapped), keeping the layout intact.
 // The caller supplies a measurement function (canvas measureText in the browser, a stub in tests).
 
-import { fontFamilyFromName, type FontFamilyId } from "../fonts";
+import { isFontFamilyId, type FontFamilyId } from "../fonts";
 import { parseRuns } from "../richtext";
 import type { ImportedElement } from "./types";
 
@@ -37,7 +37,7 @@ function textData(element: ImportedElement): TextData | null {
   if (text.length === 0) return null;
   const fontSize = typeof data["fontSize"] === "number" && data["fontSize"] > 0 ? data["fontSize"] : 16;
   const lineHeight = typeof data["lineHeight"] === "number" && data["lineHeight"] >= 1 ? data["lineHeight"] : 1.35;
-  const fontFamily = typeof data["fontFamily"] === "string" ? fontFamilyFromName(data["fontFamily"]) : undefined;
+  const fontFamily = isFontFamilyId(data["fontFamily"]) ? data["fontFamily"] : undefined;
   return { text, fontSize, marks: data["marks"], nowrap: data["nowrap"] === true, lineHeight, fontFamily };
 }
 

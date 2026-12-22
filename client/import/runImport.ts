@@ -4,7 +4,9 @@
 import { MAX_ELEMENTS_PER_BOARD } from "@shared/constants";
 import { buildImportedElements, chunkElements } from "@shared/import/build";
 import { fitImportedTextElements, type TextMeasure } from "@shared/import/fit";
+import { applyImportFontChoices, unmatchedImportFonts, type UnmatchedImportFont } from "@shared/import/fonts";
 import { parseImport } from "@shared/import/index";
+import { fontFamilyPreset, type FontFamilyId } from "@shared/fonts";
 import type { ImportedAsset, ImportedBoard, ImportFormat, MaterializedImage } from "@shared/import/types";
 import type { Element, Id } from "@shared/types";
 
@@ -25,6 +27,8 @@ export interface ImportDeps {
 export interface RunImportInput {
   source: string;
   format: ImportFormat | null;
+  /** Replacement presets chosen for imported fonts that are not bundled. */
+  fontChoices?: Readonly<Record<string, FontFamilyId>>;
   boardId: Id;
   userId: Id;
   existingCount: number;
@@ -49,12 +53,36 @@ export class ImportCapacityError extends Error {
   }
 }
 
+/** Thrown when the file uses fonts the app does not bundle and the user must choose replacements first. */
+export class ImportFontChoiceError extends Error {
+  constructor(message = "Choose a replacement for the fonts that are not bundled.") {
+    super(message);
+    this.name = "ImportFontChoiceError";
+  }
+}
+
 export async function runImport(input: RunImportInput): Promise<RunImportResult> {
   const parsed = parseImport(input.source, input.format);
+  const unmatched = unmatchedImportFonts(parsed.board);
+  const withFontsBase = applyImportFontChoices(parsed.board, input.fontChoices ?? {});
+  const withFonts =
+    unmatched.length === 0
+      ? withFontsBase
+      : {
+          ...withFontsBase,
+          notes: [
+            ...withFontsBase.notes,
+            ...unmatched.map((font) => {
+              const choice = input.fontChoices?.[font.name];
+              const family = fontFamilyPreset(choice).label;
+              return `Font "${font.name}" is not bundled and was replaced with ${family}`;
+            }),
+          ],
+        };
   const measureText = input.deps.measureText;
   const board = measureText
-    ? { ...parsed.board, elements: fitImportedTextElements(parsed.board.elements, measureText) }
-    : parsed.board;
+    ? { ...withFonts, elements: fitImportedTextElements(withFonts.elements, measureText) }
+    : withFonts;
   // Only upload assets that actually produced an image element.
   const referenced = new Set(
     board.elements.map((element) => element.assetId).filter((id): id is string => id !== undefined),
@@ -110,6 +138,18 @@ export async function runImport(input: RunImportInput): Promise<RunImportResult>
   delete summary["skipped"];
   if (skipped > 0) summary["skipped"] = skipped;
   return { board: { ...board, summary }, elements: created, uploadedImages: images.size, failedImages };
+}
+
+export interface ImportPreview {
+  detectedFormat: ImportFormat;
+  /** Fonts used by the file that are not bundled; non-empty means the dialog asks for replacements. */
+  unmatchedFonts: UnmatchedImportFont[];
+}
+
+/** Parses without side effects so the dialog can ask about unbundled fonts before importing. */
+export function previewImportFonts(source: string, format: ImportFormat | null): ImportPreview {
+  const parsed = parseImport(source, format);
+  return { detectedFormat: parsed.format, unmatchedFonts: unmatchedImportFonts(parsed.board) };
 }
 
 /** One-line result message shown in the dialog after a successful import. */

@@ -1,5 +1,7 @@
 import { nextZ } from "@shared/elements";
 import { IMPORT_FORMAT_LABEL, IMPORTED_KIND_LABEL, MIRO_RTB_EXPLANATION } from "@shared/import";
+import { suggestFontFamily, isFontFamilyId } from "@shared/fonts";
+import type { UnmatchedImportFont } from "@shared/import/fonts";
 import type { ImportedBoard, ImportedElementKind, ImportFormat } from "@shared/import/types";
 import { parseDataUrl } from "@shared/import/raster";
 import { FileUp } from "lucide-react";
@@ -7,6 +9,7 @@ import { useEffect, useMemo, useRef, useState } from "react";
 import { createElementsBatch } from "@/api/boards";
 import { describeApiError } from "@/api/client";
 import { Button } from "@/components/Button";
+import { Select } from "@/components/Field";
 import { Modal } from "@/components/Modal";
 import { screenToWorld } from "@shared/canvas";
 import { uploadMedia } from "@/media/uploadMedia";
@@ -14,9 +17,10 @@ import { useAuthStore } from "@/store/authStore";
 import { useBoardStore } from "@/store/boardStore";
 import { useUiStore } from "@/store/uiStore";
 import { useViewportStore, viewportCenter, viewportSize } from "@/store/viewportStore";
-import { fontFamilyStack } from "@shared/fonts";
+import { FONT_FAMILIES, fontFamilyStack } from "@shared/fonts";
+import type { FontFamilyId } from "@shared/fonts";
 import type { TextMeasure } from "@shared/import/fit";
-import { importResultMessage, runImport, type ImportProgress } from "./runImport";
+import { importResultMessage, previewImportFonts, runImport, type ImportProgress } from "./runImport";
 
 const ACCEPT: Record<ImportFormat, string> = {
   miro: ".html,.htm,.json,.txt,.rtb",
@@ -71,6 +75,8 @@ export function ImportDialog() {
   const [busy, setBusy] = useState(false);
   const [progress, setProgress] = useState<ImportProgress | null>(null);
   const [finished, setFinished] = useState<FinishedImport | null>(null);
+  const [unmatchedFonts, setUnmatchedFonts] = useState<UnmatchedImportFont[]>([]);
+  const [fontChoices, setFontChoices] = useState<Record<string, FontFamilyId>>({});
   const [inputKey, setInputKey] = useState(0);
   const fileRef = useRef<HTMLInputElement>(null);
 
@@ -81,8 +87,35 @@ export function ImportDialog() {
     setBusy(false);
     setProgress(null);
     setFinished(null);
+    setUnmatchedFonts([]);
+    setFontChoices({});
     setInputKey((key) => key + 1);
   }, [format]);
+
+  // Detect unbundled fonts as the content changes so the chooser appears before pressing Import.
+  useEffect(() => {
+    if (format === null || finished !== null) return;
+    const trimmed = text.trim();
+    if (trimmed.length === 0) {
+      setUnmatchedFonts([]);
+      return;
+    }
+    try {
+      const preview = previewImportFonts(text, format);
+      setUnmatchedFonts(preview.unmatchedFonts);
+      setFontChoices((current) => {
+        const next: Record<string, FontFamilyId> = {};
+        for (const font of preview.unmatchedFonts) {
+          const existing = current[font.name];
+          if (isFontFamilyId(existing)) next[font.name] = existing;
+        }
+        return next;
+      });
+    } catch {
+      // Parse errors are reported on Import; keep the chooser quiet while typing.
+      setUnmatchedFonts([]);
+    }
+  }, [text, format, finished]);
 
   const rows = useMemo(() => (finished ? summaryRows(finished.board) : []), [finished]);
 
@@ -128,9 +161,14 @@ export function ImportDialog() {
     setError(null);
     setProgress(null);
     try {
+      // Measurement uses the bundled @font-face families; make sure they are loaded first.
+      if (document.fonts?.ready) await document.fonts.ready.catch(() => undefined);
       const result = await runImport({
         source: text,
         format,
+        fontChoices: Object.fromEntries(
+          Object.entries(fontChoices).map(([name, choice]) => [name, choice ?? suggestFontFamily(name)]),
+        ),
         boardId,
         userId,
         existingCount: Object.keys(store.elements).length,
@@ -171,6 +209,8 @@ export function ImportDialog() {
       });
       setText("");
       setFileName(null);
+      setUnmatchedFonts([]);
+      setFontChoices({});
       setInputKey((key) => key + 1);
       pushToast(importResultMessage(result, format));
     } catch (err) {
@@ -266,6 +306,42 @@ export function ImportDialog() {
             }}
             className="h-48 w-full resize-y rounded-sm border border-line bg-surface px-2 py-1.5 font-mono text-[12px] text-ink outline-none focus:border-accent"
           />
+
+          {unmatchedFonts.length > 0 ? (
+            <div className="rounded-sm border border-line bg-surface-sunken px-3 py-2">
+              <p className="mb-2 text-[12px] text-ink-soft">
+                These fonts are not bundled. Choose a replacement:
+              </p>
+              <div className="flex flex-col gap-2">
+                {unmatchedFonts.map((font) => (
+                  <label key={font.name} className="flex items-center gap-2 text-[12px] text-ink">
+                    <span className="min-w-0 flex-1 truncate" title={font.name}>
+                      {font.name}
+                      <span className="text-ink-muted"> ({font.count})</span>
+                    </span>
+                    <Select
+                      value={fontChoices[font.name] ?? suggestFontFamily(font.name)}
+                      disabled={busy}
+                      aria-label={`Replacement font for ${font.name}`}
+                      onChange={(event) =>
+                        setFontChoices((current) => ({
+                          ...current,
+                          [font.name]: event.target.value as FontFamilyId,
+                        }))
+                      }
+                      className="w-40"
+                    >
+                      {FONT_FAMILIES.map((family) => (
+                        <option key={family.id} value={family.id}>
+                          {family.label}
+                        </option>
+                      ))}
+                    </Select>
+                  </label>
+                ))}
+              </div>
+            </div>
+          ) : null}
 
           {error ? (
             <p role="alert" className="rounded-sm border border-danger/30 bg-danger-soft px-3 py-2 text-[12px] text-danger">

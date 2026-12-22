@@ -1,14 +1,13 @@
 // Shared domain contract. Frozen: parallel slices implement against these types verbatim.
 
-import type { FontFamilyId } from "./fonts";
 import type { TextMark } from "./richtext";
-export type { FontFamilyId } from "./fonts";
 export type { TextMark } from "./richtext";
 
 export type Id = string;
 export type Role = "teacher" | "student";
 export type InviteRole = "teacher" | "student";
 export type UploadKind = "image" | "audio" | "video";
+export type FontFamilyId = "sans" | "serif" | "mono" | "condensed" | "handwriting" | "display";
 export type StickyColor = "yellow" | "green" | "blue" | "pink" | "orange" | "purple";
 export type Tool = "select" | "hand" | "sticky" | "text" | "shape" | "arrow" | "pencil";
 
