@@ -186,9 +186,12 @@ export function BoardCanvas() {
     if (!elementId) return;
     const store = useBoardStore.getState();
     const element: Element | undefined = store.elements[elementId];
-    if (!element || (element.kind !== "sticky" && element.kind !== "text")) return;
+    if (!element) return;
     if (store.role === null || !can(store.role, "element:update") || store.connection !== "online") return;
     if (isElementLocked(element) && !can(store.role, "element:lock")) return;
+    // Double-click isolates one member inside its group so only it moves and edits.
+    if (element.groupId !== undefined) store.focusElement(element.id);
+    if (element.kind !== "sticky" && element.kind !== "text") return;
     store.setSelection([element.id]);
     store.setEditing(element.id);
   };

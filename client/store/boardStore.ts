@@ -19,6 +19,8 @@ export interface BoardStore {
   rev: number;
   elements: Record<Id, Element>;
   selectedIds: Id[];
+  /** One element isolated inside its group (double-click): selection and edits apply to it alone. */
+  focusedId: Id | null;
   editingId: Id | null;
   connection: "offline" | "connecting" | "online";
   status: "idle" | "loading" | "ready" | "error";
@@ -34,6 +36,10 @@ export interface BoardStore {
   setSelection(ids: Id[]): void;
   toggleSelection(id: Id): void;
   clearSelection(): void;
+  /** Selects one group member alone so only it can be moved or edited; null is a no-op. */
+  focusElement(id: Id): void;
+  /** Leaves focus and selects the whole group again. */
+  exitFocus(): void;
   setEditing(id: Id | null): void;
   createElementAt(kind: ElementKind, world: Vec2, seed?: Partial<Element["data"]>, size?: { w?: number; h?: number }): Id;
   patchElement(id: Id, patch: ElementPatch, opts?: { live?: boolean }): void;
@@ -55,11 +61,23 @@ export interface BoardStore {
   setConnection(c: BoardStore["connection"]): void;
 }
 
-function withoutSelection(state: BoardStore, ids: readonly Id[]): Pick<BoardStore, "selectedIds" | "editingId"> {
+function withoutSelection(
+  state: BoardStore,
+  ids: readonly Id[],
+): Pick<BoardStore, "selectedIds" | "editingId" | "focusedId"> {
   return {
     selectedIds: state.selectedIds.filter((id) => !ids.includes(id)),
     editingId: state.editingId !== null && ids.includes(state.editingId) ? null : state.editingId,
+    focusedId: state.focusedId !== null && ids.includes(state.focusedId) ? null : state.focusedId,
   };
+}
+
+/** Keeps a focused element across a join when it is still live and visible to the viewer. */
+function keepFocus(focusedId: Id | null, elements: Record<Id, Element>, role: Role | null): Id | null {
+  if (focusedId === null) return null;
+  const element = elements[focusedId];
+  if (element === undefined) return null;
+  return can(role, "element:lock") || !isElementLocked(element) ? focusedId : null;
 }
 
 function placedCopy(
@@ -195,6 +213,7 @@ export const useBoardStore = create<BoardStore>((set, get) => {
     rev: 0,
     elements: {},
     selectedIds: [],
+    focusedId: null,
     editingId: null,
     connection: "connecting",
     status: "idle",
@@ -214,6 +233,7 @@ export const useBoardStore = create<BoardStore>((set, get) => {
           rev: 0,
           elements: {},
           selectedIds: [],
+          focusedId: null,
           editingId: null,
           status: "loading",
           error: null,
@@ -284,6 +304,7 @@ export const useBoardStore = create<BoardStore>((set, get) => {
           const element = elements[id];
           return element !== undefined && (can(ack.role, "element:lock") || !isElementLocked(element));
         }),
+        focusedId: keepFocus(state.focusedId, elements, ack.role),
         editingId: state.editingId !== null && state.editingId in elements ? state.editingId : null,
         status: "ready",
         error: null,
@@ -326,13 +347,20 @@ export const useBoardStore = create<BoardStore>((set, get) => {
     },
 
     setSelection: (ids) =>
-      set((state) => ({
-        selectedIds: expandSelection(
-          Object.values(state.elements),
-          ids,
-          (element) => can(state.role, "element:lock") || !isElementLocked(element),
-        ),
-      })),
+      set((state) => {
+        // Re-selecting the focused element alone (e.g. the editor re-selecting before delete) keeps it isolated.
+        if (state.focusedId !== null && ids.length === 1 && ids[0] === state.focusedId) {
+          return { selectedIds: [state.focusedId] };
+        }
+        return {
+          selectedIds: expandSelection(
+            Object.values(state.elements),
+            ids,
+            (element) => can(state.role, "element:lock") || !isElementLocked(element),
+          ),
+          focusedId: null,
+        };
+      }),
 
     toggleSelection: (id) =>
       set((state) => {
@@ -342,13 +370,20 @@ export const useBoardStore = create<BoardStore>((set, get) => {
           (element) => can(state.role, "element:lock") || !isElementLocked(element),
         );
         const dropped = new Set<Id>([id]);
-        if (target.groupId !== undefined) {
+        // Shift-clicking inside a focused group toggles only the element itself.
+        if (target.groupId !== undefined && state.focusedId === null) {
           for (const element of elements) {
             if (element.groupId === target.groupId) dropped.add(element.id);
           }
         }
+        if (state.focusedId !== null) {
+          const nextIds = state.selectedIds.includes(id)
+            ? state.selectedIds.filter((existing) => existing !== id)
+            : [...state.selectedIds, id];
+          return { selectedIds: nextIds, focusedId: null };
+        }
         if (state.selectedIds.includes(id)) {
-          return { selectedIds: state.selectedIds.filter((existing) => !dropped.has(existing)) };
+          return { selectedIds: state.selectedIds.filter((existing) => !dropped.has(existing)), focusedId: null };
         }
         const next = [...state.selectedIds];
         const selected = new Set(next);
@@ -358,10 +393,32 @@ export const useBoardStore = create<BoardStore>((set, get) => {
             selected.add(member);
           }
         }
-        return { selectedIds: next };
+        return { selectedIds: next, focusedId: null };
       }),
 
-    clearSelection: () => set({ selectedIds: [], editingId: null }),
+    clearSelection: () => set({ selectedIds: [], focusedId: null, editingId: null }),
+
+    focusElement: (id) =>
+      set((state) => {
+        if (!(id in state.elements)) return state;
+        return { focusedId: id, selectedIds: [id] };
+      }),
+
+    exitFocus: () =>
+      set((state) => {
+        const id = state.focusedId;
+        if (id === null) return state;
+        const element = state.elements[id];
+        if (element === undefined) return { focusedId: null };
+        return {
+          focusedId: null,
+          selectedIds: expandSelection(
+            Object.values(state.elements),
+            [id],
+            (item) => can(state.role, "element:lock") || !isElementLocked(item),
+          ),
+        };
+      }),
 
     setEditing: (id) => set({ editingId: id }),
 
@@ -488,7 +545,7 @@ export const useBoardStore = create<BoardStore>((set, get) => {
         if (element) removed.push(element);
         delete elements[id];
       }
-      set({ elements, selectedIds: [], editingId: null });
+      set({ elements, selectedIds: [], focusedId: null, editingId: null });
       for (const element of removed) {
         void emitElementDelete(element.id).then((ack) => settle(ack, () => restoreDeleted(element)));
       }
@@ -514,7 +571,7 @@ export const useBoardStore = create<BoardStore>((set, get) => {
       });
       const elements = { ...state.elements };
       for (const copy of copies) elements[copy.id] = copy;
-      set({ elements, selectedIds: copies.map((copy) => copy.id) });
+      set({ elements, selectedIds: copies.map((copy) => copy.id), focusedId: null });
       for (const copy of copies) {
         void emitElementCreate(copy).then((ack) => settle(ack, () => dropElements([copy.id])));
       }
@@ -550,7 +607,7 @@ export const useBoardStore = create<BoardStore>((set, get) => {
       const ids = placed.map((element) => element.id);
       const elements = { ...state.elements };
       for (const element of placed) elements[element.id] = element;
-      set({ elements, selectedIds: ids });
+      set({ elements, selectedIds: ids, focusedId: null });
 
       if (placed.length === 1) {
         const single = placed[0];
@@ -562,7 +619,7 @@ export const useBoardStore = create<BoardStore>((set, get) => {
       void createElementsBatch(boardId, placed)
         .then((snapshot) => {
           for (const element of snapshot.elements) get().upsertElement(element, snapshot.rev);
-          set((current) => ({ selectedIds: ids.filter((id) => id in current.elements) }));
+          set((current) => ({ selectedIds: ids.filter((id) => id in current.elements), focusedId: null }));
         })
         .catch((err: unknown) => {
           dropElements(ids);
@@ -607,7 +664,11 @@ export const useBoardStore = create<BoardStore>((set, get) => {
       const lone = selected.length === 1 ? selected[0]?.groupId : undefined;
       const groupId = selectionGroupId(selected) ?? lone ?? null;
       if (groupId === null) return;
-      for (const element of selected) get().patchElement(element.id, { groupId: null });
+      const members = Object.values(state.elements).filter((element) => element.groupId === groupId);
+      if (state.focusedId !== null && members.some((element) => element.id === state.focusedId)) {
+        set({ focusedId: null });
+      }
+      for (const element of members) get().patchElement(element.id, { groupId: null });
     },
 
     setConnection: (connection) => set({ connection }),

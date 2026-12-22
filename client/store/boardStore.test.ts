@@ -82,6 +82,7 @@ function resetStore(): void {
     rev: 0,
     elements: {},
     selectedIds: [],
+    focusedId: null,
     editingId: null,
     connection: "online",
     status: "ready",
@@ -394,6 +395,63 @@ describe("boardStore", () => {
     });
     useBoardStore.getState().upsertElement({ ...sticky({ id: "a" }), data: { text: "", color: "yellow", locked: true } } as StickyElement, 2);
     expect(useBoardStore.getState().selectedIds).toEqual([]);
+  });
+
+  it("focuses one group member alone, then exits back to the whole group", () => {
+    useBoardStore.setState({
+      elements: {
+        a: sticky({ id: "a", groupId: "g1" }),
+        b: sticky({ id: "b", x: 240, groupId: "g1" }),
+        c: sticky({ id: "c", x: 480 }),
+      },
+      selectedIds: [],
+      focusedId: null,
+    });
+
+    useBoardStore.getState().setSelection(["a"]);
+    expect(useBoardStore.getState().selectedIds.sort()).toEqual(["a", "b"]);
+
+    useBoardStore.getState().focusElement("a");
+    expect(useBoardStore.getState().focusedId).toBe("a");
+    expect(useBoardStore.getState().selectedIds).toEqual(["a"]);
+
+    // Re-selecting the focused element alone keeps it isolated (the editor does this before delete).
+    useBoardStore.getState().setSelection(["a"]);
+    expect(useBoardStore.getState().focusedId).toBe("a");
+    expect(useBoardStore.getState().selectedIds).toEqual(["a"]);
+
+    // Shift-click inside a focused group toggles only that element and leaves focus.
+    useBoardStore.getState().toggleSelection("b");
+    expect(useBoardStore.getState().selectedIds.sort()).toEqual(["a", "b"]);
+    expect(useBoardStore.getState().focusedId).toBeNull();
+
+    useBoardStore.getState().focusElement("a");
+    useBoardStore.getState().exitFocus();
+    expect(useBoardStore.getState().focusedId).toBeNull();
+    expect(useBoardStore.getState().selectedIds.sort()).toEqual(["a", "b"]);
+  });
+
+  it("a normal selection of another element leaves focus", () => {
+    useBoardStore.setState({
+      elements: { a: sticky({ id: "a", groupId: "g1" }), b: sticky({ id: "b", x: 240, groupId: "g1" }) },
+      selectedIds: ["a"],
+      focusedId: "a",
+    });
+    useBoardStore.getState().setSelection(["b"]);
+    expect(useBoardStore.getState().focusedId).toBeNull();
+    expect(useBoardStore.getState().selectedIds.sort()).toEqual(["a", "b"]);
+  });
+
+  it("ungrouping while focused clears focus and ungroups every member", () => {
+    useBoardStore.setState({
+      elements: { a: sticky({ id: "a", groupId: "g1" }), b: sticky({ id: "b", x: 240, groupId: "g1" }) },
+      selectedIds: ["a"],
+      focusedId: "a",
+    });
+    useBoardStore.getState().ungroupSelected();
+    expect(useBoardStore.getState().focusedId).toBeNull();
+    expect(useBoardStore.getState().elements["a"]?.groupId).toBeUndefined();
+    expect(useBoardStore.getState().elements["b"]?.groupId).toBeUndefined();
   });
 
   it("ignores stale throttled echoes while a gesture commit ack is still in flight", async () => {

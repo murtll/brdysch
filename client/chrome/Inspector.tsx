@@ -1496,6 +1496,9 @@ export function Inspector() {
   const sendToBack = useBoardStore((s) => s.sendToBack);
   const groupSelected = useBoardStore((s) => s.groupSelected);
   const ungroupSelected = useBoardStore((s) => s.ungroupSelected);
+  const focusedId = useBoardStore((s) => s.focusedId);
+  const exitFocus = useBoardStore((s) => s.exitFocus);
+  const elements = useBoardStore((s) => s.elements);
   const [collapsed, setCollapsed] = useState(false);
 
   if (selected.length === 0) return null;
@@ -1503,10 +1506,15 @@ export function Inspector() {
   const online = connection === "online";
   const element = selected[0];
   const single = selected.length === 1;
+  const focused = focusedId !== null && single && focusedId === element?.id;
   const groupId = selectionGroupId(selected) ?? (single && element?.groupId !== undefined ? element.groupId : null);
   const canLock = can(role, "element:lock");
-  // A group is locked as a whole: every member carries the flag.
-  const locked = selected.every((item) => isElementLocked(item));
+  // Locking acts on the whole group, even when a single member is focused.
+  const lockTargets =
+    groupId === null
+      ? selected
+      : Object.values(elements).filter((item) => item.groupId === groupId);
+  const locked = lockTargets.length > 0 && lockTargets.every((item) => isElementLocked(item));
   const blockedForMe = locked && !canLock;
   const editable = can(role, "element:update") && online && !blockedForMe;
   const canDelete = can(role, "element:delete") && online && !blockedForMe;
@@ -1514,7 +1522,7 @@ export function Inspector() {
   const canControl = can(role, "widget:control");
   const controlDisabled = !(canControl && online) || blockedForMe;
   const lockSelection = (next: boolean) => {
-    for (const item of selected) patchElement(item.id, lockPatch(next));
+    for (const item of lockTargets) patchElement(item.id, lockPatch(next));
   };
 
   return (
@@ -1546,6 +1554,18 @@ export function Inspector() {
             <p className="mb-3 rounded-sm bg-warn-soft px-2 py-1.5 text-[12px] text-warn">
               {single ? "This fragment is locked by the teacher." : "This group is locked by the teacher."}
             </p>
+          ) : null}
+          {focused ? (
+            <div className="mb-3 rounded-sm bg-surface-sunken px-2 py-1.5 text-[12px] text-ink-muted">
+              <p>Editing one element of the group.</p>
+              <button
+                type="button"
+                onClick={exitFocus}
+                className="mt-1 cursor-pointer font-medium text-accent hover:text-accent-hover"
+              >
+                Select whole group
+              </button>
+            </div>
           ) : null}
           {!single ? (
             <>

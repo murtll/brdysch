@@ -100,7 +100,8 @@ export function useKeyboardShortcuts(): void {
 
       switch (event.key) {
         case "Escape":
-          board.clearSelection();
+          if (board.focusedId !== null) board.exitFocus();
+          else board.clearSelection();
           board.setEditing(null);
           return;
         case "Delete":
