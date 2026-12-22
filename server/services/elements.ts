@@ -441,6 +441,11 @@ async function updateElementOnce(input: {
     if (patch.groupId === null) delete next.groupId;
     else next.groupId = patch.groupId;
   }
+  // A widget action is computed from its own read: only the version it read may be overwritten,
+  // otherwise its stale snapshot would replace a concurrent edit and still pass the CAS.
+  if (input.viaWidgetAction && current.version !== input.baseVersion) {
+    return { kind: "done", value: fail("conflict") };
+  }
   const rev = await updateElementWithRev(next, current.version);
   if (rev === null) {
     // Either the row vanished or another writer bumped it; re-read to tell the two apart.

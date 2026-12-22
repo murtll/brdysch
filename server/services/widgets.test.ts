@@ -8,6 +8,7 @@ import type * as ElementsDb from "../db/elements";
 import type * as DbModule from "../db/index";
 import { createTestSchema, type TestSchema } from "../db/testHelpers";
 import type * as WidgetResponsesDb from "../db/widgetResponses";
+import type * as Elements from "./elements";
 import type * as Widgets from "./widgets";
 
 const BOARD = "board-widgets";
@@ -23,6 +24,7 @@ let schema: TestSchema;
 let store: typeof DbModule;
 let elementsDb: typeof ElementsDb;
 let responsesDb: typeof WidgetResponsesDb;
+let elements: typeof Elements;
 let widgets: typeof Widgets;
 
 function widget<K extends ElementKind>(kind: K, id: Id, data: Record<string, unknown>): Element {
@@ -52,6 +54,7 @@ beforeAll(async () => {
   await store.applyMigrations();
   elementsDb = await import("../db/elements");
   responsesDb = await import("../db/widgetResponses");
+  elements = await import("./elements");
   widgets = await import("./widgets");
 
   const now = Date.now();
@@ -323,6 +326,30 @@ describe("response guards", () => {
     expect(second).toMatchObject({ ok: true });
     const stored = await elementsDb.findElement(FILL_GAPS_ID);
     expect(stored?.data).toMatchObject({ entries: { b1: "goes", b2: "play" } });
+  });
+
+  it("refuses to overwrite a newer row with a widget action computed from a stale read", async () => {
+    const before = await elementsDb.findElement(FILL_GAPS_ID);
+    if (!before) throw new Error("missing fill-gaps element");
+    const landed = await widgets.applyWidgetControl({
+      userId: TEACHER,
+      boardId: BOARD,
+      elementId: FILL_GAPS_ID,
+      action: { type: "fill-gaps.input", blankId: "b1", value: "goes" },
+    });
+    expect(landed).toMatchObject({ ok: true });
+    // The second action already read `before`, so its snapshot must not pass a CAS against the newer row.
+    const stale = await elements.updateElementAsUser({
+      userId: TEACHER,
+      boardId: BOARD,
+      id: FILL_GAPS_ID,
+      patch: { data: { ...before.data, entries: { b2: "play" } } },
+      baseVersion: before.version,
+      viaWidgetAction: true,
+    });
+    expect(stale).toEqual({ ok: false, error: "conflict" });
+    const stored = await elementsDb.findElement(FILL_GAPS_ID);
+    expect(stored?.data).toMatchObject({ entries: { b1: "goes" } });
   });
 
   it("locks a checked fill-gaps blank until the widget is reset", async () => {
