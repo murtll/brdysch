@@ -144,6 +144,16 @@ describe("validatePatch", () => {
     }
   });
 
+  it("accepts a valid group id, null to ungroup, and rejects malformed group ids", () => {
+    expect(validatePatch({ groupId: "grp-1_A" })).toEqual({ ok: true });
+    expect(validatePatch({ groupId: null })).toEqual({ ok: true });
+    expect(validatePatch({ groupId: "" }).ok).toBe(false);
+    expect(validatePatch({ groupId: "has space" }).ok).toBe(false);
+    expect(validatePatch({ groupId: "x".repeat(65) }).ok).toBe(false);
+    expect(validatePatch({ groupId: 7 }).ok).toBe(false);
+    expect(validatePatch({ groupId: "__proto__" }).ok).toBe(false);
+  });
+
   it("rejects unknown top-level keys and non-integer z", () => {
     expect(validatePatch({ version: 2 }).ok).toBe(false);
     expect(validatePatch({ x: 1, kind: "text" }).ok).toBe(false);
@@ -178,6 +188,17 @@ describe("applyPatch", () => {
     expect(patched.h).toBe(60);
     expect(patched.version).toBe(sticky.version);
     expect(patched.id).toBe(sticky.id);
+  });
+
+  it("sets, keeps and clears groupId via applyPatch", () => {
+    const sticky = make("sticky");
+    expect(sticky.groupId).toBeUndefined();
+    const grouped = applyPatch(sticky, { groupId: "g1" });
+    expect(grouped.groupId).toBe("g1");
+    expect(applyPatch(grouped, { x: 5 }).groupId).toBe("g1");
+    const ungrouped = applyPatch(grouped, { groupId: null });
+    expect(ungrouped.groupId).toBeUndefined();
+    expect("groupId" in ungrouped).toBe(false);
   });
 
   it("applies a z patch and keeps the previous z when omitted", () => {

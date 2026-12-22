@@ -159,6 +159,8 @@ export interface ElementBase {
   version: number;
   rev: number;
   deleted: boolean;
+  /** Members sharing an id form a group; absent means ungrouped. */
+  groupId?: Id;
   createdAt: number;
   updatedAt: number;
 }
@@ -412,7 +414,11 @@ export type Element =
   | VideoElement
   | WidgetElement;
 
-export type ElementPatch = Partial<Pick<ElementBase, "x" | "y" | "w" | "h" | "z">> & { data?: Record<string, unknown> };
+export type ElementPatch = Partial<Pick<ElementBase, "x" | "y" | "w" | "h" | "z">> & {
+  /** `null` removes the element from its group. */
+  groupId?: Id | null;
+  data?: Record<string, unknown>;
+};
 
 // ---------- Widget actions / responses ----------
 

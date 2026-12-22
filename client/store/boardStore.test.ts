@@ -19,7 +19,7 @@ vi.mock("@/api/boards", () => ({
 }));
 
 import { createElementsBatch } from "@/api/boards";
-import { emitElementDelete, emitElementUpdate } from "@/realtime/socket";
+import { emitElementCreate, emitElementDelete, emitElementUpdate } from "@/realtime/socket";
 import { useAuthStore } from "@/store/authStore";
 import { setGestureIds, useBoardStore } from "@/store/boardStore";
 import { useUiStore } from "@/store/uiStore";
@@ -315,6 +315,85 @@ describe("boardStore", () => {
     expect(created?.y).toBe(80);
     expect(created?.w).toBe(240);
     expect(created?.h).toBe(120);
+  });
+
+  it("selects the whole group when one member is selected or toggled", () => {
+    useBoardStore.setState({
+      elements: {
+        a: sticky({ id: "a", groupId: "g1" }),
+        b: sticky({ id: "b", groupId: "g1" }),
+        c: sticky({ id: "c" }),
+      },
+      selectedIds: [],
+    });
+
+    useBoardStore.getState().setSelection(["a"]);
+    expect(useBoardStore.getState().selectedIds.sort()).toEqual(["a", "b"]);
+
+    useBoardStore.getState().clearSelection();
+    useBoardStore.getState().toggleSelection("a");
+    expect(useBoardStore.getState().selectedIds.sort()).toEqual(["a", "b"]);
+
+    // Toggling any selected member removes the whole group.
+    useBoardStore.getState().toggleSelection("b");
+    expect(useBoardStore.getState().selectedIds).toEqual([]);
+  });
+
+  it("groups the selection under one new id and ungroups every member", () => {
+    useBoardStore.setState({
+      elements: { a: sticky({ id: "a" }), b: sticky({ id: "b", x: 240 }) },
+      selectedIds: ["a", "b"],
+    });
+
+    useBoardStore.getState().groupSelected();
+    const groupId = useBoardStore.getState().elements["a"]?.groupId;
+    expect(groupId).toBeTruthy();
+    expect(useBoardStore.getState().elements["b"]?.groupId).toBe(groupId);
+    expect(vi.mocked(emitElementUpdate)).toHaveBeenCalledWith("a", { groupId }, 1);
+    expect(vi.mocked(emitElementUpdate)).toHaveBeenCalledWith("b", { groupId }, 1);
+
+    useBoardStore.getState().ungroupSelected();
+    expect(useBoardStore.getState().elements["a"]?.groupId).toBeUndefined();
+    expect(useBoardStore.getState().elements["b"]?.groupId).toBeUndefined();
+  });
+
+  it("does not group a single element", () => {
+    useBoardStore.setState({ elements: { a: sticky({ id: "a" }) }, selectedIds: ["a"] });
+    useBoardStore.getState().groupSelected();
+    expect(vi.mocked(emitElementUpdate)).not.toHaveBeenCalled();
+    expect(useBoardStore.getState().elements["a"]?.groupId).toBeUndefined();
+  });
+
+  it("keeps copied groups together under a fresh id and leaves lone members ungrouped", () => {
+    useBoardStore.setState({
+      elements: {
+        a: sticky({ id: "a", groupId: "g1" }),
+        b: sticky({ id: "b", x: 240, groupId: "g1" }),
+        c: sticky({ id: "c", x: 480, groupId: "g2" }),
+      },
+      selectedIds: ["a", "b", "c"],
+    });
+
+    useBoardStore.getState().duplicateSelected();
+    const created = vi
+      .mocked(emitElementCreate)
+      .mock.calls.map(([element]) => element)
+      .filter((element) => element.id !== "a" && element.id !== "b" && element.id !== "c");
+    const grouped = created.filter((element) => element.groupId !== undefined);
+    expect(grouped).toHaveLength(2);
+    expect(new Set(grouped.map((element) => element.groupId)).size).toBe(1);
+    expect(grouped[0]?.groupId).not.toBe("g1");
+    expect(created.filter((element) => element.groupId === undefined)).toHaveLength(1);
+  });
+
+  it("drops a locked element from a student's selection when it arrives", () => {
+    useBoardStore.setState({
+      role: "student",
+      elements: { a: sticky({ id: "a", locked: true } as Partial<StickyElement>) },
+      selectedIds: ["a"],
+    });
+    useBoardStore.getState().upsertElement({ ...sticky({ id: "a" }), data: { text: "", color: "yellow", locked: true } } as StickyElement, 2);
+    expect(useBoardStore.getState().selectedIds).toEqual([]);
   });
 
   it("ignores stale throttled echoes while a gesture commit ack is still in flight", async () => {

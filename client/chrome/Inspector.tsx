@@ -8,7 +8,8 @@ import {
   STROKE_COLORS,
   TEXT_COLORS,
 } from "@shared/constants";
-import { isElementLocked } from "@shared/elements";
+import { isElementLocked, lockPatch } from "@shared/elements";
+import { selectionGroupId } from "@shared/groups";
 import { FONT_FAMILIES, type FontFamilyId } from "@shared/fonts";
 import { hasWholeTextStyle, readRichText, stripColorMarks, toggleWholeTextStyle, type TextStyle } from "@shared/richtext";
 import { can } from "@shared/permissions";
@@ -52,10 +53,12 @@ import {
   ChevronRight,
   ChevronUp,
   Copy,
+  Group,
   Lock,
   LockOpen,
   Plus,
   Trash2,
+  Ungroup,
   X,
 } from "lucide-react";
 import { useEffect, useRef, useState, type ReactNode } from "react";
@@ -1491,20 +1494,28 @@ export function Inspector() {
   const duplicateSelected = useBoardStore((s) => s.duplicateSelected);
   const bringToFront = useBoardStore((s) => s.bringToFront);
   const sendToBack = useBoardStore((s) => s.sendToBack);
+  const groupSelected = useBoardStore((s) => s.groupSelected);
+  const ungroupSelected = useBoardStore((s) => s.ungroupSelected);
   const [collapsed, setCollapsed] = useState(false);
 
   if (selected.length === 0) return null;
 
   const online = connection === "online";
   const element = selected[0];
+  const single = selected.length === 1;
+  const groupId = selectionGroupId(selected) ?? (single && element?.groupId !== undefined ? element.groupId : null);
   const canLock = can(role, "element:lock");
-  const locked = element !== undefined && isElementLocked(element);
+  // A group is locked as a whole: every member carries the flag.
+  const locked = selected.every((item) => isElementLocked(item));
   const blockedForMe = locked && !canLock;
   const editable = can(role, "element:update") && online && !blockedForMe;
   const canDelete = can(role, "element:delete") && online && !blockedForMe;
   const canCreate = can(role, "element:create") && online;
   const canControl = can(role, "widget:control");
   const controlDisabled = !(canControl && online) || blockedForMe;
+  const lockSelection = (next: boolean) => {
+    for (const item of selected) patchElement(item.id, lockPatch(next));
+  };
 
   return (
     <aside
@@ -1531,16 +1542,20 @@ export function Inspector() {
 
       {collapsed ? null : (
         <div className="min-h-0 flex-1 overflow-y-auto px-3 py-3">
-          {element !== undefined && locked && !canLock ? (
+          {selected.length > 0 && locked && !canLock ? (
             <p className="mb-3 rounded-sm bg-warn-soft px-2 py-1.5 text-[12px] text-warn">
-              This fragment is locked by the teacher.
+              {single ? "This fragment is locked by the teacher." : "This group is locked by the teacher."}
             </p>
           ) : null}
-          {selected.length > 1 ? (
+          {!single ? (
             <>
-              <p className="text-[13px] font-medium text-ink">{selected.length} elements</p>
+              <p className="text-[13px] font-medium text-ink">
+                {groupId !== null ? `Group · ${selected.length} elements` : `${selected.length} elements`}
+              </p>
               <p className="mt-1 text-[12px] text-ink-muted">
-                Change one at a time to edit its properties.
+                {groupId !== null
+                  ? "Grouped elements select together."
+                  : "Change one at a time to edit its properties."}
               </p>
             </>
           ) : element ? (
@@ -1565,13 +1580,46 @@ export function Inspector() {
                 size="sm"
                 disabled={!online}
                 icon={locked ? <LockOpen size={13} /> : <Lock size={13} />}
-                onClick={() => patchElement(element.id, { data: { locked: !locked } })}
+                onClick={() => lockSelection(!locked)}
               >
-                {locked ? "Unlock for students" : "Lock from students"}
+                {groupId !== null
+                  ? locked
+                    ? "Unlock group for students"
+                    : "Lock group from students"
+                  : locked
+                    ? "Unlock for students"
+                    : "Lock from students"}
               </Button>
               <p className="mt-1 text-[11px] text-ink-faint">
-                Locked fragments appear blurred and read-only to students.
+                {groupId !== null
+                  ? "Students see a locked group as one grey silhouette with a lock."
+                  : "Locked fragments appear blurred and read-only to students."}
               </p>
+            </>
+          ) : null}
+
+          {selected.length > 1 || groupId !== null ? (
+            <>
+              <Section>Group</Section>
+              {groupId !== null ? (
+                <Button
+                  size="sm"
+                  disabled={!editable}
+                  icon={<Ungroup size={13} />}
+                  onClick={ungroupSelected}
+                >
+                  Ungroup
+                </Button>
+              ) : (
+                <Button
+                  size="sm"
+                  disabled={!editable}
+                  icon={<Group size={13} />}
+                  onClick={groupSelected}
+                >
+                  Group
+                </Button>
+              )}
             </>
           ) : null}
 

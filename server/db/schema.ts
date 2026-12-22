@@ -66,6 +66,7 @@ export interface ElementsTable {
   h: number;
   z: number;
   data: unknown;
+  group_id: string | null;
   created_by: string;
   version: number;
   rev: number;

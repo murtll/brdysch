@@ -1153,3 +1153,144 @@ describe("presence", () => {
     expect(presence.forUserId(STUDENT.id).map((entry) => entry.connectionId)).toEqual(["conn-student-2"]);
   });
 });
+
+describe("element groups and group locks", () => {
+  it("creates grouped elements, patches groupId and clears it to ungroup", async () => {
+    await joinSocket(teacherSock);
+    await joinSocket(studentSock);
+    const a = { ...sticky("el-ga", TEACHER.id), groupId: "grp-1" };
+    const b = { ...sticky("el-gb", TEACHER.id, 240, 0), groupId: "grp-1" };
+    const [createdA] = await teacherSock.send("element.create", { element: a });
+    const [createdB] = await teacherSock.send("element.create", { element: b });
+    expect(createdA).toMatchObject({ ok: true, element: { id: "el-ga", groupId: "grp-1" } });
+    expect(createdB).toMatchObject({ ok: true, element: { id: "el-gb", groupId: "grp-1" } });
+
+    const [regrouped] = await teacherSock.send("element.update", {
+      id: "el-gb",
+      patch: { groupId: "grp-2" },
+      baseVersion: 1,
+    });
+    expect(regrouped).toMatchObject({ ok: true, element: { id: "el-gb", groupId: "grp-2" } });
+    const studentBroadcast = studentSock.payloads("element.updated").at(-1) as { element: Element };
+    expect(studentBroadcast.element.groupId).toBe("grp-2");
+
+    const [ungrouped] = await teacherSock.send("element.update", {
+      id: "el-ga",
+      patch: { groupId: null },
+      baseVersion: 1,
+    });
+    expect(ungrouped).toMatchObject({ ok: true, element: { id: "el-ga" } });
+    expect((ungrouped as MutOk).element?.groupId).toBeUndefined();
+  });
+
+  it("rejects a malformed groupId on create and patch", async () => {
+    await joinSocket(studentSock);
+    const [badCreate] = await studentSock.send("element.create", {
+      element: { ...sticky("el-bad-group", STUDENT.id), groupId: "has space" },
+    });
+    expect(badCreate).toEqual({ ok: false, error: "validation_error" });
+
+    await createSticky(studentSock, "el-bad-patch");
+    const [badPatch] = await studentSock.send("element.update", {
+      id: "el-bad-patch",
+      patch: { groupId: "__proto__" },
+      baseVersion: 1,
+    });
+    expect(badPatch).toEqual({ ok: false, error: "validation_error" });
+  });
+
+  it("locks a whole group: students get silhouette hints, no content, and cannot edit or drive widgets", async () => {
+    await joinSocket(teacherSock);
+    await joinSocket(studentSock);
+    const [createdSticky] = await teacherSock.send("element.create", {
+      element: {
+        ...createElement("sticky", { id: "el-gs", boardId: BOARD, createdBy: TEACHER.id, x: 0, y: 0, data: { text: "secret", color: "yellow" } }),
+        groupId: "grp-lock",
+      },
+    });
+    expect(createdSticky).toMatchObject({ ok: true });
+    const [createdShape] = await teacherSock.send("element.create", {
+      element: {
+        ...createElement("shape", {
+          id: "el-gp",
+          boardId: BOARD,
+          createdBy: TEACHER.id,
+          x: 200,
+          y: 0,
+          w: 160,
+          h: 80,
+          data: { shape: "ellipse", fill: "#ffffff", stroke: "#111827", strokeWidth: 2, radius: 12 },
+        }),
+        groupId: "grp-lock",
+      },
+    });
+    expect(createdShape).toMatchObject({ ok: true });
+    const [createdArrow] = await teacherSock.send("element.create", {
+      element: {
+        ...createElement("arrow", {
+          id: "el-ga2",
+          boardId: BOARD,
+          createdBy: TEACHER.id,
+          x: 0,
+          y: 220,
+          data: { points: [0, 0, 80, 40], stroke: "#111827", strokeWidth: 2, arrowhead: "end" },
+        }),
+        groupId: "grp-lock",
+      },
+    });
+    expect(createdArrow).toMatchObject({ ok: true });
+
+    for (const id of ["el-gs", "el-gp", "el-ga2"]) {
+      const [locked] = await teacherSock.send("element.update", {
+        id,
+        patch: { data: { locked: true } },
+        baseVersion: 1,
+      });
+      expect(locked).toMatchObject({ ok: true });
+    }
+
+    const updates = studentSock.payloads("element.updated") as { element: Element }[];
+    const stickyView = updates.find((entry) => entry.element.id === "el-gs")?.element;
+    expect(stickyView?.data).toEqual({ locked: true });
+    const shapeView = updates.find((entry) => entry.element.id === "el-gp")?.element;
+    expect(shapeView?.data).toEqual({ locked: true, shape: "ellipse", radius: 12 });
+    expect(shapeView?.data).not.toHaveProperty("fill");
+    const arrowView = updates.find((entry) => entry.element.id === "el-ga2")?.element;
+    expect(arrowView?.data).toEqual({ locked: true, points: [0, 0, 80, 40] });
+
+    // Students see the group id on every member and cannot edit, delete or group them.
+    expect(stickyView?.groupId).toBe("grp-lock");
+    const [edit] = await studentSock.send("element.update", {
+      id: "el-gs",
+      patch: { data: { text: "hacked" } },
+      baseVersion: 2,
+    });
+    expect(edit).toEqual({ ok: false, error: "forbidden" });
+    const [regroup] = await studentSock.send("element.update", {
+      id: "el-gs",
+      patch: { groupId: null },
+      baseVersion: 2,
+    });
+    expect(regroup).toEqual({ ok: false, error: "forbidden" });
+    const [remove] = await studentSock.send("element.delete", { id: "el-gs" });
+    expect(remove).toEqual({ ok: false, error: "forbidden" });
+
+    // The teacher still gets the full data and the group id back.
+    const fullShape = teacherSock.payloads("element.updated", "emitted").find(
+      (payload) => (payload as { element: Element }).element.id === "el-gp",
+    ) as { element: Element };
+    expect(fullShape.element.data).toMatchObject({ shape: "ellipse", fill: "#ffffff", locked: true });
+  });
+
+  it("refuses widget controls and responses on a locked widget for students", async () => {
+    await joinSocket(teacherSock);
+    await joinSocket(studentSock);
+    const timer = createElement("timer", { id: "el-gtimer", boardId: BOARD, createdBy: TEACHER.id, x: 0, y: 0 });
+    const [created] = await teacherSock.send("element.create", { element: timer });
+    expect(created).toMatchObject({ ok: true });
+    await teacherSock.send("element.update", { id: "el-gtimer", patch: { data: { locked: true } }, baseVersion: 1 });
+
+    const [control] = await studentSock.send("widget.control", { elementId: "el-gtimer", action: { type: "timer.start" } });
+    expect(control).toEqual({ ok: false, error: "forbidden" });
+  });
+});

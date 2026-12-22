@@ -45,7 +45,9 @@ export const DEFAULT_SIZE: Record<ElementKind, { w: number; h: number }> = {
 const IMAGE_DEFAULT_WIDTH = 320;
 const DUPLICATE_OFFSET = 16;
 const MAX_DATA_BYTES = 128 * 1024;
-const PATCH_KEYS: Record<string, true> = { x: true, y: true, w: true, h: true, z: true, data: true };
+const PATCH_KEYS: Record<string, true> = { x: true, y: true, w: true, h: true, z: true, data: true, groupId: true };
+const GROUP_ID_RE = /^[A-Za-z0-9_-]{1,64}$/;
+const RESERVED_IDS = new Set(["__proto__", "constructor", "prototype"]);
 
 function defaultData(kind: ElementKind): Element["data"] {
   switch (kind) {
@@ -186,6 +188,12 @@ export function validatePatch(patch: unknown): PatchValidation {
   if (z !== undefined && (typeof z !== "number" || !Number.isInteger(z))) {
     return invalid("z must be an integer");
   }
+  const groupId = record["groupId"];
+  if (groupId !== undefined && groupId !== null) {
+    if (typeof groupId !== "string" || !GROUP_ID_RE.test(groupId) || RESERVED_IDS.has(groupId)) {
+      return invalid("groupId must match [A-Za-z0-9_-]{1,64}");
+    }
+  }
   const data = record["data"];
   if (data !== undefined) {
     if (typeof data !== "object" || data === null || Array.isArray(data)) {
@@ -225,12 +233,18 @@ export function applyPatch(element: Element, patch: ElementPatch): Element {
     w: patch.w ?? element.w,
     h: patch.h ?? element.h,
   });
-  return {
+  const next = {
     ...element,
     ...geometry,
     z: patch.z ?? element.z,
     data: patch.data ? { ...(element.data as Record<string, unknown>), ...patch.data } : element.data,
   } as Element;
+  if (patch.groupId === undefined) return next;
+  if (patch.groupId === null) {
+    delete next.groupId;
+    return next;
+  }
+  return { ...next, groupId: patch.groupId };
 }
 
 export function nextZ(elements: readonly Element[]): number {

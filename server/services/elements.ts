@@ -47,7 +47,7 @@ const ELEMENT_KINDS: Record<ElementKind, true> = {
   timer: true,
 };
 
-const PATCH_KEYS: Record<string, true> = { x: true, y: true, w: true, h: true, z: true, data: true };
+const PATCH_KEYS: Record<string, true> = { x: true, y: true, w: true, h: true, z: true, data: true, groupId: true };
 const GEOMETRY_KEYS = ["x", "y", "w", "h", "z"] as const;
 
 function isElementKind(value: unknown): value is ElementKind {
@@ -201,6 +201,18 @@ function assertElementId(value: unknown): asserts value is string {
   }
 }
 
+/** Optional group membership: a valid id, or null/absent for ungrouped. */
+function normalizeGroupId(value: unknown): string | undefined {
+  if (value === undefined || value === null) return undefined;
+  if (typeof value !== "string" || !ELEMENT_ID_RE.test(value)) {
+    throw new ApiError("validation_error", "groupId must match [A-Za-z0-9_-]{1,64}");
+  }
+  if (value === "__proto__" || value === "constructor" || value === "prototype") {
+    throw new ApiError("validation_error", "groupId is reserved");
+  }
+  return value;
+}
+
 /** Client-supplied element → server-authored element: identity, geometry and version are assigned here; rev is stamped after validation. */
 async function toNewElement(
   raw: Element,
@@ -222,14 +234,17 @@ async function toNewElement(
   validateStrokeData(raw.kind, data);
   validateImageData(raw.kind, data);
   if (!can(scope.role, "element:lock")) delete data["locked"];
+  const groupId = normalizeGroupId(raw.groupId);
+  const { groupId: _rawGroupId, ...rest } = raw as Element & { groupId?: unknown };
   return {
-    ...raw,
+    ...rest,
     x,
     y,
     w,
     h,
     z,
     data,
+    ...(groupId === undefined ? {} : { groupId }),
     boardId: scope.boardId,
     createdBy: scope.userId,
     version: 1,
@@ -254,6 +269,10 @@ function validatePatch(patch: ElementPatch): ElementPatch {
   if (result.w !== undefined && result.w <= 0) throw new ApiError("validation_error", "w must be positive");
   if (result.h !== undefined && result.h <= 0) throw new ApiError("validation_error", "h must be positive");
   if (patch.data !== undefined) result.data = validateData(patch.data, "data");
+  if (patch.groupId !== undefined) {
+    const groupId = normalizeGroupId(patch.groupId);
+    result.groupId = groupId ?? null;
+  }
   return result;
 }
 
@@ -418,6 +437,10 @@ async function updateElementOnce(input: {
     rev: 0,
     updatedAt: now,
   } as Element;
+  if (patch.groupId !== undefined) {
+    if (patch.groupId === null) delete next.groupId;
+    else next.groupId = patch.groupId;
+  }
   const rev = await updateElementWithRev(next, current.version);
   if (rev === null) {
     // Either the row vanished or another writer bumped it; re-read to tell the two apart.

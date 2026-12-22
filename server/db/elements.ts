@@ -35,6 +35,7 @@ export async function insertElementRow(element: Element, conn: Db = db): Promise
       h: element.h,
       z: element.z,
       data: element.data,
+      group_id: element.groupId ?? null,
       created_by: element.createdBy,
       version: element.version,
       rev: element.rev,
@@ -55,6 +56,7 @@ export async function saveElementRow(element: Element, conn: Db = db): Promise<v
       h: element.h,
       z: element.z,
       data: element.data,
+      group_id: element.groupId ?? null,
       version: element.version,
       rev: element.rev,
       deleted: element.deleted,
@@ -98,7 +100,8 @@ export async function findBoardElementAccess(
     conn,
     `SELECT b.id, b.title, b.owner_id, b.rev, b.created_at, b.updated_at, m.role AS member_role,
             e.id AS e_id, e.board_id AS e_board_id, e.kind AS e_kind, e.x AS e_x, e.y AS e_y, e.w AS e_w,
-            e.h AS e_h, e.z AS e_z, e.data AS e_data, e.created_by AS e_created_by, e.version AS e_version,
+            e.h AS e_h, e.z AS e_z, e.data AS e_data, e.group_id AS e_group_id,
+            e.created_by AS e_created_by, e.version AS e_version,
             e.rev AS e_rev, e.deleted AS e_deleted, e.created_at AS e_created_at, e.updated_at AS e_updated_at
        FROM boards b
        LEFT JOIN board_members m ON m.board_id = b.id AND m.user_id = $3
@@ -120,6 +123,7 @@ export async function findBoardElementAccess(
           h: row.e_h as number,
           z: row.e_z as number,
           data: row.e_data as Record<string, unknown> | string,
+          group_id: row.e_group_id as string | null,
           created_by: row.e_created_by as string,
           version: row.e_version as number,
           rev: row.e_rev as number,
@@ -170,17 +174,19 @@ export async function insertElementsWithRev(
     h: element.h,
     z: element.z,
     data: element.data,
+    group_id: element.groupId ?? null,
   }));
   const row = await rawOne<{ rev: number; inserted: string | number }>(
     conn,
     `WITH bumped AS (
        UPDATE boards SET rev = rev + 1, updated_at = $3 WHERE id = $1 AND deleted_at IS NULL RETURNING rev
      ), inserted AS (
-       INSERT INTO elements (id, board_id, kind, x, y, w, h, z, data, created_by, version, rev, deleted, created_at, updated_at)
-       SELECT t.id, $1, t.kind, t.x, t.y, t.w, t.h, t.z, t.data, $2, 1, bumped.rev, FALSE, $3, $3
+       INSERT INTO elements (id, board_id, kind, x, y, w, h, z, data, group_id, created_by, version, rev, deleted, created_at, updated_at)
+       SELECT t.id, $1, t.kind, t.x, t.y, t.w, t.h, t.z, t.data, t.group_id, $2, 1, bumped.rev, FALSE, $3, $3
          FROM bumped,
               jsonb_to_recordset($4::jsonb) AS t(id text, kind text, x double precision, y double precision,
-                                                  w double precision, h double precision, z integer, data jsonb)
+                                                  w double precision, h double precision, z integer, data jsonb,
+                                                  group_id text)
        RETURNING 1
      )
      SELECT bumped.rev, (SELECT COUNT(*) FROM inserted) AS inserted FROM bumped`,
@@ -213,7 +219,7 @@ export async function updateElementWithRev(
      ), updated AS (
        UPDATE elements
           SET x = $4, y = $5, w = $6, h = $7, z = $8, data = $9::jsonb, version = $10, rev = bumped.rev,
-              deleted = $11, updated_at = $3
+              deleted = $11, group_id = $13, updated_at = $3
          FROM bumped
         WHERE elements.id = $1 AND elements.board_id = $2 AND elements.version = $12
        RETURNING elements.id
@@ -232,6 +238,7 @@ export async function updateElementWithRev(
       element.version,
       element.deleted,
       expectedVersion,
+      element.groupId ?? null,
     ],
   );
   return row ? Number(row.rev) : null;

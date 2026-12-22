@@ -18,6 +18,7 @@ import { useUiStore } from "@/store/uiStore";
 import { setSurface, surfaceOrigin, useViewportStore } from "@/store/viewportStore";
 import { DrawingPreview } from "./DrawingPreview";
 import { GuidesOverlay } from "./GuidesOverlay";
+import { LockedGroupOverlay } from "./LockedGroupOverlay";
 import { MarqueeRect } from "./MarqueeRect";
 import { stackWithOverlays } from "./overlayOrder";
 import { SelectionFrame } from "./SelectionOverlay";
@@ -241,6 +242,7 @@ export function BoardCanvas() {
             />
           ),
         )}
+        <LockedGroupOverlay elements={elements} role={role} />
         {selectedText ? <SelectedTextToolbar element={selectedText} /> : null}
         {textEditing ? <TextEditor key={textEditing.id} element={textEditing} /> : null}
         <DrawingPreview />

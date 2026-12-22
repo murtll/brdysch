@@ -22,6 +22,7 @@ export interface ElementRow {
   h: number;
   z: number;
   data: Record<string, unknown> | string;
+  group_id?: string | null;
   created_by: string;
   version: number;
   rev: number;
@@ -48,6 +49,7 @@ export function rowToElement(row: ElementRow): Element {
     version: Number(row.version),
     rev: Number(row.rev),
     deleted: row.deleted === true || Number(row.deleted) === 1,
+    ...(typeof row.group_id === "string" && row.group_id.length > 0 ? { groupId: row.group_id } : {}),
     createdAt: Number(row.created_at),
     updatedAt: Number(row.updated_at),
   } as Element;

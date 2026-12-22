@@ -280,6 +280,15 @@ export async function duplicateBoard(
           .execute();
       }
       if (sourceElements.length > 0) {
+        // Group ids are per-board identifiers: the copy gets fresh ones so its groups stay independent.
+        const groupIds = new Map<string, string>();
+        const remapGroup = (groupId: string): string => {
+          const existing = groupIds.get(groupId);
+          if (existing !== undefined) return existing;
+          const fresh = newId();
+          groupIds.set(groupId, fresh);
+          return fresh;
+        };
         const payload = sourceElements.map((element) => {
           const elementId = newId();
           const data = remapUploads(resetWidgetForCopy(element), {
@@ -295,13 +304,15 @@ export async function duplicateBoard(
             h: element.h,
             z: element.z,
             data,
+            group_id: element.groupId === undefined ? null : remapGroup(element.groupId),
           };
         });
         await query(
-          `INSERT INTO elements (id, board_id, kind, x, y, w, h, z, data, created_by, version, rev, deleted, created_at, updated_at)
-           SELECT t.id, $1, t.kind, t.x, t.y, t.w, t.h, t.z, t.data, $2, 1, 1, FALSE, $3, $3
+          `INSERT INTO elements (id, board_id, kind, x, y, w, h, z, data, group_id, created_by, version, rev, deleted, created_at, updated_at)
+           SELECT t.id, $1, t.kind, t.x, t.y, t.w, t.h, t.z, t.data, t.group_id, $2, 1, 1, FALSE, $3, $3
              FROM jsonb_to_recordset($4::jsonb) AS t(id text, kind text, x double precision, y double precision,
-                                                     w double precision, h double precision, z integer, data jsonb)`,
+                                                     w double precision, h double precision, z integer, data jsonb,
+                                                     group_id text)`,
           [newBoardId, userId, now, JSON.stringify(payload)],
           client,
         );

@@ -1259,6 +1259,7 @@ describe("server app", () => {
         elements: [
           {
             id: "dup-sticky",
+            groupId: "grp-dup",
             boardId: sourceId,
             kind: "sticky",
             x: 10,
@@ -1276,6 +1277,7 @@ describe("server app", () => {
           },
           {
             id: "dup-image",
+            groupId: "grp-dup",
             boardId: sourceId,
             kind: "image",
             x: 40,
@@ -1362,6 +1364,9 @@ describe("server app", () => {
     const copiedElements = (copiedList.json() as { elements: Element[] }).elements;
     expect(copiedElements).toHaveLength(2);
     expect(copiedElements.map((element) => element.id)).not.toContain("dup-sticky");
+    // Groups are copied under a fresh id shared by the copied members.
+    expect(copiedElements.every((element) => element.groupId !== undefined && element.groupId !== "grp-dup")).toBe(true);
+    expect(new Set(copiedElements.map((element) => element.groupId)).size).toBe(1);
     const copiedImage = copiedElements.find((element) => element.kind === "image");
     const copiedUrl = (copiedImage?.data as { url: string }).url;
     expect(copiedUrl).not.toBe(upload.url);

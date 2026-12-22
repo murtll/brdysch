@@ -1,5 +1,6 @@
 import type { Vec2 } from "@shared/canvas";
-import { applyPatch, createElement, duplicateElement, nextZ, sortByZ } from "@shared/elements";
+import { applyPatch, createElement, duplicateElement, isElementLocked, nextZ, sortByZ } from "@shared/elements";
+import { expandSelection, selectionGroupId } from "@shared/groups";
 import { can } from "@shared/permissions";
 import type { JoinAck, MutAck } from "@shared/socket";
 import type { ApiErrorCode, Board, BoardBackground, Element, ElementKind, ElementPatch, Id, Role } from "@shared/types";
@@ -48,6 +49,9 @@ export interface BoardStore {
   pasteAt(world: Vec2): void;
   bringToFront(ids: Id[]): void;
   sendToBack(ids: Id[]): void;
+  /** Puts the selected top-level elements into one new group; a selection of one group ungroups it. */
+  groupSelected(): void;
+  ungroupSelected(): void;
   setConnection(c: BoardStore["connection"]): void;
 }
 
@@ -58,9 +62,17 @@ function withoutSelection(state: BoardStore, ids: readonly Id[]): Pick<BoardStor
   };
 }
 
-function placedCopy(source: Element, boardId: Id, userId: Id, x: number, y: number, z: number): Element {
+function placedCopy(
+  source: Element,
+  boardId: Id,
+  userId: Id,
+  x: number,
+  y: number,
+  z: number,
+  groupId?: Id,
+): Element {
   const now = Date.now();
-  return {
+  const copy = {
     ...source,
     id: crypto.randomUUID(),
     boardId,
@@ -75,6 +87,26 @@ function placedCopy(source: Element, boardId: Id, userId: Id, x: number, y: numb
     updatedAt: now,
     data: { ...(source.data as Record<string, unknown>) },
   } as Element;
+  if (groupId !== undefined) copy.groupId = groupId;
+  else delete copy.groupId;
+  return copy;
+}
+
+function copyGroupId(): Id {
+  return crypto.randomUUID().replace(/-/g, "");
+}
+
+/** Maps each source group with at least two copied members to a fresh id; lone members come out ungrouped. */
+function remapGroups(copied: readonly Element[]): Map<Id, Id> {
+  const counts = new Map<Id, number>();
+  for (const element of copied) {
+    if (element.groupId !== undefined) counts.set(element.groupId, (counts.get(element.groupId) ?? 0) + 1);
+  }
+  const remapped = new Map<Id, Id>();
+  for (const [groupId, count] of counts) {
+    if (count > 1) remapped.set(groupId, copyGroupId());
+  }
+  return remapped;
 }
 
 // While a local drag/resize gesture or its final commit ack is in flight, server echoes for those
@@ -248,7 +280,10 @@ export const useBoardStore = create<BoardStore>((set, get) => {
         role: ack.role,
         rev: ack.rev,
         elements,
-      selectedIds: state.selectedIds.filter((id) => id in elements),
+        selectedIds: state.selectedIds.filter((id) => {
+          const element = elements[id];
+          return element !== undefined && (can(ack.role, "element:lock") || !isElementLocked(element));
+        }),
         editingId: state.editingId !== null && state.editingId in elements ? state.editingId : null,
         status: "ready",
         error: null,
@@ -274,6 +309,9 @@ export const useBoardStore = create<BoardStore>((set, get) => {
           return { elements, rev: nextRev, ...withoutSelection(state, [element.id]) };
         }
         elements[element.id] = element;
+        if (isElementLocked(element) && !can(state.role, "element:lock")) {
+          return { elements, rev: nextRev, ...withoutSelection(state, [element.id]) };
+        }
         return { elements, rev: nextRev };
       });
     },
@@ -287,14 +325,41 @@ export const useBoardStore = create<BoardStore>((set, get) => {
       });
     },
 
-    setSelection: (ids) => set({ selectedIds: [...new Set(ids)] }),
+    setSelection: (ids) =>
+      set((state) => ({
+        selectedIds: expandSelection(
+          Object.values(state.elements),
+          ids,
+          (element) => can(state.role, "element:lock") || !isElementLocked(element),
+        ),
+      })),
 
     toggleSelection: (id) =>
-      set((state) => ({
-        selectedIds: state.selectedIds.includes(id)
-          ? state.selectedIds.filter((existing) => existing !== id)
-          : [...state.selectedIds, id],
-      })),
+      set((state) => {
+        const target = state.elements[id];
+        if (target === undefined) return state;
+        const elements = Object.values(state.elements).filter(
+          (element) => can(state.role, "element:lock") || !isElementLocked(element),
+        );
+        const dropped = new Set<Id>([id]);
+        if (target.groupId !== undefined) {
+          for (const element of elements) {
+            if (element.groupId === target.groupId) dropped.add(element.id);
+          }
+        }
+        if (state.selectedIds.includes(id)) {
+          return { selectedIds: state.selectedIds.filter((existing) => !dropped.has(existing)) };
+        }
+        const next = [...state.selectedIds];
+        const selected = new Set(next);
+        for (const member of dropped) {
+          if (!selected.has(member)) {
+            next.push(member);
+            selected.add(member);
+          }
+        }
+        return { selectedIds: next };
+      }),
 
     clearSelection: () => set({ selectedIds: [], editingId: null }),
 
@@ -436,9 +501,17 @@ export const useBoardStore = create<BoardStore>((set, get) => {
       if (state.connection !== "online" || !can(state.role, "element:create")) return;
 
       let z = nextZ(Object.values(state.elements));
-      const copies = sortByZ(selectSelectedElements(state)).map((element) =>
-        duplicateElement(element, { id: crypto.randomUUID(), createdBy: user.id, z: z++ }),
-      );
+      const selected = selectSelectedElements(state);
+      const groupIds = remapGroups(selected);
+      const copies = sortByZ(selected).map((element) => {
+        const copy = duplicateElement(element, { id: crypto.randomUUID(), createdBy: user.id, z: z++ });
+        const groupId = groupIds.get(element.groupId ?? "");
+        if (groupId === undefined) {
+          delete copy.groupId;
+          return copy;
+        }
+        return { ...copy, groupId };
+      });
       const elements = { ...state.elements };
       for (const copy of copies) elements[copy.id] = copy;
       set({ elements, selectedIds: copies.map((copy) => copy.id) });
@@ -462,8 +535,17 @@ export const useBoardStore = create<BoardStore>((set, get) => {
 
       const origin = topLeftOf(source);
       let z = nextZ(Object.values(state.elements));
+      const groupIds = remapGroups(source);
       const placed = source.map((element) =>
-        placedCopy(element, boardId, user.id, element.x - origin.x + world.x, element.y - origin.y + world.y, z++),
+        placedCopy(
+          element,
+          boardId,
+          user.id,
+          element.x - origin.x + world.x,
+          element.y - origin.y + world.y,
+          z++,
+          groupIds.get(element.groupId ?? ""),
+        ),
       );
       const ids = placed.map((element) => element.id);
       const elements = { ...state.elements };
@@ -506,6 +588,26 @@ export const useBoardStore = create<BoardStore>((set, get) => {
       if (selected.length === 0) return;
       let z = Math.min(...Object.values(state.elements).map((element) => element.z)) - 1;
       for (const element of sortByZ(selected).reverse()) get().patchElement(element.id, { z: z-- });
+    },
+
+    groupSelected: () => {
+      const state = get();
+      if (state.connection !== "online" || !can(state.role, "element:update")) return;
+      const selected = selectSelectedElements(state);
+      if (selected.length < 2) return;
+      const groupId = copyGroupId();
+      // Selected members of another group are pulled into the new group; their old group keeps the rest.
+      for (const element of selected) get().patchElement(element.id, { groupId });
+    },
+
+    ungroupSelected: () => {
+      const state = get();
+      if (state.connection !== "online" || !can(state.role, "element:update")) return;
+      const selected = selectSelectedElements(state);
+      const lone = selected.length === 1 ? selected[0]?.groupId : undefined;
+      const groupId = selectionGroupId(selected) ?? lone ?? null;
+      if (groupId === null) return;
+      for (const element of selected) get().patchElement(element.id, { groupId: null });
     },
 
     setConnection: (connection) => set({ connection }),
