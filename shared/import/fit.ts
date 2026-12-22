@@ -5,18 +5,17 @@
 // The caller supplies a measurement function (canvas measureText in the browser, a stub in tests).
 
 import { isFontFamilyId, type FontFamilyId } from "../fonts";
-import { parseRuns } from "../richtext";
+import {
+  DEFAULT_TEXT_LINE_HEIGHT,
+  countWrappedLines,
+  rangeWidth,
+  type TextMeasure,
+  type TextMeasureStyle,
+} from "../textMeasure";
 import type { ImportedElement } from "./types";
 
-export interface TextMeasureStyle {
-  fontSize: number;
-  bold: boolean;
-  italic: boolean;
-  fontFamily?: FontFamilyId;
-}
-
-/** Pixel width of `text` at the given style; mirrors CSS `measureText` for our text font stack. */
-export type TextMeasure = (text: string, style: TextMeasureStyle) => number;
+export type { TextMeasure, TextMeasureStyle };
+export { countWrappedLines, rangeWidth };
 
 const MIN_FONT_SIZE = 4;
 const EPSILON = 0.01;
@@ -36,86 +35,10 @@ function textData(element: ImportedElement): TextData | null {
   const text = typeof data["text"] === "string" ? data["text"] : "";
   if (text.length === 0) return null;
   const fontSize = typeof data["fontSize"] === "number" && data["fontSize"] > 0 ? data["fontSize"] : 16;
-  const lineHeight = typeof data["lineHeight"] === "number" && data["lineHeight"] >= 1 ? data["lineHeight"] : 1.35;
+  const lineHeight =
+    typeof data["lineHeight"] === "number" && data["lineHeight"] >= 1 ? data["lineHeight"] : DEFAULT_TEXT_LINE_HEIGHT;
   const fontFamily = isFontFamilyId(data["fontFamily"]) ? data["fontFamily"] : undefined;
   return { text, fontSize, marks: data["marks"], nowrap: data["nowrap"] === true, lineHeight, fontFamily };
-}
-
-/** Width of the character range [from, to) taking per-run bold/italic styles into account. */
-export function rangeWidth(
-  text: string,
-  marks: unknown,
-  from: number,
-  to: number,
-  fontSize: number,
-  measure: TextMeasure,
-  fontFamily?: FontFamilyId,
-): number {
-  if (to <= from) return 0;
-  const runs = parseRuns(text, Array.isArray(marks) ? marks : []);
-  let width = 0;
-  let cursor = 0;
-  for (const run of runs) {
-    const runStart = cursor;
-    const runEnd = cursor + run.text.length;
-    cursor = runEnd;
-    const start = Math.max(from, runStart);
-    const end = Math.min(to, runEnd);
-    if (end <= start) continue;
-    width += measure(text.slice(start, end), {
-      fontSize,
-      bold: run.bold,
-      italic: run.italic,
-      ...(fontFamily === undefined ? {} : { fontFamily }),
-    });
-  }
-  return width;
-}
-
-export function countWrappedLines(
-  text: string,
-  marks: unknown,
-  maxWidth: number,
-  fontSize: number,
-  measure: TextMeasure,
-  fontFamily?: FontFamilyId,
-): number {
-  if (text.length === 0) return 1;
-  const wordBreaks = /[^\s\u2014\u2013-]+|\s+/g;
-  let lines = 0;
-  let offset = 0;
-  for (const paragraph of text.split("\n")) {
-    const paragraphStart = offset;
-    offset += paragraph.length + 1;
-    if (paragraph.length === 0) {
-      lines += 1;
-      continue;
-    }
-    let lineStart = paragraphStart;
-    let count = 1;
-    let match: RegExpExecArray | null;
-    wordBreaks.lastIndex = 0;
-    while ((match = wordBreaks.exec(paragraph)) !== null) {
-      const tokenStart = paragraphStart + match.index;
-      const tokenEnd = tokenStart + match[0].length;
-      if (match[0].trim().length === 0) continue;
-      const width = rangeWidth(text, marks, lineStart, tokenEnd, fontSize, measure, fontFamily);
-      if (width <= maxWidth + EPSILON || lineStart === tokenStart) {
-        if (lineStart === tokenStart && width > maxWidth + EPSILON) {
-          // A single token wider than the box breaks anywhere (CSS break-words).
-          const tokenWidth = rangeWidth(text, marks, tokenStart, tokenEnd, fontSize, measure, fontFamily);
-          count += Math.max(0, Math.ceil(tokenWidth / maxWidth) - 1);
-        }
-        continue;
-      }
-      lineStart = tokenStart;
-      count += 1;
-      const tokenWidth = rangeWidth(text, marks, tokenStart, tokenEnd, fontSize, measure, fontFamily);
-      if (tokenWidth > maxWidth + EPSILON) count += Math.ceil(tokenWidth / maxWidth) - 1;
-    }
-    lines += count;
-  }
-  return lines;
 }
 
 function fits(

@@ -8,6 +8,7 @@ import { create } from "zustand";
 import { createElementsBatch, getBoard, getElements, updateBoardBackground } from "@/api/boards";
 import { describeApiError, errorCodeOf } from "@/api/client";
 import { getClipboard, setClipboard } from "@/lib/clipboard";
+import { withAutoTextSize } from "@/lib/textSize";
 import { emitElementCreate, emitElementDelete, emitElementUpdate } from "@/realtime/socket";
 import { useAuthStore } from "@/store/authStore";
 import { useUiStore } from "@/store/uiStore";
@@ -131,6 +132,36 @@ function remapGroups(copied: readonly Element[]): Map<Id, Id> {
 // ids must not snap the element back to an older intermediate position.
 let gestureIds: ReadonlySet<Id> = new Set<Id>();
 const pendingGestureCommits = new Map<Id, number>();
+// Patches for one element are sent one at a time: the server merges asynchronously and retries
+// stale CAS writes, so two in-flight text patches could otherwise land out of order. A burst of
+// live keystrokes collapses into its latest state while a send is in flight.
+interface PatchJob {
+  patch: ElementPatch;
+  live: boolean;
+  /** Local state before this job; restored unless a newer optimistic state superseded it. */
+  snapshot: Element;
+  optimistic: Element;
+}
+
+interface PatchQueue {
+  running: boolean;
+  jobs: PatchJob[];
+  /** Latest server-confirmed element, adopted only if local optimists did not move past it. */
+  confirmed: Element | null;
+  /** Last optimistic element we set locally; a mismatch means newer local edits exist. */
+  optimistic: Element | null;
+  ackedVersion: number | null;
+}
+
+const patchQueues = new Map<Id, PatchQueue>();
+
+function mergePatch(base: ElementPatch, next: ElementPatch): ElementPatch {
+  return {
+    ...base,
+    ...next,
+    data: base.data === undefined && next.data === undefined ? undefined : { ...(base.data ?? {}), ...(next.data ?? {}) },
+  };
+}
 
 export function setGestureIds(ids: readonly Id[]): void {
   gestureIds = new Set(ids);
@@ -166,6 +197,55 @@ export const useBoardStore = create<BoardStore>((set, get) => {
     if (!ack.ok) return;
     if (ack.element) get().upsertElement(ack.element, ack.rev);
     else set((state) => ({ rev: Math.max(state.rev, ack.rev) }));
+  };
+
+  const drainPatchQueue = (id: Id) => {
+    const queue = patchQueues.get(id);
+    if (!queue || queue.running) return;
+    const job = queue.jobs.shift();
+    if (job === undefined) {
+      patchQueues.delete(id);
+      // Adopt the server element only when the local state is still the one it confirmed;
+      // otherwise newer local edits (or another queue's patch) win.
+      if (queue.confirmed !== null && get().elements[id] === queue.optimistic) {
+        get().upsertElement(queue.confirmed, queue.confirmed.rev);
+      }
+      return;
+    }
+    queue.running = true;
+    // The server-confirmed version is the latest one we know landed; local optimistic state
+    // keeps the old version because applyPatch does not bump it.
+    const baseVersion = queue.ackedVersion ?? get().elements[id]?.version ?? 1;
+    void emitElementUpdate(id, job.patch, baseVersion).then((ack) => {
+      queue.running = false;
+      if (ack.ok) {
+        queue.ackedVersion = ack.element?.version ?? queue.ackedVersion;
+        queue.confirmed = ack.element ?? null;
+        set((now) => (ack.rev > now.rev ? { rev: ack.rev } : now));
+      } else {
+        restoreElement(job.snapshot, job.optimistic);
+        if (queue.optimistic === job.optimistic) queue.optimistic = job.snapshot;
+        if (!job.live) toastRejection(ack.error);
+      }
+      drainPatchQueue(id);
+    });
+  };
+
+  const enqueuePatch = (id: Id, job: PatchJob) => {
+    let queue = patchQueues.get(id);
+    if (!queue) {
+      queue = { running: false, jobs: [], confirmed: null, optimistic: null, ackedVersion: null };
+      patchQueues.set(id, queue);
+    }
+    queue.optimistic = job.optimistic;
+    const last = queue.jobs[queue.jobs.length - 1];
+    if (job.live && last?.live) {
+      last.patch = mergePatch(last.patch, job.patch);
+      last.optimistic = job.optimistic;
+    } else {
+      queue.jobs.push(job);
+    }
+    drainPatchQueue(id);
   };
 
   // A rejected mutation rolled back locally must not survive as a phantom (or stay missing).
@@ -226,6 +306,7 @@ export const useBoardStore = create<BoardStore>((set, get) => {
       const sameBoard = get().boardId === boardId && get().status === "ready";
       if (!sameBoard) {
         pendingGestureCommits.clear();
+        patchQueues.clear();
         set({
           boardId,
           board: null,
@@ -319,6 +400,10 @@ export const useBoardStore = create<BoardStore>((set, get) => {
         if ((gestureIds.has(element.id) || (pendingGestureCommits.get(element.id) ?? 0) > 0) && !element.deleted) {
           return state;
         }
+        if (patchQueues.has(element.id) && !element.deleted) {
+          const nextRev = rev === undefined ? state.rev : Math.max(state.rev, rev);
+          return nextRev === state.rev ? state : { rev: nextRev };
+        }
         const existing = state.elements[element.id];
         const nextRev = rev === undefined ? state.rev : Math.max(state.rev, rev);
         if (existing && element.rev < existing.rev) {
@@ -338,6 +423,7 @@ export const useBoardStore = create<BoardStore>((set, get) => {
     },
 
     removeElement: (id) => {
+      patchQueues.delete(id);
       set((state) => {
         if (!(id in state.elements)) return state;
         const elements = { ...state.elements };
@@ -451,20 +537,12 @@ export const useBoardStore = create<BoardStore>((set, get) => {
       if (!current) return;
       if (state.connection !== "online" || !can(state.role, "element:update")) return;
 
-      const patched = applyPatch(current, patch);
+      const sized = withAutoTextSize(current, patch);
+      const patched = applyPatch(current, sized);
       set({ elements: { ...state.elements, [id]: patched } });
-      const settleAck = opts?.live
-        ? (ack: Parameters<typeof settle>[0]) => {
-            if (ack.ok) {
-              acceptAck(ack);
-              return;
-            }
-            // Live typing stays last-write-wins: a failed intermediate patch rolls back without a
-            // toast per keystroke, and the editor's final commit will retry or report the error.
-            restoreElement(current, patched);
-          }
-        : (ack: Parameters<typeof settle>[0]) => settle(ack, () => restoreElement(current, patched));
-      void emitElementUpdate(id, patch, current.version).then(settleAck);
+      // Every patch goes through the per-element queue: a live keystroke and the final blur
+      // commit must reach the server in the order they were made.
+      enqueuePatch(id, { patch: sized, live: opts?.live === true, snapshot: current, optimistic: patched });
     },
 
     previewPatches: (entries) => {

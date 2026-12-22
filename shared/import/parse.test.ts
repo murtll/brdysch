@@ -133,7 +133,7 @@ describe("UniDraw parser", () => {
     );
     const [one, wrap] = board.elements.filter((element) => element.kind === "text");
     expect(one?.data).toMatchObject({ nowrap: true, lineHeight: 1.1 });
-    expect(wrap?.data["nowrap"]).toBeUndefined();
+    expect(wrap?.data["nowrap"]).toBe(false);
     expect(wrap?.data).toMatchObject({ lineHeight: 1.6, text: "1. a\n2. b" });
     expect(wrap?.h).toBe(40);
   });

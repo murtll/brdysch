@@ -5,6 +5,7 @@ import {
   normalizeMarks,
   parseRuns,
   readRichText,
+  serializeEditable,
   stripColorMarks,
   toggleWholeTextStyle,
 } from "./richtext";
@@ -104,5 +105,47 @@ describe("whole-text formatting helpers", () => {
     };
     const stripped = stripColorMarks(value);
     expect(stripped).toEqual([{ start: 0, end: 5, bold: true }]);
+  });
+});
+
+
+describe("serializeEditable", () => {
+  const plain = { bold: false, italic: false, underline: false, strike: false, color: null };
+  const text = (value: string, style = plain) => ({ type: "text" as const, text: value, style });
+  const el = (tag: string, children: unknown[] = []) => ({
+    type: "element" as const,
+    tag,
+    children: children as never[],
+  });
+
+  it("keeps browser block line breaks as \\n (Enter produces <div> blocks)", () => {
+    const value = serializeEditable([text("first"), el("DIV", [text("second")]), el("DIV", [text("third")])]);
+    expect(value.text).toBe("first\nsecond\nthird");
+  });
+
+  it("turns <br> into a newline and ignores the trailing caret filler", () => {
+    expect(serializeEditable([text("a"), el("BR"), text("b")]).text).toBe("a\nb");
+    expect(serializeEditable([text("a"), el("BR")]).text).toBe("a");
+  });
+
+  it("keeps an explicit empty line from a block holding only <br>", () => {
+    expect(serializeEditable([el("DIV", [text("a")]), el("DIV", [el("BR")]), el("DIV", [text("b")])]).text).toBe(
+      "a\n\nb",
+    );
+  });
+
+  it("keeps inline styles as marks across blocks", () => {
+    const bold = { ...plain, bold: true };
+    const value = serializeEditable([text("plain "), text("bold", bold), el("DIV", [text("next", bold)])]);
+    expect(value.text).toBe("plain bold\nnext");
+    expect(value.marks).toEqual([
+      { start: 6, end: 10, bold: true },
+      { start: 11, end: 15, bold: true },
+    ]);
+  });
+
+  it("returns an empty value for an empty editor", () => {
+    expect(serializeEditable([])).toEqual({ text: "", marks: [] });
+    expect(serializeEditable([el("DIV", [el("BR")])]).text).toBe("");
   });
 });

@@ -277,3 +277,131 @@ export function legacyMarkdownToRich(text: string): RichTextValue {
   }
   return { text: plain, marks };
 }
+
+// ---------- contentEditable DOM tree → text + marks ----------
+
+export interface EditableTextStyle {
+  bold: boolean;
+  italic: boolean;
+  underline: boolean;
+  strike: boolean;
+  color: string | null;
+}
+
+export type EditableNode =
+  | { type: "text"; text: string; style: EditableTextStyle }
+  | { type: "element"; tag: string; children: EditableNode[] };
+
+const BLOCK_TAGS = new Set([
+  "DIV",
+  "P",
+  "LI",
+  "UL",
+  "OL",
+  "H1",
+  "H2",
+  "H3",
+  "H4",
+  "H5",
+  "H6",
+  "BLOCKQUOTE",
+  "PRE",
+  "SECTION",
+  "ARTICLE",
+  "HEADER",
+  "FOOTER",
+]);
+
+const PLAIN_EDITABLE_STYLE: EditableTextStyle = {
+  bold: false,
+  italic: false,
+  underline: false,
+  strike: false,
+  color: null,
+};
+
+function isBreakNode(node: EditableNode): boolean {
+  return node.type === "element" && node.tag.toUpperCase() === "BR";
+}
+
+function isBlockNode(node: EditableNode): boolean {
+  return node.type === "element" && BLOCK_TAGS.has(node.tag.toUpperCase());
+}
+
+/** A trailing <br> is the browser's caret filler for an empty line, not a line break of its own. */
+function withoutTrailingBreak(nodes: readonly EditableNode[]): EditableNode[] {
+  const last = nodes[nodes.length - 1];
+  return last !== undefined && isBreakNode(last) ? nodes.slice(0, -1) : [...nodes];
+}
+
+interface EditablePiece {
+  text: string;
+  style: EditableTextStyle;
+}
+
+function collectLines(raw: readonly EditableNode[]): EditablePiece[][] {
+  const nodes = withoutTrailingBreak(raw);
+  const lines: EditablePiece[][] = [];
+  let current: EditablePiece[] = [];
+  let trailingBreak = false;
+
+  const walk = (list: readonly EditableNode[]): void => {
+    for (const node of list) {
+      if (node.type === "text") {
+        if (node.text.length === 0) continue;
+        current.push({ text: node.text, style: node.style });
+        trailingBreak = false;
+        continue;
+      }
+      if (isBreakNode(node)) {
+        lines.push(current);
+        current = [];
+        trailingBreak = true;
+        continue;
+      }
+      if (isBlockNode(node)) {
+        if (current.length > 0) {
+          lines.push(current);
+          current = [];
+        }
+        for (const line of collectLines(node.children)) lines.push(line);
+        trailingBreak = false;
+        continue;
+      }
+      walk(node.children);
+    }
+  };
+
+  walk(nodes);
+  if (current.length > 0 || trailingBreak || lines.length === 0) lines.push(current);
+  return lines;
+}
+
+/**
+ * Serialises contentEditable children into plain text with `\n` line breaks, keeping per-run
+ * styles as marks. Enter creates <div>/<br> line boxes whose textContent has no newline, so
+ * block boundaries must become explicit line breaks here or committed text loses them.
+ */
+export function serializeEditable(nodes: readonly EditableNode[]): RichTextValue {
+  const lines = collectLines(nodes);
+  let text = "";
+  const marks: TextMark[] = [];
+  for (let index = 0; index < lines.length; index += 1) {
+    if (index > 0) text += "\n";
+    const line = lines[index] ?? [];
+    for (const piece of line) {
+      const start = text.length;
+      text += piece.text;
+      const style = piece.style ?? PLAIN_EDITABLE_STYLE;
+      if (!style.bold && !style.italic && !style.underline && !style.strike && style.color === null) continue;
+      const mark: TextMark = { start, end: text.length };
+      if (style.bold) mark.bold = true;
+      if (style.italic) mark.italic = true;
+      if (style.underline) mark.underline = true;
+      if (style.strike) mark.strike = true;
+      if (style.color !== null) mark.color = style.color;
+      marks.push(mark);
+    }
+  }
+  return { text, marks };
+}

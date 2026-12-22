@@ -224,7 +224,7 @@ function textElement(
       align: alignOf(style["ta"]),
       color,
       marks: rich.marks,
-      ...(wraps ? {} : { nowrap: true }),
+      nowrap: !wraps,
       lineHeight,
       ...font,
     },

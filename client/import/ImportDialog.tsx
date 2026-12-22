@@ -12,14 +12,14 @@ import { Button } from "@/components/Button";
 import { Select } from "@/components/Field";
 import { Modal } from "@/components/Modal";
 import { screenToWorld } from "@shared/canvas";
+import { canvasTextMeasure } from "@/lib/textSize";
 import { uploadMedia } from "@/media/uploadMedia";
 import { useAuthStore } from "@/store/authStore";
 import { useBoardStore } from "@/store/boardStore";
 import { useUiStore } from "@/store/uiStore";
 import { useViewportStore, viewportCenter, viewportSize } from "@/store/viewportStore";
-import { FONT_FAMILIES, fontFamilyStack } from "@shared/fonts";
+import { FONT_FAMILIES } from "@shared/fonts";
 import type { FontFamilyId } from "@shared/fonts";
-import type { TextMeasure } from "@shared/import/fit";
 import { importResultMessage, previewImportFonts, runImport, type ImportProgress } from "./runImport";
 
 const ACCEPT: Record<ImportFormat, string> = {
@@ -362,17 +362,6 @@ export function ImportDialog() {
       )}
     </Modal>
   );
-}
-
-/** Measures text with a canvas using the same font stack the board renders with. */
-function canvasTextMeasure(): TextMeasure | undefined {
-  if (typeof document === "undefined") return undefined;
-  const context = document.createElement("canvas").getContext("2d");
-  if (!context) return undefined;
-  return (text, { fontSize, bold, italic, fontFamily }) => {
-    context.font = `${italic ? "italic " : ""}${bold ? "700 " : ""}${fontSize}px ${fontFamilyStack(fontFamily)}`;
-    return context.measureText(text).width;
-  };
 }
 
 function bytesFrom(bytes: Uint8Array): ArrayBuffer {

@@ -2,7 +2,15 @@ import { useCallback, useEffect, useRef, useState, type CSSProperties, type Poin
 import { cssColor } from "@shared/color";
 import { STICKY_COLORS } from "@shared/constants";
 import { fontFamilyStack, type FontFamilyId } from "@shared/fonts";
-import { parseRuns, readRichText, type RichTextValue, type TextStyle } from "@shared/richtext";
+import {
+  parseRuns,
+  readRichText,
+  serializeEditable,
+  type EditableNode,
+  type EditableTextStyle,
+  type RichTextValue,
+  type TextStyle,
+} from "@shared/richtext";
 import { isElementLocked } from "@shared/elements";
 import { can } from "@shared/permissions";
 import type { StickyElement, TextElement } from "@shared/types";
@@ -41,38 +49,41 @@ function hasDecoration(node: HTMLElement, root: HTMLElement, keyword: "underline
   return false;
 }
 
-/** DOM walking for the contentEditable root: returns text + marks computed from tags/styles. */
-function readDom(root: HTMLElement): RichTextValue {
-  const text = root.textContent ?? "";
-  const baseColor = window.getComputedStyle(root).color;
-  const marks: RichTextValue["marks"] = [];
-  const walker = document.createTreeWalker(root, NodeFilter.SHOW_TEXT);
-  let offset = 0;
-  let node = walker.nextNode();
-  while (node !== null) {
-    const parent = node.parentElement;
+const PLAIN_STYLE: EditableTextStyle = { bold: false, italic: false, underline: false, strike: false, color: null };
+
+function styleOf(parent: HTMLElement, root: HTMLElement, baseColor: string): EditableTextStyle {
+  const style = window.getComputedStyle(parent);
+  const bold = style.fontWeight === "bold" || Number(style.fontWeight) >= 600;
+  const italic = style.fontStyle === "italic" || parent.closest("i, em") !== null;
+  const underline = hasDecoration(parent, root, "underline", "u");
+  const strike = hasDecoration(parent, root, "line-through", "s, strike, del");
+  const color = style.color && style.color !== baseColor ? rgbToHex(style.color) : null;
+  return { bold, italic, underline, strike, color };
+}
+
+/** Mirror of the edited DOM as serialisable nodes; block tags keep the browser's line breaks. */
+function domToEditable(node: Node, root: HTMLElement, baseColor: string): EditableNode[] {
+  if (node.nodeType === Node.TEXT_NODE) {
     const value = node.nodeValue ?? "";
-    if (parent && parent !== root && value.length > 0) {
-      const style = window.getComputedStyle(parent);
-      const bold = style.fontWeight === "bold" || Number(style.fontWeight) >= 600;
-      const italic = style.fontStyle === "italic" || parent.closest("i, em") !== null;
-      const underline = hasDecoration(parent, root, "underline", "u");
-      const strike = hasDecoration(parent, root, "line-through", "s, strike, del");
-      const color = style.color && style.color !== baseColor ? rgbToHex(style.color) : null;
-      if (bold || italic || underline || strike || color) {
-        const mark: RichTextValue["marks"][number] = { start: offset, end: offset + value.length };
-        if (bold) mark.bold = true;
-        if (italic) mark.italic = true;
-        if (underline) mark.underline = true;
-        if (strike) mark.strike = true;
-        if (color) mark.color = color;
-        marks.push(mark);
-      }
-    }
-    offset += value.length;
-    node = walker.nextNode();
+    if (value.length === 0) return [];
+    const parent = node.parentElement;
+    const style = parent && parent !== root && root.contains(parent) ? styleOf(parent, root, baseColor) : PLAIN_STYLE;
+    return [{ type: "text", text: value, style }];
   }
-  return { text, marks };
+  if (node.nodeType !== Node.ELEMENT_NODE) return [];
+  const tag = (node as Element).tagName;
+  if (tag === "BR") return [{ type: "element", tag, children: [] }];
+  const children: EditableNode[] = [];
+  for (const child of Array.from(node.childNodes)) children.push(...domToEditable(child, root, baseColor));
+  return [{ type: "element", tag, children }];
+}
+
+/** Reads the contentEditable root into text + marks; `<div>`/`<br>` line breaks survive as `\n`. */
+function readDom(root: HTMLElement): RichTextValue {
+  const baseColor = window.getComputedStyle(root).color;
+  const nodes: EditableNode[] = [];
+  for (const child of Array.from(root.childNodes)) nodes.push(...domToEditable(child, root, baseColor));
+  return serializeEditable(nodes);
 }
 
 /** `rgb()`/`rgba()` from getComputedStyle → hex; a non-opaque alpha is kept as #rrggbbaa. */

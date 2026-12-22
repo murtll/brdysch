@@ -290,26 +290,74 @@ function DraftInput({ value, disabled, placeholder, onCommit }: DraftInputProps)
   );
 }
 
+const LIVE_TEXT_MS = 120;
+
 interface DraftTextAreaProps {
   value: string;
   disabled: boolean;
   rows?: number;
   placeholder?: string;
-  onCommit: (value: string) => void;
+  /** Commit keystrokes live (throttled) so the board updates while typing, not only on blur. */
+  live?: boolean;
+  onCommit: (value: string, live?: boolean) => void;
 }
 
-function DraftTextArea({ value, disabled, rows = 4, placeholder, onCommit }: DraftTextAreaProps) {
+function DraftTextArea({ value, disabled, rows = 4, placeholder, live = false, onCommit }: DraftTextAreaProps) {
   const [draft, setDraft] = useState(value);
-  useEffect(() => setDraft(value), [value]);
+  const draftRef = useRef(value);
+  const valueRef = useRef(value);
+  const focusedRef = useRef(false);
+  const timerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const commitRef = useRef(onCommit);
+  commitRef.current = onCommit;
+  valueRef.current = value;
+  // Server/store echoes must not overwrite what the user is still typing.
+  useEffect(() => {
+    if (focusedRef.current) return;
+    draftRef.current = value;
+    setDraft(value);
+  }, [value]);
+  // Selecting another element unmounts the field before blur; flush the last keystrokes.
+  useEffect(
+    () => () => {
+      if (timerRef.current !== null) clearTimeout(timerRef.current);
+      if (draftRef.current !== valueRef.current) commitRef.current(draftRef.current);
+    },
+    [],
+  );
+  const flushLive = () => {
+    if (timerRef.current !== null) {
+      clearTimeout(timerRef.current);
+      timerRef.current = null;
+    }
+    if (draftRef.current !== valueRef.current) onCommit(draftRef.current, true);
+  };
   return (
     <TextArea
       rows={rows}
       value={draft}
       disabled={disabled}
       placeholder={placeholder}
-      onChange={(event) => setDraft(event.target.value)}
+      onFocus={() => {
+        focusedRef.current = true;
+      }}
+      onChange={(event) => {
+        const next = event.target.value;
+        draftRef.current = next;
+        setDraft(next);
+        if (!live || timerRef.current !== null) return;
+        timerRef.current = setTimeout(() => {
+          timerRef.current = null;
+          flushLive();
+        }, LIVE_TEXT_MS);
+      }}
       onBlur={() => {
-        if (draft !== value) onCommit(draft);
+        focusedRef.current = false;
+        if (timerRef.current !== null) {
+          clearTimeout(timerRef.current);
+          timerRef.current = null;
+        }
+        if (draftRef.current !== valueRef.current) onCommit(draftRef.current);
       }}
     />
   );
@@ -520,11 +568,13 @@ function StickyEditor({ element, disabled, patch }: EditorProps<StickyElement>) 
       />
       <Section>Text</Section>
       <DraftTextArea
+        key={element.id}
         value={element.data.text}
         disabled={disabled}
         rows={5}
         placeholder="Write something…"
-        onCommit={(text) => patch({ data: { text } })}
+        live
+        onCommit={(text, liveCommit) => patch({ data: { text } }, liveCommit)}
       />
       <div className="mt-3 flex flex-col gap-3">
         <Field label="Font">
@@ -563,11 +613,13 @@ function TextEditor({ element, disabled, patch }: EditorProps<TextElement>) {
     <>
       <Section>Text</Section>
       <DraftTextArea
+        key={element.id}
         value={element.data.text}
         disabled={disabled}
         rows={4}
         placeholder="Type your text…"
-        onCommit={(text) => patch({ data: { text } })}
+        live
+        onCommit={(text, liveCommit) => patch({ data: { text } }, liveCommit)}
       />
       <div className="mt-3 flex flex-col gap-3">
         <Field label="Font">

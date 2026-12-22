@@ -1,4 +1,4 @@
-import type { Board, StickyElement, UserPublic } from "@shared/types";
+import type { Board, StickyElement, TextElement, UserPublic } from "@shared/types";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
 vi.mock("@/realtime/socket", () => ({
@@ -69,6 +69,27 @@ function sticky(over: Partial<StickyElement> = {}): StickyElement {
     createdAt: 1,
     updatedAt: 1,
     data: { text: "", color: "yellow" },
+    ...over,
+  };
+}
+
+function textElement(over: Partial<TextElement> = {}): TextElement {
+  return {
+    id: "t1",
+    boardId: "b1",
+    kind: "text",
+    x: 0,
+    y: 0,
+    w: 200,
+    h: 48,
+    z: 1,
+    createdBy: "u1",
+    version: 1,
+    rev: 1,
+    deleted: false,
+    createdAt: 1,
+    updatedAt: 1,
+    data: { text: "", fontSize: 24, align: "left", color: "#111827", marks: [] },
     ...over,
   };
 }
@@ -452,6 +473,83 @@ describe("boardStore", () => {
     expect(useBoardStore.getState().focusedId).toBeNull();
     expect(useBoardStore.getState().elements["a"]?.groupId).toBeUndefined();
     expect(useBoardStore.getState().elements["b"]?.groupId).toBeUndefined();
+  });
+
+  it("serialises live text patches and sends the latest keystrokes with a fresh base version", async () => {
+    const base = { fontSize: 24, align: "left" as const, color: "#111827", marks: [] };
+    const start = textElement({ id: "t1", version: 1, rev: 1, data: { ...base, text: "" } });
+    useBoardStore.setState({ elements: { t1: start }, selectedIds: ["t1"] });
+
+    let resolveFirst!: (ack: { ok: true; rev: number; element: TextElement }) => void;
+    vi.mocked(emitElementUpdate).mockImplementationOnce(
+      () =>
+        new Promise((resolve) => {
+          resolveFirst = resolve as never;
+        }),
+    );
+
+    useBoardStore.getState().patchElement("t1", { data: { text: "hel" } }, { live: true });
+    useBoardStore.getState().patchElement("t1", { data: { text: "hello" } }, { live: true });
+
+    // The second patch waits for the first ack instead of racing it to the server.
+    expect(vi.mocked(emitElementUpdate)).toHaveBeenCalledTimes(1);
+    expect(useBoardStore.getState().elements["t1"]?.data).toMatchObject({ text: "hello" });
+
+    resolveFirst({
+      ok: true,
+      rev: 2,
+      element: textElement({ id: "t1", version: 2, rev: 2, data: { ...base, text: "hel" } }),
+    });
+    await flushAcks();
+    expect(vi.mocked(emitElementUpdate)).toHaveBeenCalledTimes(2);
+    // The coalesced follow-up starts from the version the server just confirmed.
+    expect(vi.mocked(emitElementUpdate).mock.calls[1]?.[2]).toBe(2);
+  });
+
+  it("a live patch that fails rolls back silently without a toast", async () => {
+    const toasts = collectToasts();
+    const live = textElement({ id: "t1", data: { text: "keep", fontSize: 20, align: "left", color: "#111827", marks: [] } });
+    useBoardStore.setState({ elements: { t1: live }, selectedIds: ["t1"] });
+    vi.mocked(emitElementUpdate).mockResolvedValueOnce({ ok: false, error: "conflict" });
+
+    useBoardStore.getState().patchElement("t1", { data: { text: "typo" } }, { live: true });
+    expect(useBoardStore.getState().elements["t1"]?.data).toMatchObject({ text: "typo" });
+    await flushAcks();
+
+    expect(useBoardStore.getState().elements["t1"]?.data).toMatchObject({ text: "keep" });
+    expect(toasts).toEqual([]);
+  });
+
+  it("keeps newer local text when an echo of an in-flight live patch arrives", async () => {
+    const base = { fontSize: 24, align: "left" as const, color: "#111827", marks: [] };
+    const start = textElement({ id: "t1", version: 1, rev: 1, data: { ...base, text: "" } });
+    useBoardStore.setState({ elements: { t1: start }, selectedIds: ["t1"] });
+
+    let resolveAck!: (ack: { ok: true; rev: number; element: TextElement }) => void;
+    vi.mocked(emitElementUpdate).mockImplementationOnce(
+      () =>
+        new Promise((resolve) => {
+          resolveAck = resolve as never;
+        }),
+    );
+
+    useBoardStore.getState().patchElement("t1", { data: { text: "hel" } }, { live: true });
+    useBoardStore.getState().patchElement("t1", { data: { text: "hello" } }, { live: true });
+
+    // Broadcast of the first keystroke lands while the newer text is still local-only.
+    useBoardStore.getState().upsertElement(textElement({ id: "t1", version: 2, rev: 2, data: { ...base, text: "hel" } }), 2);
+    expect(useBoardStore.getState().elements["t1"]?.data).toMatchObject({ text: "hello" });
+
+    resolveAck({ ok: true, rev: 2, element: textElement({ id: "t1", version: 2, rev: 2, data: { ...base, text: "hel" } }) });
+    await flushAcks();
+    expect(vi.mocked(emitElementUpdate)).toHaveBeenCalledTimes(2);
+    expect(vi.mocked(emitElementUpdate).mock.calls[1]?.[1]).toMatchObject({ data: { text: "hello" } });
+    // The coalesced follow-up settles with the newer text the server would have stored.
+    await flushAcks();
+
+    const state = useBoardStore.getState();
+    expect(state.elements["t1"]?.data).toMatchObject({ text: "hello" });
+    expect(state.rev).toBe(2);
   });
 
   it("ignores stale throttled echoes while a gesture commit ack is still in flight", async () => {
