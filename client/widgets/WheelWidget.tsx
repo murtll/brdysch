@@ -25,7 +25,7 @@ export function WheelWidget({ element }: { element: WheelElement }) {
     return (
       <WidgetFrame element={element}>
         <div className="flex min-h-0 flex-1 items-center justify-center p-3">
-          <p className="text-sm text-neutral-500">Add at least two segments.</p>
+          <p className="text-sm text-ink-muted">Add at least two segments.</p>
         </div>
       </WidgetFrame>
     );
@@ -88,20 +88,20 @@ export function WheelWidget({ element }: { element: WheelElement }) {
         <div className="flex h-12 w-full shrink-0 items-center justify-center">
           {spinning ? (
             <p
-              className="max-w-full truncate animate-pulse rounded-md bg-neutral-100 px-3 py-1 text-xs font-medium text-neutral-500"
+              className="max-w-full truncate animate-pulse rounded-md bg-surface-muted px-3 py-1 text-xs font-medium text-ink-muted"
               aria-live="polite"
             >
               Spinning…
             </p>
           ) : result !== null ? (
             <p
-              className="max-w-full truncate rounded-md bg-neutral-800 px-4 py-1.5 text-[28px] font-semibold leading-tight text-neutral-100"
+              className="max-w-full truncate rounded-md bg-accent-hover px-4 py-1.5 text-[28px] font-semibold leading-tight text-white"
               aria-live="polite"
             >
               {result}
             </p>
           ) : (
-            <p className="text-xs text-neutral-400" aria-live="polite">
+            <p className="text-xs text-ink-faint" aria-live="polite">
               Press Spin
             </p>
           )}

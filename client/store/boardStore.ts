@@ -2,9 +2,9 @@ import type { Vec2 } from "@shared/canvas";
 import { applyPatch, createElement, duplicateElement, nextZ, sortByZ } from "@shared/elements";
 import { can } from "@shared/permissions";
 import type { JoinAck, MutAck } from "@shared/socket";
-import type { ApiErrorCode, Board, Element, ElementKind, ElementPatch, Id, Role } from "@shared/types";
+import type { ApiErrorCode, Board, BoardBackground, Element, ElementKind, ElementPatch, Id, Role } from "@shared/types";
 import { create } from "zustand";
-import { createElementsBatch, getBoard, getElements } from "@/api/boards";
+import { createElementsBatch, getBoard, getElements, updateBoardBackground } from "@/api/boards";
 import { describeApiError, errorCodeOf } from "@/api/client";
 import { getClipboard, setClipboard } from "@/lib/clipboard";
 import { emitElementCreate, emitElementDelete, emitElementUpdate } from "@/realtime/socket";
@@ -25,6 +25,8 @@ export interface BoardStore {
   clockOffsetMs: number;
   serverNow(): number;
   load(boardId: Id): Promise<void>;
+  /** Teacher-only canvas style change: optimistic, rolled back with a toast on failure. */
+  saveBoardBackground(background: BoardBackground): Promise<void>;
   applyJoin(ack: Extract<JoinAck, { ok: true }>): void;
   upsertElement(el: Element, rev?: number): void;
   removeElement(id: Id): void;
@@ -205,6 +207,30 @@ export const useBoardStore = create<BoardStore>((set, get) => {
       } catch (err) {
         if (get().boardId !== boardId) return;
         set({ status: "error", error: errorCodeOf(err) ?? "internal_error" });
+      }
+    },
+
+    saveBoardBackground: async (background) => {
+      const state = get();
+      const board = state.board;
+      if (!board || state.connection !== "online" || !can(state.role, "board:style")) return;
+      const previous = board.background;
+      set({ board: { ...board, background } });
+      try {
+        const updated = await updateBoardBackground(board.id, background);
+        set((current) => ({
+          board: current.board && current.board.id === updated.id ? updated : current.board,
+          rev: Math.max(current.rev, updated.rev),
+        }));
+      } catch (err) {
+        set((current) => {
+          if (!current.board || current.board.id !== board.id) return current;
+          const restored = { ...current.board } as Board;
+          if (previous === undefined) delete restored.background;
+          else restored.background = previous;
+          return { board: restored };
+        });
+        toastRejection(errorCodeOf(err) ?? "internal_error");
       }
     },
 

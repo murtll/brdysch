@@ -9,10 +9,10 @@ export function VideoView({ element }: { element: VideoElement }) {
   const ref = useRef<HTMLVideoElement | null>(null);
   const sync = useMediaSync(element, ref);
   return (
-    <div className="flex h-full w-full flex-col gap-1 overflow-hidden rounded-md border border-gray-200 bg-white shadow-sm">
+    <div className="flex h-full w-full flex-col gap-1 overflow-hidden rounded-md border border-line bg-surface shadow-sm">
       <div className="flex shrink-0 items-baseline justify-between gap-2 px-2 pt-1">
-        <span className="truncate text-xs font-medium text-gray-900">{title || "Video"}</span>
-        <span className="shrink-0 text-[10px] text-gray-500">{formatDuration(durationMs)}</span>
+        <span className="truncate text-xs font-medium text-ink">{title || "Video"}</span>
+        <span className="shrink-0 text-[10px] text-ink-muted">{formatDuration(durationMs)}</span>
       </div>
       {url ? (
         <video
@@ -34,7 +34,7 @@ export function VideoView({ element }: { element: VideoElement }) {
           onEnded={sync.onEnded}
         />
       ) : (
-        <div className="flex min-h-0 flex-1 items-center justify-center text-xs text-gray-400">No video</div>
+        <div className="flex min-h-0 flex-1 items-center justify-center text-xs text-ink-faint">No video</div>
       )}
     </div>
   );

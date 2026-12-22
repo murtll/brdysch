@@ -5,6 +5,7 @@ import { createTestBucket, createTestSchema, dropTestBucket, type TestSchema } f
 
 const ioBridge = vi.hoisted(() => ({
   notifyBoardRenamed: vi.fn(),
+  notifyBoardBackground: vi.fn(),
   notifyElementsCreated: vi.fn(),
   notifyRoleChanged: vi.fn(async () => undefined),
   notifyAccessRevoked: vi.fn(async () => undefined),
@@ -149,6 +150,34 @@ describe("account settings", () => {
       url: "/api/account/sidebar-position",
       payload: { position: "right" },
     });
+    expect(anonymous.statusCode).toBe(401);
+  });
+
+  it("stores the colour theme on the user profile and returns it from /auth/me", async () => {
+    const user = await register("theme@example.com", "Thea", "teach1234");
+    const me = await app.inject({ method: "GET", url: "/api/auth/me", headers: { cookie: user.cookie } });
+    expect((me.json() as { user: { theme: string } }).user.theme).toBe("light");
+
+    const updated = await app.inject({
+      method: "PATCH",
+      url: "/api/account/theme",
+      headers: { cookie: user.cookie },
+      payload: { theme: "dark" },
+    });
+    expect(updated.statusCode).toBe(200);
+    expect((updated.json() as { user: { theme: string } }).user.theme).toBe("dark");
+
+    const again = await app.inject({ method: "GET", url: "/api/auth/me", headers: { cookie: user.cookie } });
+    expect((again.json() as { user: { theme: string } }).user.theme).toBe("dark");
+
+    const invalid = await app.inject({
+      method: "PATCH",
+      url: "/api/account/theme",
+      headers: { cookie: user.cookie },
+      payload: { theme: "neon" },
+    });
+    expect(invalid.statusCode).toBe(400);
+    const anonymous = await app.inject({ method: "PATCH", url: "/api/account/theme", payload: { theme: "dark" } });
     expect(anonymous.statusCode).toBe(401);
   });
 

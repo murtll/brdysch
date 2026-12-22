@@ -1,5 +1,6 @@
 import { sql } from "kysely";
-import type { Board, BoardSummary, Role } from "../../shared/types";
+import { normalizeBoardBackground } from "../../shared/background";
+import type { Board, BoardBackground, BoardSummary, Role } from "../../shared/types";
 import { db, type Db } from "./index";
 
 export interface BoardRow {
@@ -7,16 +8,33 @@ export interface BoardRow {
   title: string;
   owner_id: string;
   rev: number;
+  background?: BoardBackground | string | null;
   created_at: string | number;
   updated_at: string | number;
 }
 
+function storedBackground(value: BoardRow["background"]): BoardBackground | undefined {
+  if (value === null || value === undefined) return undefined;
+  let parsed: unknown = value;
+  if (typeof value === "string") {
+    try {
+      parsed = JSON.parse(value) as unknown;
+    } catch {
+      return undefined;
+    }
+  }
+  const normalized = normalizeBoardBackground(parsed);
+  return normalized.pattern === "none" && normalized.color === undefined ? undefined : normalized;
+}
+
 export function rowToBoard(row: BoardRow): Board {
+  const background = storedBackground(row.background);
   return {
     id: row.id,
     title: row.title,
     ownerId: row.owner_id,
     rev: Number(row.rev),
+    ...(background === undefined ? {} : { background }),
     createdAt: Number(row.created_at),
     updatedAt: Number(row.updated_at),
   };
@@ -46,6 +64,7 @@ export async function findBoardAccess(
       "b.title",
       "b.owner_id",
       "b.rev",
+      "b.background",
       "b.created_at",
       "b.updated_at",
       "m.role as member_role",
@@ -58,7 +77,7 @@ export async function findBoardAccess(
 }
 
 export async function insertBoard(
-  input: { id: string; title: string; ownerId: string; createdAt: number },
+  input: { id: string; title: string; ownerId: string; createdAt: number; background?: BoardBackground },
   conn: Db = db,
 ): Promise<Board> {
   await conn
@@ -68,6 +87,7 @@ export async function insertBoard(
       title: input.title,
       owner_id: input.ownerId,
       rev: 0,
+      background: input.background ?? null,
       created_at: input.createdAt,
       updated_at: input.createdAt,
     })
@@ -77,9 +97,26 @@ export async function insertBoard(
     title: input.title,
     ownerId: input.ownerId,
     rev: 0,
+    ...(input.background === undefined ? {} : { background: input.background }),
     createdAt: input.createdAt,
     updatedAt: input.createdAt,
   };
+}
+
+/** Stores the canvas background; the board rev is bumped by the caller's mutation path. */
+export async function updateBoardBackground(
+  id: string,
+  background: BoardBackground | null,
+  rev: number,
+  now: number,
+  conn: Db = db,
+): Promise<Board | null> {
+  await conn
+    .updateTable("boards")
+    .set({ background: background === null ? null : (background as unknown as BoardBackground), rev, updated_at: now })
+    .where("id", "=", id)
+    .execute();
+  return findBoard(id, conn);
 }
 
 export async function renameBoardRecord(id: string, title: string, now: number, conn: Db = db): Promise<Board | null> {

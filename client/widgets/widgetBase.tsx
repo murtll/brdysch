@@ -153,7 +153,7 @@ export function WidgetDoneMark() {
       role="img"
       aria-label="Complete"
       title="Complete"
-      className="inline-flex h-5 w-5 shrink-0 items-center justify-center rounded border border-emerald-300 bg-emerald-50 text-emerald-600"
+      className="inline-flex h-5 w-5 shrink-0 items-center justify-center rounded border border-success bg-success-soft text-success"
     >
       <svg viewBox="0 0 16 16" className="h-3 w-3" fill="none" aria-hidden="true">
         <path
@@ -172,7 +172,7 @@ export function WidgetDoneMark() {
 export function WidgetScore({ value, max, done = false }: { value: number; max: number; done?: boolean }) {
   return (
     <>
-      <span className="font-medium text-neutral-700">
+      <span className="font-medium text-ink-soft">
         Score: {value}/{max}
       </span>
       {done ? <WidgetDoneMark /> : null}

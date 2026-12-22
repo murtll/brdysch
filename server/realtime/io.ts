@@ -9,7 +9,7 @@ import type {
   ServerToClientEvents,
   SocketData,
 } from "../../shared/socket";
-import type { Element, Id, Role } from "../../shared/types";
+import type { Board, Element, Id, Role } from "../../shared/types";
 import { userFromRequestCookie } from "../auth/session";
 import { redactElementForRole } from "../services/elementView";
 import { attachHandlers, boardRoom, defaultDeps, roleRoom, type SocketLike } from "./boardSocket";
@@ -71,6 +71,10 @@ export function registerBoardSocket(io: IoServer): void {
 
 export function notifyBoardRenamed(boardId: Id, title: string, rev: number): void {
   ioServer?.to(boardRoom(boardId)).emit("board.renamed", { title, rev });
+}
+
+export function notifyBoardBackground(boardId: Id, board: Board): void {
+  ioServer?.to(boardRoom(boardId)).emit("board.background", { background: board.background, rev: board.rev });
 }
 
 /** REST batch creation bypasses the socket handlers, so peers learn about every row from here. */

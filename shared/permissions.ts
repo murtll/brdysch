@@ -10,6 +10,7 @@ export type BoardAction =
   | "board:delete"
   | "board:duplicate"
   | "board:share"
+  | "board:style"
   | "member:manage"
   | "invite:manage"
   | "element:create"
@@ -33,6 +34,7 @@ const GRANTS: Record<BoardAction, Grants> = {
   "board:delete": { teacher: true, student: false },
   "board:duplicate": { teacher: true, student: false },
   "board:share": { teacher: true, student: false },
+  "board:style": { teacher: true, student: false },
   "member:manage": { teacher: true, student: false },
   "invite:manage": { teacher: true, student: false },
   "element:create": { teacher: true, student: true },

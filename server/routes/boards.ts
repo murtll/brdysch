@@ -3,11 +3,11 @@ import type { Element } from "../../shared/types";
 import { requireUser } from "../auth/session";
 import { listMembers } from "../db/members";
 import { ApiError, requireString } from "../lib/errors";
-import { notifyAccessRevoked, notifyBoardRenamed, notifyElementsCreated } from "../realtime/io";
-import { createBoard, deleteBoard, duplicateBoard, getBoardSnapshot, listBoards, renameBoard, suggestCopyTitle } from "../services/boards";
+import { notifyAccessRevoked, notifyBoardBackground, notifyBoardRenamed, notifyElementsCreated } from "../realtime/io";
+import { createBoard, deleteBoard, duplicateBoard, getBoardSnapshot, listBoards, renameBoard, setBoardBackground, suggestCopyTitle } from "../services/boards";
 import { createElementsAsUser, listElementsForUser } from "../services/elements";
 import { listInvites } from "../services/invites";
-import { BoardParams, CreateBoardBody, DuplicateBoardBody, ElementsBatchBody } from "./schemas";
+import { BoardBackgroundBody, BoardParams, CreateBoardBody, DuplicateBoardBody, ElementsBatchBody } from "./schemas";
 
 export async function boardRoutes(app: FastifyInstance): Promise<void> {
   app.get("/boards", async (request, reply) => ({ boards: await listBoards((await requireUser(request, reply)).id) }));
@@ -40,6 +40,19 @@ export async function boardRoutes(app: FastifyInstance): Promise<void> {
     notifyBoardRenamed(boardId, result.board.title, result.board.rev);
     return { board: result.board };
   });
+
+  app.patch(
+    "/boards/:boardId/background",
+    { schema: { params: BoardParams, body: BoardBackgroundBody } },
+    async (request, reply) => {
+      const user = await requireUser(request, reply);
+      const { boardId } = request.params as { boardId: string };
+      const result = await setBoardBackground(user.id, boardId, request.body);
+      if (!result.ok) throw new ApiError(result.error);
+      notifyBoardBackground(boardId, result.board);
+      return { board: result.board };
+    },
+  );
 
   app.get("/boards/:boardId/copy-title", { schema: { params: BoardParams } }, async (request, reply) => {
     const user = await requireUser(request, reply);

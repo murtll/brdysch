@@ -2,7 +2,7 @@
 
 import type { Readable } from "node:stream";
 import { sql } from "kysely";
-import type { SidebarPosition, UserPublic } from "../../shared/types";
+import type { SidebarPosition, Theme, UserPublic } from "../../shared/types";
 import { MIN_PASSWORD_LENGTH, hashPassword, verifyPassword } from "../auth/password";
 import {
   generateVerificationCode,
@@ -35,6 +35,7 @@ import {
   updateUserName,
   updateUserPasswordHash,
   updateUserSidebarPosition,
+  updateUserTheme,
 } from "../db/users";
 import { ApiError, fail, type Fail } from "../lib/errors";
 import { newId } from "../lib/ids";
@@ -68,6 +69,10 @@ export async function updateSidebarPosition(
   position: SidebarPosition,
 ): Promise<UserPublic | null> {
   return updateUserSidebarPosition(userId, position);
+}
+
+export async function updateTheme(userId: string, theme: Theme): Promise<UserPublic | null> {
+  return updateUserTheme(userId, theme);
 }
 
 /**

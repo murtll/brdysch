@@ -1,4 +1,5 @@
 import { useEffect, useMemo, useRef, type PointerEvent as ReactPointerEvent } from "react";
+import { patternStyle } from "@shared/background";
 import { screenToWorld, worldToScreen, type Rect, type Vec2, type Viewport } from "@shared/canvas";
 import { CURSOR_THROTTLE_MS } from "@shared/constants";
 import { isElementLocked } from "@shared/elements";
@@ -11,9 +12,12 @@ import { TextFormatToolbar } from "@/elements/TextFormatToolbar";
 import { emitCursorMove, emitSelectionSet } from "@/realtime/socket";
 import { selectSortedElements, useBoardStore } from "@/store/boardStore";
 import { useGestureStore } from "@/store/gestureStore";
+import { useGuidesStore } from "@/store/guidesStore";
+import { useThemeStore } from "@/store/themeStore";
 import { useUiStore } from "@/store/uiStore";
 import { setSurface, surfaceOrigin, useViewportStore } from "@/store/viewportStore";
 import { DrawingPreview } from "./DrawingPreview";
+import { GuidesOverlay } from "./GuidesOverlay";
 import { MarqueeRect } from "./MarqueeRect";
 import { stackWithOverlays } from "./overlayOrder";
 import { SelectionFrame } from "./SelectionOverlay";
@@ -74,8 +78,16 @@ export function BoardCanvas() {
   const ty = useViewportStore((state) => state.ty);
   const k = useViewportStore((state) => state.k);
   const tool = useUiStore((state) => state.tool);
+  const background = useBoardStore((state) => state.board?.background);
+  const theme = useThemeStore((state) => state.theme);
+  const guideLines = useGuidesStore((state) => state.lines);
+  const guideSpacings = useGuidesStore((state) => state.spacings);
 
   const viewport = useMemo<Viewport>(() => ({ tx, ty, k }), [tx, ty, k]);
+  const pattern = useMemo(
+    () => (background ? patternStyle(background, theme, viewport) : null),
+    [background, theme, viewport],
+  );
   const interaction = usePointerInteraction(surfaceRef);
   useViewportControls(surfaceRef);
 
@@ -193,13 +205,25 @@ export function BoardCanvas() {
   return (
     <div
       ref={surfaceRef}
-      className="absolute inset-0 overflow-hidden bg-slate-50 select-none"
-      style={{ cursor, touchAction: "none" }}
+      className="absolute inset-0 overflow-hidden bg-canvas select-none"
+      style={{
+        cursor,
+        touchAction: "none",
+        ...(background?.color === undefined ? {} : { backgroundColor: background.color }),
+      }}
       onPointerDown={interaction.onPointerDown}
       onPointerMove={onPointerMove}
       onDoubleClick={onDoubleClick}
       onContextMenu={(event) => event.preventDefault()}
     >
+      {pattern !== null ? (
+        <div
+          className="pointer-events-none absolute inset-0"
+          data-board-pattern={background?.pattern}
+          style={pattern}
+          aria-hidden
+        />
+      ) : null}
       <div
         className="absolute left-0 top-0"
         style={{ transform: `translate(${tx}px, ${ty}px) scale(${k})`, transformOrigin: "0 0" }}
@@ -223,9 +247,10 @@ export function BoardCanvas() {
       </div>
 
       {interaction.marquee ? <MarqueeRect rect={screenRect(interaction.marquee, viewport)} /> : null}
+      <GuidesOverlay lines={guideLines} spacings={guideSpacings} />
 
       {status === "ready" && elements.length === 0 ? (
-        <div className="pointer-events-none absolute inset-0 flex items-center justify-center text-sm text-gray-400">
+        <div className="pointer-events-none absolute inset-0 flex items-center justify-center text-sm text-ink-faint">
           Pick a tool and click the canvas
         </div>
       ) : null}

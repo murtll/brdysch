@@ -1,6 +1,6 @@
 import { useRef, useState, type FormEvent } from "react";
 import { Link, useNavigate } from "react-router-dom";
-import { ArrowLeft, Camera, Trash2 } from "lucide-react";
+import { ArrowLeft, Camera, Moon, Sun, Trash2 } from "lucide-react";
 import { describeApiError } from "@/api/client";
 import {
   changePassword,
@@ -9,6 +9,7 @@ import {
   removeAvatar,
   requestEmailChange,
   updateAccountName,
+  updateAccountTheme,
   uploadAvatar,
 } from "@/api/account";
 import { Avatar } from "@/components/Avatar";
@@ -16,6 +17,7 @@ import { Button } from "@/components/Button";
 import { Field, Input } from "@/components/Field";
 import { Modal } from "@/components/Modal";
 import { useAuthStore } from "@/store/authStore";
+import { useThemeStore } from "@/store/themeStore";
 
 function Section({ title, description, children }: { title: string; description?: string; children: React.ReactNode }) {
   return (
@@ -32,6 +34,7 @@ export function AccountPage() {
   const setUser = useAuthStore((s) => s.setUser);
   const logout = useAuthStore((s) => s.logout);
   const navigate = useNavigate();
+  const theme = useThemeStore((s) => s.theme);
 
   const [name, setName] = useState(user?.name ?? "");
   const [nameBusy, setNameBusy] = useState(false);
@@ -63,6 +66,18 @@ export function AccountPage() {
   const [deleteError, setDeleteError] = useState<string | null>(null);
 
   if (!user) return null;
+
+  const chooseTheme = async (next: "light" | "dark") => {
+    if (next === theme) return;
+    const previous = useThemeStore.getState().theme;
+    useThemeStore.getState().setTheme(next);
+    try {
+      setUser(await updateAccountTheme(next));
+    } catch (err) {
+      useThemeStore.getState().setTheme(previous);
+      setNameError(describeApiError(err));
+    }
+  };
 
   const saveName = async (event: FormEvent) => {
     event.preventDefault();
@@ -242,6 +257,27 @@ export function AccountPage() {
             </Button>
           </form>
           {nameNotice ? <p className="mt-2 text-[12px] text-success">{nameNotice}</p> : null}
+        </Section>
+
+        <Section title="Appearance" description="Light or dark interface on every device you sign in from.">
+          <div className="flex gap-2">
+            <Button
+              size="sm"
+              icon={<Sun size={14} />}
+              variant={theme === "light" ? "primary" : "secondary"}
+              onClick={() => void chooseTheme("light")}
+            >
+              Light
+            </Button>
+            <Button
+              size="sm"
+              icon={<Moon size={14} />}
+              variant={theme === "dark" ? "primary" : "secondary"}
+              onClick={() => void chooseTheme("dark")}
+            >
+              Dark
+            </Button>
+          </div>
         </Section>
 
         <Section title="Email" description="Changing the address requires a code sent to the new inbox.">

@@ -1,5 +1,5 @@
 import { sql } from "kysely";
-import type { SidebarPosition, UserPublic } from "../../shared/types";
+import type { SidebarPosition, Theme, UserPublic } from "../../shared/types";
 import { db, type Db } from "./index";
 
 export interface UserRow {
@@ -11,6 +11,7 @@ export interface UserRow {
   avatar_key: string | null;
   avatar_updated_at: string | number | null;
   sidebar_position: SidebarPosition;
+  theme: Theme;
   created_at: string | number;
 }
 
@@ -27,6 +28,7 @@ export function rowToUserPublic(row: UserRow): UserPublic {
     name: row.name,
     avatarUrl: avatarUrlFor(row),
     sidebarPosition: row.sidebar_position,
+    theme: row.theme,
     createdAt: Number(row.created_at),
   };
 }
@@ -96,6 +98,7 @@ export async function insertUser(
       password_hash: input.passwordHash,
       email_verified_at: input.emailVerified === true ? input.createdAt : null,
       sidebar_position: "left",
+      theme: "light",
       created_at: input.createdAt,
     })
     .execute();
@@ -105,6 +108,7 @@ export async function insertUser(
     name: input.name,
     avatarUrl: null,
     sidebarPosition: "left",
+    theme: "light",
     createdAt: input.createdAt,
   };
 }
@@ -133,6 +137,15 @@ export async function updateUserSidebarPosition(
   conn: Db = db,
 ): Promise<UserPublic | null> {
   await conn.updateTable("users").set({ sidebar_position: position }).where("id", "=", userId).execute();
+  return findUserById(userId, conn);
+}
+
+export async function updateUserTheme(
+  userId: string,
+  theme: Theme,
+  conn: Db = db,
+): Promise<UserPublic | null> {
+  await conn.updateTable("users").set({ theme }).where("id", "=", userId).execute();
   return findUserById(userId, conn);
 }
 

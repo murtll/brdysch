@@ -126,12 +126,12 @@ function NoColorSwatch({
       disabled={disabled}
       onClick={onClick}
       className={clsx(
-        "relative h-6 w-6 cursor-pointer overflow-hidden rounded-xs border bg-white",
+        "relative h-6 w-6 cursor-pointer overflow-hidden rounded-xs border bg-surface",
         selected ? "border-ink ring-2 ring-accent" : "border-line",
         disabled && "cursor-not-allowed opacity-50",
       )}
     >
-      <span className="pointer-events-none absolute left-1/2 top-1/2 h-[1.5px] w-8 -translate-x-1/2 -translate-y-1/2 rotate-45 bg-red-500" />
+      <span className="pointer-events-none absolute left-1/2 top-1/2 h-[1.5px] w-8 -translate-x-1/2 -translate-y-1/2 rotate-45 bg-danger" />
     </button>
   );
 }

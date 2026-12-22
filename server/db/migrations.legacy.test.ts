@@ -52,6 +52,7 @@ describe("legacy database upgrade", () => {
       "0002_legacy_columns",
       "0003_cloze_to_fill_gaps",
       "0004_user_sidebar_position",
+      "0005_theme_and_board_background",
     ]);
   });
 

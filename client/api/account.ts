@@ -1,4 +1,4 @@
-import type { SidebarPosition, UserPublic } from "@shared/types";
+import type { SidebarPosition, Theme, UserPublic } from "@shared/types";
 import { ApiClientError, api, toApiError } from "./client";
 
 interface UserResponse {
@@ -12,6 +12,11 @@ export async function updateAccountName(name: string): Promise<UserPublic> {
 
 export async function updateAccountSidebarPosition(position: SidebarPosition): Promise<UserPublic> {
   const res = await api.patch<UserResponse>("/account/sidebar-position", { position });
+  return res.user;
+}
+
+export async function updateAccountTheme(theme: Theme): Promise<UserPublic> {
+  const res = await api.patch<UserResponse>("/account/theme", { theme });
   return res.user;
 }
 

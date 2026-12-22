@@ -72,17 +72,17 @@ export function WidgetPicker() {
         role="dialog"
         aria-modal="true"
         aria-label="Add a widget"
-        className="flex max-h-[80vh] w-full max-w-lg flex-col overflow-hidden rounded-lg bg-white shadow-xl"
+        className="flex max-h-[80vh] w-full max-w-lg flex-col overflow-hidden rounded-lg bg-surface shadow-xl"
       >
-        <header className="flex shrink-0 items-center gap-2 border-b border-neutral-200 px-4 py-3">
-          <h2 className="text-sm font-semibold text-neutral-900">Add a widget</h2>
-          <span className="text-[10px] font-medium uppercase tracking-wider text-neutral-400">Activity</span>
+        <header className="flex shrink-0 items-center gap-2 border-b border-line px-4 py-3">
+          <h2 className="text-sm font-semibold text-ink">Add a widget</h2>
+          <span className="text-[10px] font-medium uppercase tracking-wider text-ink-faint">Activity</span>
           <button
             type="button"
             title="Close widget picker"
             aria-label="Close widget picker"
             onClick={() => setOpen(false)}
-            className="ml-auto inline-flex h-7 w-7 items-center justify-center rounded text-neutral-500 hover:bg-neutral-100 hover:text-neutral-800"
+            className="ml-auto inline-flex h-7 w-7 items-center justify-center rounded text-ink-muted hover:bg-surface-muted hover:text-ink-soft"
           >
             <X className="h-4 w-4" aria-hidden />
           </button>
@@ -98,14 +98,14 @@ export function WidgetPicker() {
                   title={`Add ${option.label}`}
                   aria-label={`Add ${option.label}`}
                   onClick={() => addWidget(option.kind)}
-                  className="flex w-full items-center gap-3 rounded border border-transparent px-2 py-2 text-left hover:border-neutral-200 hover:bg-neutral-50"
+                  className="flex w-full items-center gap-3 rounded border border-transparent px-2 py-2 text-left hover:border-line hover:bg-surface-sunken"
                 >
-                  <span className="inline-flex h-8 w-8 shrink-0 items-center justify-center rounded bg-neutral-100 text-neutral-700">
+                  <span className="inline-flex h-8 w-8 shrink-0 items-center justify-center rounded bg-surface-muted text-ink-soft">
                     <Icon className="h-4 w-4" aria-hidden />
                   </span>
                   <span className="min-w-0 flex-1">
-                    <span className="block truncate text-sm font-medium text-neutral-900">{option.label}</span>
-                    <span className="block truncate text-xs text-neutral-500">{option.description}</span>
+                    <span className="block truncate text-sm font-medium text-ink">{option.label}</span>
+                    <span className="block truncate text-xs text-ink-muted">{option.description}</span>
                   </span>
                 </button>
               </li>
@@ -113,7 +113,7 @@ export function WidgetPicker() {
           })}
         </ul>
 
-        <footer className="shrink-0 border-t border-neutral-200 px-4 py-2 text-[11px] text-neutral-500">
+        <footer className="shrink-0 border-t border-line px-4 py-2 text-[11px] text-ink-muted">
           The widget is placed at the centre of your current view.
         </footer>
       </div>

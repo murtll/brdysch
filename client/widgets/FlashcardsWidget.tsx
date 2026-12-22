@@ -21,7 +21,7 @@ interface CardFaceProps {
 function CardFace({ text, visible, caption, color, back = false }: CardFaceProps) {
   return (
     <div
-      className="pointer-events-none absolute inset-0 flex flex-col items-center justify-center gap-2 rounded-md border border-neutral-300 px-4 text-center"
+      className="pointer-events-none absolute inset-0 flex flex-col items-center justify-center gap-2 rounded-md border border-line-strong px-4 text-center"
       style={{
         backgroundColor: color,
         backfaceVisibility: "hidden",
@@ -69,7 +69,7 @@ export function FlashcardsWidget({ element }: { element: FlashcardsElement }) {
     <WidgetFrame element={element}>
       <div className="flex min-h-0 flex-1 flex-col justify-center gap-2 overflow-hidden p-3">
         {card === null ? (
-          <p className="text-sm text-neutral-500">No cards yet.</p>
+          <p className="text-sm text-ink-muted">No cards yet.</p>
         ) : (
           <>
             <button
@@ -107,7 +107,7 @@ export function FlashcardsWidget({ element }: { element: FlashcardsElement }) {
                 />
               </div>
             </button>
-            <p className="shrink-0 text-center text-[11px] text-neutral-400">
+            <p className="shrink-0 text-center text-[11px] text-ink-faint">
               Card {position + 1}/{count} · click to flip
             </p>
           </>

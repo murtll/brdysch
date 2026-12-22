@@ -5,6 +5,7 @@ import type { Tool } from "@shared/types";
 import { clsx } from "clsx";
 import type { ImportFormat } from "@shared/import";
 import { IMPORT_FORMAT_LABEL, IMPORT_FORMATS } from "@shared/import/types";
+import type { BackgroundPattern } from "@shared/background";
 import {
   ArrowUpRight,
   ChevronLeft,
@@ -27,6 +28,11 @@ import {
   PanelRight,
   PanelTop,
   Pencil,
+  Grid3x3,
+  Moon,
+  Sun,
+  Rows3,
+  CircleDot,
   Puzzle,
   Settings,
   Square,
@@ -47,10 +53,11 @@ import { useBoardStore } from "@/store/boardStore";
 import { deleteBoardAction } from "@/lib/boardActions";
 import { ConfirmDialog } from "@/components/ConfirmDialog";
 import { DuplicateBoardDialog } from "@/components/DuplicateBoardDialog";
-import { updateAccountSidebarPosition } from "@/api/account";
+import { updateAccountSidebarPosition, updateAccountTheme } from "@/api/account";
 import { describeApiError } from "@/api/client";
 import { useAuthStore } from "@/store/authStore";
 import { useColorHistory } from "@/store/colorHistory";
+import { useThemeStore } from "@/store/themeStore";
 import {
   useUiStore,
   type ArrowKind,
@@ -59,7 +66,7 @@ import {
 } from "@/store/uiStore";
 
 type MenuKey = "shape" | "audio" | "video" | "arrow" | "pencil" | "board" | null;
-type BoardSettingsPanel = "root" | "import" | "position";
+type BoardSettingsPanel = "root" | "import" | "position" | "background";
 type MenuDir = "right" | "left" | "down" | "up";
 
 const SIDEBAR_POSITION_OPTIONS: { position: SidebarPosition; icon: LucideIcon; label: string }[] = [
@@ -67,6 +74,13 @@ const SIDEBAR_POSITION_OPTIONS: { position: SidebarPosition; icon: LucideIcon; l
   { position: "right", icon: PanelRight, label: "Right" },
   { position: "top", icon: PanelTop, label: "Top" },
   { position: "bottom", icon: PanelBottom, label: "Bottom" },
+];
+
+const BACKGROUND_PATTERN_OPTIONS: { pattern: BackgroundPattern; icon: LucideIcon; label: string }[] = [
+  { pattern: "none", icon: Minus, label: "None" },
+  { pattern: "dots", icon: CircleDot, label: "Dots" },
+  { pattern: "grid", icon: Grid3x3, label: "Grid" },
+  { pattern: "lines", icon: Rows3, label: "Lines" },
 ];
 
 function menuAnchorClass(dir: MenuDir, alignEnd: boolean): string {
@@ -102,6 +116,7 @@ const ARROW_KINDS: { kind: ArrowKind; icon: LucideIcon; label: string }[] = [
 
 const DASH_LABELS: Record<StrokeDash, string> = { solid: "Solid", dashed: "Dashed", dotted: "Dotted" };
 const WIDTH_OPTIONS = [1, 2, 3, 4, 6, 8] as const;
+const BOARD_BACKGROUND_COLORS = ["#eef2f6", "#ffffff", "#f8f5ec", "#eaf2ff", "#eef7ee", "#f7eef5"] as const;
 
 const SHAPES: { kind: ShapeKind; icon: LucideIcon; label: string }[] = [
   { kind: "rect", icon: Square, label: "Square" },
@@ -240,6 +255,9 @@ export function Toolbar() {
   const boardId = useBoardStore((s) => s.boardId);
   const [menu, setMenu] = useState<MenuKey>(null);
   const [boardPanel, setBoardPanel] = useState<BoardSettingsPanel>("root");
+  const background = useBoardStore((s) => s.board?.background);
+  const saveBoardBackground = useBoardStore((s) => s.saveBoardBackground);
+  const theme = useThemeStore((s) => s.theme);
   const [confirmDeleteOpen, setConfirmDeleteOpen] = useState(false);
   const [duplicateOpen, setDuplicateOpen] = useState(false);
   const boardTitle = useBoardStore((s) => s.board?.title ?? null);
@@ -275,6 +293,28 @@ export function Toolbar() {
   };
 
   const offline = connection !== "online";
+  const canStyleBoard = can(role, "board:style") && !offline;
+  const currentPattern: BackgroundPattern = background?.pattern ?? "none";
+  const choosePattern = (pattern: BackgroundPattern) => {
+    const color = background?.color;
+    void saveBoardBackground(color === undefined ? { pattern } : { color, pattern });
+  };
+  const chooseBackgroundColor = (color: string | undefined) => {
+    void saveBoardBackground(color === undefined ? { pattern: currentPattern } : { color, pattern: currentPattern });
+  };
+
+  const switchTheme = (next: "light" | "dark") => {
+    const previous = useThemeStore.getState().theme;
+    if (next === previous) return;
+    useThemeStore.getState().setTheme(next);
+    updateAccountTheme(next)
+      .then((user) => useAuthStore.getState().setUser(user))
+      .catch((err) => {
+        useThemeStore.getState().setTheme(previous);
+        pushToast(describeApiError(err), "error");
+      });
+  };
+
   const canDraw = can(role, "element:create") && !offline;
   const canDuplicateBoard = can(role, "board:duplicate") && !offline && boardId !== null;
   const canDeleteBoard = can(role, "board:delete") && boardId !== null;
@@ -628,6 +668,17 @@ export function Toolbar() {
                 onClick={() => setBoardPanel("position")}
               />
               <MenuItem
+                icon={Grid3x3}
+                label="Background"
+                trailing={<ChevronRight size={14} />}
+                onClick={() => setBoardPanel("background")}
+              />
+              <MenuItem
+                icon={theme === "dark" ? Moon : Sun}
+                label={theme === "dark" ? "Light theme" : "Dark theme"}
+                onClick={() => switchTheme(theme === "dark" ? "light" : "dark")}
+              />
+              <MenuItem
                 icon={Copy}
                 label="Duplicate board"
                 disabled={!canDuplicateBoard}
@@ -669,6 +720,83 @@ export function Toolbar() {
                   }}
                 />
               ))}
+            </>
+          ) : boardPanel === "background" ? (
+            <>
+              <MenuItem
+                icon={ChevronLeft}
+                label="Background"
+                onClick={() => setBoardPanel("root")}
+              />
+              <div className="px-2 pb-1 pt-1 text-[10px] font-semibold uppercase tracking-wide text-ink-muted">
+                Pattern
+              </div>
+              {BACKGROUND_PATTERN_OPTIONS.map((option) => (
+                <MenuItem
+                  key={option.pattern}
+                  icon={option.icon}
+                  label={option.label}
+                  active={currentPattern === option.pattern}
+                  disabled={!canStyleBoard}
+                  onClick={() => choosePattern(option.pattern)}
+                />
+              ))}
+              <div className="px-2 pb-1 pt-1 text-[10px] font-semibold uppercase tracking-wide text-ink-muted">
+                Colour
+              </div>
+              <div className="flex items-center gap-1.5 px-2 pb-1.5 pt-0.5">
+                <button
+                  type="button"
+                  title="Default"
+                  aria-label="Default background colour"
+                  aria-pressed={background?.color === undefined}
+                  disabled={!canStyleBoard}
+                  onClick={() => chooseBackgroundColor(undefined)}
+                  className={clsx(
+                    "relative h-6 w-6 cursor-pointer overflow-hidden rounded-xs border bg-canvas",
+                    background?.color === undefined ? "border-ink ring-2 ring-accent" : "border-line",
+                    !canStyleBoard && "cursor-not-allowed opacity-50",
+                  )}
+                >
+                  <span className="pointer-events-none absolute left-1/2 top-1/2 h-[1.5px] w-8 -translate-x-1/2 -translate-y-1/2 rotate-45 bg-danger" />
+                </button>
+                {BOARD_BACKGROUND_COLORS.map((color) => (
+                  <button
+                    key={color}
+                    type="button"
+                    title={color}
+                    aria-label={`Background ${color}`}
+                    aria-pressed={background?.color === color}
+                    disabled={!canStyleBoard}
+                    onClick={() => chooseBackgroundColor(color)}
+                    className={clsx(
+                      "h-6 w-6 cursor-pointer rounded-xs border",
+                      background?.color === color ? "border-ink ring-2 ring-accent" : "border-line",
+                      !canStyleBoard && "cursor-not-allowed opacity-50",
+                    )}
+                    style={{ backgroundColor: color }}
+                  />
+                ))}
+                <label
+                  title="Custom colour"
+                  className={clsx(
+                    "relative h-6 w-6 overflow-hidden rounded-xs border border-dashed border-line-strong",
+                    !canStyleBoard ? "cursor-not-allowed opacity-50" : "cursor-pointer",
+                  )}
+                >
+                  <span className="pointer-events-none absolute inset-0 flex items-center justify-center text-[10px] text-ink-muted">
+                    +
+                  </span>
+                  <input
+                    type="color"
+                    aria-label="Custom background colour"
+                    disabled={!canStyleBoard}
+                    value={background?.color ?? "#eef2f6"}
+                    onChange={(event) => chooseBackgroundColor(event.target.value)}
+                    className="h-full w-full cursor-pointer opacity-0"
+                  />
+                </label>
+              </div>
             </>
           ) : (
             <>

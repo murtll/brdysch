@@ -33,7 +33,7 @@ const BOARD: Board = {
   updatedAt: 1,
 };
 
-const SELF: UserPublic = { id: "u1", email: "teacher@example.com", name: "Ms. Rivera", avatarUrl: null, sidebarPosition: "left", createdAt: 1 };
+const SELF: UserPublic = { id: "u1", email: "teacher@example.com", name: "Ms. Rivera", avatarUrl: null, sidebarPosition: "left", theme: "light", createdAt: 1 };
 
 /** Replaces the toast action so rejections are observable without a DOM. */
 function collectToasts(): string[] {

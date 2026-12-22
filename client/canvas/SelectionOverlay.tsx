@@ -44,7 +44,7 @@ export function SelectionFrame({ element, zoom, withHandles = false, onStartResi
       style={{ left: rect.x, top: rect.y, width: rect.w, height: rect.h }}
     >
       <div
-        className="pointer-events-none absolute border-blue-500"
+        className="pointer-events-none absolute border-accent"
         style={{ inset: 0, borderWidth: outline }}
       />
       {withHandles
@@ -55,7 +55,7 @@ export function SelectionFrame({ element, zoom, withHandles = false, onStartResi
               <div
                 key={h}
                 data-handle={h}
-                className="pointer-events-auto absolute rounded-[1px] border border-blue-500 bg-white"
+                className="pointer-events-auto absolute rounded-[1px] border border-accent bg-surface"
                 style={{
                   left: x - handle / 2,
                   top: y - handle / 2,

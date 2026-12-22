@@ -6,7 +6,7 @@ export function ImageView({ element }: { element: ImageElement }) {
   const [loaded, setLoaded] = useState(false);
   if (!url) {
     return (
-      <div className="flex h-full w-full items-center justify-center rounded-md border border-dashed border-gray-300 bg-gray-50 text-xs text-gray-400">
+      <div className="flex h-full w-full items-center justify-center rounded-md border border-dashed border-line-strong bg-surface-sunken text-xs text-ink-faint">
         No image
       </div>
     );
@@ -15,9 +15,9 @@ export function ImageView({ element }: { element: ImageElement }) {
     <div
       role="status"
       aria-label="Loading image"
-      className="absolute inset-0 flex items-center justify-center rounded-md border border-dashed border-gray-300 bg-gray-50/80"
+      className="absolute inset-0 flex items-center justify-center rounded-md border border-dashed border-line-strong bg-surface-sunken/80"
     >
-      <span className="h-5 w-5 animate-spin rounded-pill border-2 border-gray-300 border-t-blue-500" />
+      <span className="h-5 w-5 animate-spin rounded-pill border-2 border-line-strong border-t-blue-500" />
     </div>
   );
   if (crop && (crop.x > 0 || crop.y > 0 || crop.width < 1 || crop.height < 1)) {

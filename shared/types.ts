@@ -1,7 +1,12 @@
 // Shared domain contract. Frozen: parallel slices implement against these types verbatim.
 
+import type { BoardBackground } from "./background";
 import type { TextMark } from "./richtext";
+import type { Theme } from "./theme";
+export type { BoardBackground } from "./background";
 export type { TextMark } from "./richtext";
+export type { BackgroundPattern } from "./background";
+export type { Theme } from "./theme";
 
 export type Id = string;
 export type Role = "teacher" | "student";
@@ -18,6 +23,7 @@ export interface UserPublic {
   name: string;
   avatarUrl: string | null;
   sidebarPosition: SidebarPosition;
+  theme: Theme;
   createdAt: number;
 }
 
@@ -26,6 +32,8 @@ export interface Board {
   title: string;
   ownerId: Id;
   rev: number;
+  /** Canvas colour + pattern; absent means the theme default. */
+  background?: BoardBackground;
   createdAt: number;
   updatedAt: number;
 }

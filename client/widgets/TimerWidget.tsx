@@ -14,13 +14,13 @@ export function TimerWidget({ element }: { element: TimerElement }) {
     return (
       <WidgetFrame element={element}>
         <div className="flex min-h-0 flex-1 flex-col items-center justify-center gap-3 p-3">
-          <p className="font-mono text-4xl font-semibold tabular-nums text-neutral-900" aria-live="polite">
+          <p className="font-mono text-4xl font-semibold tabular-nums text-ink" aria-live="polite">
             {formatDuration(elapsed)}
           </p>
-          <div className="h-1 w-full max-w-56 overflow-hidden rounded bg-neutral-200">
-            <div className="h-full w-full rounded bg-amber-400" style={{ opacity: data.running ? 1 : 0.35 }} />
+          <div className="h-1 w-full max-w-56 overflow-hidden rounded bg-line">
+            <div className="h-full w-full rounded bg-warn" style={{ opacity: data.running ? 1 : 0.35 }} />
           </div>
-          <p className="text-[11px] uppercase tracking-wider text-neutral-400">
+          <p className="text-[11px] uppercase tracking-wider text-ink-faint">
             {data.running ? "Counting" : elapsed > 0 ? "Paused" : "Stopwatch"}
           </p>
         </div>
@@ -43,7 +43,7 @@ export function TimerWidget({ element }: { element: TimerElement }) {
         >
           {remaining <= 0 ? "Time's up" : formatDuration(remaining)}
         </p>
-        <div className="h-1 w-full max-w-56 overflow-hidden rounded bg-neutral-200">
+        <div className="h-1 w-full max-w-56 overflow-hidden rounded bg-line">
           <div
             className="h-full rounded"
             style={{
@@ -52,7 +52,7 @@ export function TimerWidget({ element }: { element: TimerElement }) {
             }}
           />
         </div>
-        <p className="text-[11px] uppercase tracking-wider text-neutral-400">
+        <p className="text-[11px] uppercase tracking-wider text-ink-faint">
           {remaining <= 0 ? "Finished" : data.running ? "Running" : "Paused"}
         </p>
       </div>

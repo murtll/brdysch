@@ -1,5 +1,5 @@
 import type { JoinAck, PresenceDrawEvent } from "@shared/socket";
-import type { Element, Id, Role, WidgetAggregate } from "@shared/types";
+import type { BoardBackground, Element, Id, Role, WidgetAggregate } from "@shared/types";
 import { useEffect } from "react";
 import { useNavigate } from "react-router-dom";
 import { cacheWidgetAggregate } from "@/api/widgets";
@@ -137,6 +137,20 @@ export function useBoardSocket(boardId: Id | null): void {
       }));
     };
 
+    const onBackground = (payload: { background?: BoardBackground; rev: number }) => {
+      useBoardStore.setState((state) => ({
+        board: state.board
+          ? (() => {
+              const next = { ...state.board, rev: payload.rev } as typeof state.board;
+              if (payload.background === undefined) delete next.background;
+              else next.background = payload.background;
+              return next;
+            })()
+          : state.board,
+        rev: Math.max(state.rev, payload.rev),
+      }));
+    };
+
     socket.on("connect", onConnect);
     socket.on("disconnect", onDisconnect);
     socket.on("connect_error", onConnectError);
@@ -152,6 +166,7 @@ export function useBoardSocket(boardId: Id | null): void {
     socket.on("board.role_changed", onRoleChanged);
     socket.on("board.access_revoked", onAccessRevoked);
     socket.on("board.renamed", onRenamed);
+    socket.on("board.background", onBackground);
 
     presence().reset();
     board().setConnection("connecting");
@@ -174,6 +189,7 @@ export function useBoardSocket(boardId: Id | null): void {
       socket.off("board.role_changed", onRoleChanged);
       socket.off("board.access_revoked", onAccessRevoked);
       socket.off("board.renamed", onRenamed);
+      socket.off("board.background", onBackground);
       socket.disconnect();
       presence().reset();
     };

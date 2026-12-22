@@ -12,6 +12,7 @@ import {
   setAvatar,
   updateName,
   updateSidebarPosition,
+  updateTheme,
 } from "../services/account";
 import { AVATAR_MAX_AGE_SECONDS } from "../services/avatarServe";
 import { sharesBoard } from "../db/members";
@@ -20,6 +21,7 @@ import {
   ChangePasswordBody,
   ConfirmEmailBody,
   SidebarPositionBody,
+  ThemeBody,
   UpdateEmailBody,
   UpdateNameBody,
 } from "./schemas";
@@ -44,6 +46,13 @@ export async function accountRoutes(app: FastifyInstance): Promise<void> {
       user.id,
       (request.body as { position: "left" | "right" | "top" | "bottom" }).position,
     );
+    if (!updated) throw new ApiError("not_found");
+    return { user: updated };
+  });
+
+  app.patch("/account/theme", { schema: { body: ThemeBody } }, async (request, reply) => {
+    const user = await requireUser(request, reply);
+    const updated = await updateTheme(user.id, (request.body as { theme: "light" | "dark" }).theme);
     if (!updated) throw new ApiError("not_found");
     return { user: updated };
   });

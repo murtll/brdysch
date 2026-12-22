@@ -1,6 +1,7 @@
 import type {
   ApiErrorCode,
   Board,
+  BoardBackground,
   Element,
   ElementPatch,
   Id,
@@ -103,6 +104,7 @@ export interface ServerToClientEvents {
   "board.role_changed": (payload: { role: Role }) => void;
   "board.access_revoked": (payload: Record<string, never>) => void;
   "board.renamed": (payload: { title: string; rev: number }) => void;
+  "board.background": (payload: { background?: BoardBackground; rev: number }) => void;
 }
 
 export interface SocketData {

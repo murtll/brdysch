@@ -132,7 +132,7 @@ function ShapeCreatePreview() {
         ) : null}
       </svg>
       <div
-        className="pointer-events-none absolute border-blue-500"
+        className="pointer-events-none absolute border-accent"
         style={{ inset: 0, borderWidth: outline }}
       />
     </div>

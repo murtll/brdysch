@@ -1,5 +1,6 @@
+import { normalizeBoardBackground } from "../../shared/background";
 import { can } from "../../shared/permissions";
-import type { Board, BoardSummary, Element, MemberSummary, Role, Upload } from "../../shared/types";
+import type { Board, BoardBackground, BoardSummary, Element, MemberSummary, Role, Upload } from "../../shared/types";
 import { createWidgetData, isWidgetKind } from "../../shared/widgets";
 import {
   findBoard,
@@ -9,9 +10,10 @@ import {
   listBoardSummaries,
   renameBoardRecord,
   softDeleteBoardRecord,
+  updateBoardBackground,
 } from "../db/boards";
 import { listLiveElements } from "../db/elements";
-import { listElementsSince, query, withTransaction } from "../db/index";
+import { bumpRev, listElementsSince, query, withTransaction } from "../db/index";
 import { getMemberRole, insertMember, listMembers } from "../db/members";
 import { listUploadsByBoard } from "../db/uploads";
 import { redactElementsForRole } from "./elementView";
@@ -82,6 +84,26 @@ export async function renameBoard(
   const renamed = await renameBoardRecord(boardId, clean, Date.now());
   if (!renamed) return fail("not_found");
   return { ok: true, board: renamed };
+}
+
+/** Canvas colour + pattern; teacher-only (`board:style`), bumped like any other board mutation. */
+export async function setBoardBackground(
+  userId: string,
+  boardId: string,
+  input: unknown,
+): Promise<{ ok: true; board: Board } | Fail> {
+  const board = await findBoard(boardId);
+  if (!board) return fail("not_found");
+  if (!can(await getMemberRole(boardId, userId), "board:style")) return fail("forbidden");
+  const background = normalizeBoardBackground(input);
+  const stored: BoardBackground | null =
+    background.pattern === "none" && background.color === undefined ? null : background;
+  const updated = await withTransaction(async (client) => {
+    const rev = await bumpRev(boardId, client);
+    return updateBoardBackground(boardId, stored, rev, Date.now(), client);
+  });
+  if (!updated) return fail("not_found");
+  return { ok: true, board: updated };
 }
 
 /** Soft delete: the board is hidden everywhere, its rows and blobs stay for recovery. */
@@ -229,7 +251,16 @@ export async function duplicateBoard(
 
   try {
     const created = await withTransaction(async (client) => {
-      const board = await insertBoard({ id: newBoardId, title, ownerId: userId, createdAt: now }, client);
+      const board = await insertBoard(
+        {
+          id: newBoardId,
+          title,
+          ownerId: userId,
+          createdAt: now,
+          ...(source.background === undefined ? {} : { background: source.background }),
+        },
+        client,
+      );
       await insertMember(newBoardId, userId, "teacher", now, client);
       for (const upload of uploads.values()) {
         await client

@@ -103,6 +103,13 @@ Every widget renders inside `WidgetFrame` and takes its shared chrome from `widg
 4. `client/widgets/WidgetPicker.tsx`: add the picker entry.
 5. Tests: `shared/widgets.test.ts` for transitions/scoring/validation; `server/services/widgets.test.ts` for response validation.
 
+## Themes, board background, smart guides
+
+- **Theme is per-user** (`users.theme`, `'light' | 'dark'`, default `'light'`): `PATCH /api/account/theme`, changed from the board settings menu and the Account page. `client/store/themeStore.ts` toggles `:root.dark` and `initTheme()` runs before React renders (localStorage + `prefers-color-scheme` fallback). Every colour utility must use the semantic tokens in `client/index.css` (`ink/surface/line/accent/danger/success/warn`); raw palette classes (`bg-white`, `text-neutral-900`, …) break dark mode. Exception: content painted on an explicitly coloured surface (flashcard faces, sticky notes, colour swatches) keeps fixed colours.
+- **Board background is per-board** (`boards.background` JSONB `{ pattern: "none"|"dots"|"grid"|"lines", color?: "#rrggbb" }`) and **teacher-only** (`board:style`): `PATCH /api/boards/:boardId/background` bumps `boards.rev` and broadcasts `board.background`. `shared/background.ts` owns validation (`normalizeBoardBackground`) and the CSS pattern builder (`patternStyle`, zoom-scaled, world-anchored); the board settings → Background submenu edits it, duplication copies it. Absent = theme default canvas colour with no pattern.
+- **Smart guides while dragging** live in `client/canvas/guides.ts` (pure: `snapToGuides`, `selectionBox`, `guideThreshold`) and paint in `GuidesOverlay` from `guidesStore` (screen space, constant stroke). Snap targets: edge/centre alignment with any other element, plus **equal spacing** (centre between two neighbours, or repeat the neighbour's existing gap). Snap threshold is `6px / zoom`; `Alt` disables grid snap and guides; the snapped delta is what gets committed.
+- **Theme toggle** is persisted server-side via `updateAccountTheme` (optimistic, rolls back + toast on failure); the localStorage copy only avoids a flash before `/auth/me`.
+
 ## Design guidelines (Miro-like, no AI slop)
 
 The board is the product: clean, quiet, flat chrome; content leads.

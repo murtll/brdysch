@@ -1,4 +1,4 @@
-import type { Board, BoardSummary, Element, Invite, MemberSummary, Role } from "@shared/types";
+import type { Board, BoardBackground, BoardSummary, Element, Invite, MemberSummary, Role } from "@shared/types";
 import { api } from "./client";
 
 export interface BoardDetail {
@@ -46,6 +46,11 @@ export async function getSuggestedCopyTitle(boardId: string): Promise<string> {
 
 export async function renameBoard(boardId: string, title: string): Promise<Board> {
   const res = await api.patch<{ board: Board }>(`/boards/${encodeURIComponent(boardId)}`, { title });
+  return res.board;
+}
+
+export async function updateBoardBackground(boardId: string, background: BoardBackground): Promise<Board> {
+  const res = await api.patch<{ board: Board }>(`/boards/${encodeURIComponent(boardId)}/background`, background);
   return res.board;
 }
 

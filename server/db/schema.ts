@@ -1,7 +1,7 @@
 // Typed view of the SQL schema for Kysely. Columns mirror server/db/migrations/*.sql; BIGINT columns
 // are declared as number | string because they may arrive either way from pg (row mappers use Number()).
 
-import type { ElementKind, InviteRole, Role, SidebarPosition, UploadKind } from "../../shared/types";
+import type { BoardBackground, ElementKind, InviteRole, Role, SidebarPosition, Theme, UploadKind } from "../../shared/types";
 
 export interface UsersTable {
   id: string;
@@ -12,6 +12,7 @@ export interface UsersTable {
   avatar_key: string | null;
   avatar_updated_at: number | string | null;
   sidebar_position: SidebarPosition;
+  theme: Theme;
   created_at: number | string;
 }
 
@@ -28,6 +29,7 @@ export interface BoardsTable {
   title: string;
   owner_id: string;
   rev: number;
+  background: BoardBackground | null;
   created_at: number | string;
   updated_at: number | string;
   deleted_at: number | string | null;

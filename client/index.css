@@ -228,6 +228,41 @@
   --shadow-lg: 0 16px 40px rgba(15, 23, 42, 0.18), 0 4px 12px rgba(15, 23, 42, 0.1);
 }
 
+/* Dark theme: every utility resolves its colour through these variables, so overriding them on the
+   root element repaints the whole app. Kept outside @layer so it wins over Tailwind's @theme block. */
+:root {
+  color-scheme: light;
+}
+
+:root.dark {
+  color-scheme: dark;
+  --color-ink: #e7edf5;
+  --color-ink-soft: #c2ccd9;
+  --color-ink-muted: #93a1b3;
+  --color-ink-faint: #64748b;
+
+  --color-surface: #1b2129;
+  --color-surface-raised: #212832;
+  --color-surface-sunken: #151a20;
+  --color-surface-muted: #262e38;
+  --color-canvas: #101418;
+
+  --color-line: #2f3945;
+  --color-line-strong: #445162;
+
+  --color-accent: #5b95f8;
+  --color-accent-hover: #79a9fa;
+  --color-accent-soft: #1e3358;
+  --color-accent-ink: #cfe0ff;
+
+  --color-danger: #f47171;
+  --color-danger-soft: #3a1e20;
+  --color-success: #4ade80;
+  --color-success-soft: #143524;
+  --color-warn: #fbbf24;
+  --color-warn-soft: #3a2c12;
+}
+
 @layer base {
   html,
   body,

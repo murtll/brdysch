@@ -1,5 +1,6 @@
 import type { UserPublic } from "@shared/types";
 import { create } from "zustand";
+import { useThemeStore } from "./themeStore";
 import { useUiStore } from "./uiStore";
 import {
   fetchMe,
@@ -27,12 +28,14 @@ export const useAuthStore = create<AuthStore>((set) => ({
   status: "unknown",
   setUser: (user) => {
     useUiStore.getState().setSidebarPosition(user.sidebarPosition);
+    useThemeStore.getState().setTheme(user.theme);
     set({ user });
   },
   me: async () => {
     try {
       const user = await fetchMe();
       useUiStore.getState().setSidebarPosition(user.sidebarPosition);
+      useThemeStore.getState().setTheme(user.theme);
       set({ user, status: "authenticated" });
     } catch {
       set({ user: null, status: "anonymous" });
@@ -41,6 +44,7 @@ export const useAuthStore = create<AuthStore>((set) => ({
   login: async (email, password) => {
     const user = await loginRequest(email, password);
     useUiStore.getState().setSidebarPosition(user.sidebarPosition);
+    useThemeStore.getState().setTheme(user.theme);
     set({ user, status: "authenticated" });
   },
   register: async (email, name, password) => {
@@ -49,6 +53,7 @@ export const useAuthStore = create<AuthStore>((set) => ({
   verifyEmail: async (email, code) => {
     const user = await verifyEmailRequest(email, code);
     useUiStore.getState().setSidebarPosition(user.sidebarPosition);
+    useThemeStore.getState().setTheme(user.theme);
     set({ user, status: "authenticated" });
   },
   resendVerification: async (email) => {

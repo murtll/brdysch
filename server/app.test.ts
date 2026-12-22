@@ -1,6 +1,6 @@
 import type { FastifyInstance } from "fastify";
 import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
-import type { Element } from "../shared/types";
+import type { Board, Element } from "../shared/types";
 import type * as DbModule from "./db/index";
 import { createTestBucket, createTestSchema, dropTestBucket, type TestSchema } from "./db/testHelpers";
 
@@ -8,6 +8,7 @@ import { createTestBucket, createTestSchema, dropTestBucket, type TestSchema } f
 // REST routes' broadcasts are asserted.
 const ioBridge = vi.hoisted(() => ({
   notifyBoardRenamed: vi.fn<(boardId: string, title: string, rev: number) => void>(),
+  notifyBoardBackground: vi.fn<(boardId: string, board: Board) => void>(),
   notifyElementsCreated: vi.fn<(boardId: string, elements: Element[], rev: number) => void>(),
   notifyRoleChanged: vi.fn<(boardId: string, userId: string, role: string) => Promise<void>>(),
   notifyAccessRevoked: vi.fn<(boardId: string, userId: string) => Promise<void>>(),
@@ -434,6 +435,74 @@ describe("server app", () => {
     });
     expect(renamed.statusCode).toBe(200);
     expect((renamed.json() as { board: { title: string } }).board.title).toBe("Present Simple — Unit 3 (revised)");
+  });
+
+  it("lets only the teacher set the board background and broadcasts it with a bumped rev", async () => {
+    // A dedicated board so the shared fixture's rev stays untouched for the element-batch tests.
+    const made = await app.inject({
+      method: "POST",
+      url: "/api/boards",
+      headers: { cookie: state.ownerCookie },
+      payload: { title: "Styled board" },
+    });
+    const boardId = (made.json() as { board: { id: string } }).board.id;
+    await app.inject({
+      method: "POST",
+      url: `/api/boards/${boardId}/members`,
+      headers: { cookie: state.ownerCookie },
+      payload: { email: "viewer@example.com", role: "student" },
+    });
+
+    const forbidden = await app.inject({
+      method: "PATCH",
+      url: `/api/boards/${boardId}/background`,
+      headers: { cookie: state.viewerCookie },
+      payload: { pattern: "grid" },
+    });
+    expect(forbidden.statusCode).toBe(403);
+
+    const invalid = await app.inject({
+      method: "PATCH",
+      url: `/api/boards/${boardId}/background`,
+      headers: { cookie: state.ownerCookie },
+      payload: { pattern: "confetti" },
+    });
+    expect(invalid.statusCode).toBe(400);
+
+    const updated = await app.inject({
+      method: "PATCH",
+      url: `/api/boards/${boardId}/background`,
+      headers: { cookie: state.ownerCookie },
+      payload: { pattern: "dots", color: "#123456" },
+    });
+    expect(updated.statusCode).toBe(200);
+    const board = (updated.json() as { board: { background: unknown; rev: number } }).board;
+    expect(board.background).toEqual({ pattern: "dots", color: "#123456" });
+    expect(board.rev).toBeGreaterThan(0);
+    expect(ioBridge.notifyBoardBackground).toHaveBeenCalledWith(
+      boardId,
+      expect.objectContaining({ background: board.background }),
+    );
+
+    const snapshot = await app.inject({
+      method: "GET",
+      url: `/api/boards/${boardId}`,
+      headers: { cookie: state.ownerCookie },
+    });
+    expect((snapshot.json() as { board: { background: unknown } }).board.background).toEqual({
+      pattern: "dots",
+      color: "#123456",
+    });
+
+    // Clearing returns the board to the theme default.
+    const cleared = await app.inject({
+      method: "PATCH",
+      url: `/api/boards/${boardId}/background`,
+      headers: { cookie: state.ownerCookie },
+      payload: { pattern: "none" },
+    });
+    expect(cleared.statusCode).toBe(200);
+    expect((cleared.json() as { board: { background?: unknown } }).board.background).toBeUndefined();
   });
 
   it("accepts an element batch from the teacher and a student, rejects a non-member", async () => {
@@ -1166,6 +1235,13 @@ describe("server app", () => {
       payload: { title: "Present Simple — Unit 9" },
     });
     const sourceId = (created.json() as { board: { id: string } }).board.id;
+    const styled = await app.inject({
+      method: "PATCH",
+      url: `/api/boards/${sourceId}/background`,
+      headers: { cookie: state.ownerCookie },
+      payload: { pattern: "grid", color: "#eef2f6" },
+    });
+    expect(styled.statusCode).toBe(200);
 
     const uploaded = await app.inject({
       method: "POST",
@@ -1248,9 +1324,10 @@ describe("server app", () => {
       headers: { cookie: state.ownerCookie },
     });
     expect(first.statusCode).toBe(201);
-    const copy = (first.json() as { board: { id: string; title: string } }).board;
+    const copy = (first.json() as { board: { id: string; title: string; background?: unknown } }).board;
     expect(copy.title).toBe("Present Simple — Unit 9 Copy 1");
     expect(copy.id).not.toBe(sourceId);
+    expect(copy.background).toEqual({ pattern: "grid", color: "#eef2f6" });
 
     const second = await app.inject({
       method: "POST",

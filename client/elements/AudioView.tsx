@@ -20,10 +20,10 @@ export function AudioView({ element }: { element: AudioElement }) {
   const ref = useRef<HTMLAudioElement | null>(null);
   const sync = useMediaSync(element, ref);
   return (
-    <div className="flex h-full w-full flex-col justify-center gap-1 rounded-md border border-gray-200 bg-white px-3 py-2 shadow-sm">
+    <div className="flex h-full w-full flex-col justify-center gap-1 rounded-md border border-line bg-surface px-3 py-2 shadow-sm">
       <div className="flex items-baseline justify-between gap-2">
-        <span className="truncate text-sm font-medium text-gray-900">{title || "Audio"}</span>
-        <span className="shrink-0 text-[11px] text-gray-500">{formatDuration(durationMs)}</span>
+        <span className="truncate text-sm font-medium text-ink">{title || "Audio"}</span>
+        <span className="shrink-0 text-[11px] text-ink-muted">{formatDuration(durationMs)}</span>
       </div>
       {url ? (
         <audio
@@ -45,7 +45,7 @@ export function AudioView({ element }: { element: AudioElement }) {
           onEnded={sync.onEnded}
         />
       ) : (
-        <span className="text-xs text-gray-400">No audio</span>
+        <span className="text-xs text-ink-faint">No audio</span>
       )}
     </div>
   );

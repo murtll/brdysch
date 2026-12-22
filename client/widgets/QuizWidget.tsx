@@ -112,15 +112,15 @@ export function QuizWidget({ element }: { element: QuizElement }) {
     >
       <div className="flex min-h-0 flex-1 flex-col gap-2 overflow-auto p-3">
         {total === 0 ? (
-          <p className="text-sm text-neutral-500">No questions yet.</p>
+          <p className="text-sm text-ink-muted">No questions yet.</p>
         ) : question === null ? (
-          <p className="text-sm text-neutral-500">No questions yet.</p>
+          <p className="text-sm text-ink-muted">No questions yet.</p>
         ) : (
           <>
-            <p className="text-[11px] font-medium uppercase tracking-wide text-neutral-400">
+            <p className="text-[11px] font-medium uppercase tracking-wide text-ink-faint">
               Question {shownIndex + 1}/{total}
             </p>
-            <p className="text-sm font-medium text-neutral-900">{question.prompt}</p>
+            <p className="text-sm font-medium text-ink">{question.prompt}</p>
             <ul className="flex flex-col gap-1">
               {question.choices.map((choice, index) => {
                 const picked = ownChoice(question.id) === index;
@@ -141,21 +141,21 @@ export function QuizWidget({ element }: { element: QuizElement }) {
                       className={[
                         "flex w-full items-center gap-2 rounded border px-2 py-1 text-left text-sm transition-colors",
                         correctPick || showCorrect
-                          ? "border-emerald-300 bg-emerald-50 text-emerald-900"
+                          ? "border-success bg-success-soft text-success"
                           : wrongPick
-                            ? "border-red-300 bg-red-50 text-red-900"
+                            ? "border-danger bg-danger-soft text-danger"
                             : picked
-                              ? "border-blue-400 bg-blue-50 text-blue-900"
-                              : "border-neutral-200 bg-white text-neutral-800",
+                              ? "border-accent bg-accent-soft text-accent-ink"
+                              : "border-line bg-surface text-ink-soft",
                         clickable
-                          ? "cursor-pointer hover:border-neutral-400 hover:bg-neutral-50"
+                          ? "cursor-pointer hover:border-line-strong hover:bg-surface-sunken"
                           : "cursor-default disabled:opacity-90",
                       ].join(" ")}
                     >
-                      <span className="font-mono text-[11px] text-neutral-400">{String.fromCharCode(65 + index)}</span>
+                      <span className="font-mono text-[11px] text-ink-faint">{String.fromCharCode(65 + index)}</span>
                       <span className="min-w-0 flex-1 truncate">{choice}</span>
-                      {correctPick || showCorrect ? <Check className="h-3.5 w-3.5 shrink-0 text-emerald-600" aria-hidden /> : null}
-                      {wrongPick ? <X className="h-3.5 w-3.5 shrink-0 text-red-500" aria-hidden /> : null}
+                      {correctPick || showCorrect ? <Check className="h-3.5 w-3.5 shrink-0 text-success" aria-hidden /> : null}
+                      {wrongPick ? <X className="h-3.5 w-3.5 shrink-0 text-danger" aria-hidden /> : null}
                     </button>
                   </li>
                 );
@@ -169,7 +169,7 @@ export function QuizWidget({ element }: { element: QuizElement }) {
                   aria-label="Next question"
                   disabled={saving || advancing}
                   onClick={nextQuestion}
-                  className="rounded border border-neutral-900 bg-neutral-900 px-2 py-1 text-xs font-medium text-white hover:bg-neutral-800 disabled:cursor-not-allowed disabled:opacity-40"
+                  className="rounded border border-transparent bg-ink px-2 py-1 text-xs font-medium text-surface hover:bg-ink-soft disabled:cursor-not-allowed disabled:opacity-40"
                 >
                   Next question
                 </button>

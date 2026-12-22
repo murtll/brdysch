@@ -59,7 +59,7 @@ function HintBubble({ anchor, text, popKey }: { anchor: HTMLElement | null; text
     <div
       key={popKey}
       role="status"
-      className="widget-hint-pop pointer-events-none fixed z-[70] max-w-56 whitespace-nowrap rounded-sm border border-neutral-200 bg-white px-1.5 py-0.5 text-xs text-neutral-800 shadow-sm"
+      className="widget-hint-pop pointer-events-none fixed z-[70] max-w-56 whitespace-nowrap rounded-sm border border-line bg-surface px-1.5 py-0.5 text-xs text-ink-soft shadow-sm"
       style={{
         left: box.left,
         top: box.top,
@@ -238,10 +238,10 @@ export function FillGapsWidget({ element }: { element: FillGapsElement }) {
 
   const fieldClass = (blankId: Id): string => {
     const result = checks[blankId];
-    if (result === undefined) return "border-neutral-300 bg-white text-neutral-900";
+    if (result === undefined) return "border-line-strong bg-surface text-ink";
     return result.correct
-      ? "border-emerald-400 bg-emerald-50 text-emerald-900"
-      : "border-red-400 bg-red-50 text-red-900";
+      ? "border-success bg-success-soft text-success"
+      : "border-danger bg-danger-soft text-danger";
   };
 
   return (
@@ -261,13 +261,13 @@ export function FillGapsWidget({ element }: { element: FillGapsElement }) {
         />
         <div className="flex min-h-0 flex-1 flex-col gap-2 overflow-auto p-3">
           {blanks.length === 0 ? (
-            <p className="text-sm text-neutral-500">No blanks yet. Add ___ blanks in the inspector.</p>
+            <p className="text-sm text-ink-muted">No blanks yet. Add ___ blanks in the inspector.</p>
           ) : (
             <>
-              <p className="text-[11px] font-medium uppercase tracking-wide text-neutral-400">
+              <p className="text-[11px] font-medium uppercase tracking-wide text-ink-faint">
                 Fill the gaps · Type and press Enter to check
               </p>
-              <div className="whitespace-pre-wrap text-sm leading-loose text-neutral-900">
+              <div className="whitespace-pre-wrap text-sm leading-loose text-ink">
                 {parts.map((part, index) => {
                   if (part.kind === "text") return <span key={`t-${index}`}>{part.text}</span>;
                   const blankId = part.blank.id;
@@ -304,7 +304,7 @@ export function FillGapsWidget({ element }: { element: FillGapsElement }) {
                       }}
                       onPointerLeave={() => setHoveredBlank((current) => (current === blankId ? null : current))}
                       className={[
-                        "mx-1 inline-block w-28 rounded border px-1.5 py-0.5 text-sm align-baseline outline-none transition-colors duration-200 focus:border-blue-400",
+                        "mx-1 inline-block w-28 rounded border px-1.5 py-0.5 text-sm align-baseline outline-none transition-colors duration-200 focus:border-accent",
                         canType ? "cursor-text" : "cursor-default",
                         fieldClass(blankId),
                       ].join(" ")}

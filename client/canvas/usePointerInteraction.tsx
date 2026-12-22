@@ -26,12 +26,14 @@ import { can } from "@shared/permissions";
 import type { Element, ElementPatch, Id } from "@shared/types";
 import { selectSortedElements, setGestureIds, useBoardStore } from "@/store/boardStore";
 import { useGestureStore, type GestureRect } from "@/store/gestureStore";
+import { useGuidesStore } from "@/store/guidesStore";
 import { useUiStore } from "@/store/uiStore";
 import { surfaceOrigin, useViewportStore } from "@/store/viewportStore";
 import { nextPreview, useDrawingStore, type DrawPreview } from "@/store/drawingStore";
 import { emitDrawPreview } from "@/realtime/socket";
 import { arrowGeometry } from "./arrowGeometry";
 import { dragOffsets } from "./dragOffsets";
+import { guideThreshold, selectionBox, snapToGuides, type GuideRect, type GuideSnap } from "./guides";
 import { sampleStroke, strokeEventSamples } from "./strokeSampling";
 
 const INTERACTIVE_SELECTOR =
@@ -264,20 +266,50 @@ export function usePointerInteraction(
         .filter((element): element is Element => element !== undefined && !element.deleted)
         .map((element) => ({ id: element.id, x: element.x, y: element.y, w: element.w, h: element.h, snapshot: element }));
       if (origin.length === 0) return;
+      const movingIds = new Set(origin.map((item) => item.id));
+      const targets: GuideRect[] = Object.values(board.elements)
+        .filter((element) => !element.deleted && !movingIds.has(element.id))
+        .map((element) => ({ id: element.id, x: element.x, y: element.y, w: element.w, h: element.h }));
       setGestureIds(origin.map((item) => item.id));
       const sizeById = new Map(origin.map((item) => [item.id, { w: item.w, h: item.h }]));
       let moved = false;
       let latest: { world: Vec2; noSnap: boolean } = { world: startWorld, noSnap: false };
 
+      // Grid snap first, then smart guides can nudge the delta onto another element's edge/centre or
+      // an equal-gap position. Alt disables both.
+      const computeDrag = (world: Vec2, noSnap: boolean): { offsets: ReturnType<typeof dragOffsets>; snap: GuideSnap } => {
+        const base = dragOffsets(origin, startWorld, world, noSnap);
+        const gridDx = base[0]?.dx ?? 0;
+        const gridDy = base[0]?.dy ?? 0;
+        let snap: GuideSnap = { dx: 0, dy: 0, lines: [], spacings: [] };
+        if (!noSnap && targets.length > 0) {
+          const box = selectionBox(origin, gridDx, gridDy);
+          snap = snapToGuides({
+            box,
+            targets,
+            threshold: guideThreshold(useViewportStore.getState().k),
+          });
+        }
+        const offsets = base.map((entry) => ({
+          ...entry,
+          x: entry.x + snap.dx,
+          y: entry.y + snap.dy,
+          dx: entry.dx + snap.dx,
+          dy: entry.dy + snap.dy,
+        }));
+        return { offsets, snap };
+      };
+
       // Both ElementView and SelectionFrame subscribe to gestureStore, so they move in lockstep.
       const pushGesture = (world: Vec2, noSnap: boolean): { id: Id; patch: ElementPatch }[] => {
-        const offsets = dragOffsets(origin, startWorld, world, noSnap);
+        const { offsets, snap } = computeDrag(world, noSnap);
         useGestureStore.getState().update(
           offsets.map((entry) => {
             const size = sizeById.get(entry.id);
             return { id: entry.id, x: entry.x, y: entry.y, w: size?.w ?? 0, h: size?.h ?? 0 };
           }),
         );
+        useGuidesStore.getState().setGuides(snap.lines, snap.spacings);
         return offsets.map((entry) => ({ id: entry.id, patch: { x: entry.x, y: entry.y } }));
       };
 
@@ -300,7 +332,7 @@ export function usePointerInteraction(
           }
           sendThrottled(() => {
             const store = useBoardStore.getState();
-            for (const entry of dragOffsets(origin, startWorld, latest.world, latest.noSnap)) {
+            for (const entry of computeDrag(latest.world, latest.noSnap).offsets) {
               store.gestureUpdate(entry.id, { x: entry.x, y: entry.y });
             }
           });
@@ -308,12 +340,13 @@ export function usePointerInteraction(
         (event) => {
           if (!moved) {
             setGestureIds([]);
+            useGuidesStore.getState().clear();
             if (clickTarget) useBoardStore.getState().setEditing(clickTarget);
             return;
           }
           cancelFrames();
           latest = { world: worldPoint(event), noSnap: event.altKey };
-          const offsets = dragOffsets(origin, startWorld, latest.world, latest.noSnap);
+          const { offsets } = computeDrag(latest.world, latest.noSnap);
           const patchById = new Map<Id, ElementPatch>(
             offsets.map((entry) => [entry.id, { x: entry.x, y: entry.y }]),
           );
@@ -324,11 +357,13 @@ export function usePointerInteraction(
             if (patch) store.commitGesture(item.id, patch, item.snapshot);
           }
           useGestureStore.getState().end();
+          useGuidesStore.getState().clear();
           setGestureIds([]);
         },
         () => {
           cancelFrames();
           useGestureStore.getState().end();
+          useGuidesStore.getState().clear();
           setGestureIds([]);
         },
       );

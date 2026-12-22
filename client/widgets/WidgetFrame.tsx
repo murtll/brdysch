@@ -27,18 +27,18 @@ export function WidgetFrame({ element, children, footer }: WidgetFrameProps) {
   const title = element.data.title.trim().length > 0 ? element.data.title : meta.label;
 
   return (
-    <div className="flex h-full w-full flex-col overflow-hidden rounded-lg border border-neutral-200 bg-white shadow-sm">
-      <header className="flex shrink-0 items-center gap-2 border-b border-neutral-200 px-3 py-2">
-        <KindIcon className="h-4 w-4 shrink-0 text-neutral-500" aria-hidden />
-        <h3 className="truncate text-sm font-semibold text-neutral-900">{title}</h3>
-        <span className="ml-auto shrink-0 text-[10px] font-medium uppercase tracking-wider text-neutral-400">
+    <div className="flex h-full w-full flex-col overflow-hidden rounded-lg border border-line bg-surface shadow-sm">
+      <header className="flex shrink-0 items-center gap-2 border-b border-line px-3 py-2">
+        <KindIcon className="h-4 w-4 shrink-0 text-ink-muted" aria-hidden />
+        <h3 className="truncate text-sm font-semibold text-ink">{title}</h3>
+        <span className="ml-auto shrink-0 text-[10px] font-medium uppercase tracking-wider text-ink-faint">
           {meta.label}
         </span>
       </header>
 
       {showControls ? (
         <div
-          className="flex shrink-0 flex-wrap items-center gap-1 border-b border-neutral-100 bg-neutral-50 px-2 py-1"
+          className="flex shrink-0 flex-wrap items-center gap-1 border-b border-line bg-surface-sunken px-2 py-1"
           role="toolbar"
           aria-label={`${title} controls`}
         >
@@ -54,7 +54,7 @@ export function WidgetFrame({ element, children, footer }: WidgetFrameProps) {
                 disabled={disabled}
                 onPointerDown={(event) => event.stopPropagation()}
                 onClick={() => run(control.action)}
-                className="inline-flex h-7 w-7 items-center justify-center rounded border border-neutral-200 bg-white text-neutral-700 transition-colors hover:border-neutral-300 hover:text-neutral-900 disabled:cursor-not-allowed disabled:opacity-40"
+                className="inline-flex h-7 w-7 items-center justify-center rounded border border-line bg-surface text-ink-soft transition-colors hover:border-line-strong hover:text-ink disabled:cursor-not-allowed disabled:opacity-40"
               >
                 <Icon className="h-3.5 w-3.5" aria-hidden />
               </button>
@@ -66,7 +66,7 @@ export function WidgetFrame({ element, children, footer }: WidgetFrameProps) {
       <div className="relative flex min-h-0 flex-1 flex-col overflow-hidden">{children}</div>
 
       {footer !== undefined ? (
-        <footer className="flex shrink-0 flex-wrap items-center gap-x-2 gap-y-1 border-t border-neutral-200 bg-neutral-50 px-3 py-1.5 text-[11px] text-neutral-600">
+        <footer className="flex shrink-0 flex-wrap items-center gap-x-2 gap-y-1 border-t border-line bg-surface-sunken px-3 py-1.5 text-[11px] text-ink-muted">
           {footer}
         </footer>
       ) : null}

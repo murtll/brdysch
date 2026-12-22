@@ -126,13 +126,13 @@ export function ScrambleWidget({ element }: { element: ScrambleElement }) {
     >
       <div className="flex min-h-0 flex-1 flex-col gap-2 overflow-auto p-3">
         {item === null ? (
-          <p className="text-sm text-neutral-500">No items yet.</p>
+          <p className="text-sm text-ink-muted">No items yet.</p>
         ) : (
           <>
-            <p className="text-[11px] font-medium uppercase tracking-wide text-neutral-400">
+            <p className="text-[11px] font-medium uppercase tracking-wide text-ink-faint">
               Item {localIndex + 1}/{items.length} · Unscramble
             </p>
-            <p className="text-lg font-medium leading-snug text-neutral-900">{item.prompt}</p>
+            <p className="text-lg font-medium leading-snug text-ink">{item.prompt}</p>
             <div className="flex flex-wrap gap-1">
               {tiles.map((tile, tileIndex) => (
                 <button
@@ -142,7 +142,7 @@ export function ScrambleWidget({ element }: { element: ScrambleElement }) {
                   aria-label={`Word ${tile}`}
                   disabled={!editable}
                   onClick={() => tapTile(tile)}
-                  className="rounded border border-neutral-300 bg-white px-2 py-1 text-sm text-neutral-900 hover:bg-neutral-50 disabled:cursor-default disabled:opacity-60"
+                  className="rounded border border-line-strong bg-surface px-2 py-1 text-sm text-ink hover:bg-surface-sunken disabled:cursor-default disabled:opacity-60"
                 >
                   {tile}
                 </button>
@@ -163,28 +163,28 @@ export function ScrambleWidget({ element }: { element: ScrambleElement }) {
               title="Your answer"
               aria-label="Your answer"
               className={[
-                "w-full rounded border px-2 py-1 text-sm text-neutral-900 disabled:bg-neutral-50",
+                "w-full rounded border px-2 py-1 text-sm text-ink disabled:bg-surface-sunken",
                 verdictOf(item.id) === true
-                  ? "border-emerald-400 bg-emerald-50"
+                  ? "border-success bg-success-soft"
                   : verdictOf(item.id) === false
-                    ? "border-red-300 bg-red-50"
-                    : "border-neutral-300",
+                    ? "border-danger bg-danger-soft"
+                    : "border-line-strong",
               ].join(" ")}
             />
             {verdictOf(item.id) === true ? (
-              <p className="text-xs font-medium text-emerald-700">Correct</p>
+              <p className="text-xs font-medium text-success">Correct</p>
             ) : null}
             {verdictOf(item.id) === false ? (
-              <p className="text-xs font-medium text-red-600">Not quite — try again</p>
+              <p className="text-xs font-medium text-danger">Not quite — try again</p>
             ) : null}
-            {reveal ? <p className="text-sm font-medium text-emerald-700">Answer: {item.answer}</p> : null}
+            {reveal ? <p className="text-sm font-medium text-success">Answer: {item.answer}</p> : null}
           </>
         )}
       </div>
 
       {canRespond ? (
-        <div className="flex shrink-0 items-center justify-between gap-2 border-t border-neutral-200 px-3 py-2">
-          <span className="text-[11px] text-neutral-500">
+        <div className="flex shrink-0 items-center justify-between gap-2 border-t border-line px-3 py-2">
+          <span className="text-[11px] text-ink-muted">
             {items.length === 0 ? "" : `Item ${Math.min(localIndex + 1, items.length)} of ${items.length}`}
           </span>
           <button
@@ -193,7 +193,7 @@ export function ScrambleWidget({ element }: { element: ScrambleElement }) {
             aria-label="Check answer"
             disabled={!editable || saving || typed.trim().length === 0}
             onClick={() => save()}
-            className="rounded border border-neutral-900 bg-neutral-900 px-2 py-1 text-xs font-medium text-white hover:bg-neutral-800 disabled:cursor-not-allowed disabled:opacity-40"
+            className="rounded border border-transparent bg-ink px-2 py-1 text-xs font-medium text-surface hover:bg-ink-soft disabled:cursor-not-allowed disabled:opacity-40"
           >
             {saving ? "Checking…" : "Check answer"}
           </button>

@@ -71,6 +71,7 @@ export async function findMembership(boardId: string, userId: string, conn: Db =
       "u.avatar_key as u_avatar_key",
       "u.avatar_updated_at as u_avatar_updated_at",
       "u.sidebar_position as u_sidebar_position",
+      "u.theme as u_theme",
       "u.created_at as u_created_at",
     ])
     .where("m.board_id", "=", boardId)
@@ -92,6 +93,7 @@ export async function findMembership(boardId: string, userId: string, conn: Db =
         avatar_updated_at: row.u_avatar_updated_at,
       }),
       sidebarPosition: row.u_sidebar_position,
+      theme: row.u_theme,
       createdAt: Number(row.u_created_at),
     },
   };

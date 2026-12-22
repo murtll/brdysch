@@ -67,7 +67,7 @@ export const ElementView = memo(function ElementView({ element, editing }: { ele
         </ErrorBoundary>
       </div>
       {hidden ? (
-        <div className="pointer-events-none absolute inset-0 flex flex-col items-center justify-center gap-1 rounded-md border border-dashed border-neutral-400 bg-white/40 text-neutral-500">
+        <div className="pointer-events-none absolute inset-0 flex flex-col items-center justify-center gap-1 rounded-md border border-dashed border-line-strong bg-surface/40 text-ink-muted">
           <Lock size={18} aria-hidden />
           <span className="text-[11px] font-medium uppercase tracking-wide">Locked</span>
         </div>

@@ -55,5 +55,17 @@ export const ChangePasswordBody = Type.Object({ currentPassword: PASSWORD, newPa
 export const SidebarPositionBody = Type.Object({
   position: Type.Union([Type.Literal("left"), Type.Literal("right"), Type.Literal("top"), Type.Literal("bottom")]),
 });
+export const ThemeBody = Type.Object({
+  theme: Type.Union([Type.Literal("light"), Type.Literal("dark")]),
+});
+export const BoardBackgroundBody = Type.Object({
+  color: Type.Optional(Type.Union([Type.String({ maxLength: 32 }), Type.Null()])),
+  pattern: Type.Union([
+    Type.Literal("none"),
+    Type.Literal("dots"),
+    Type.Literal("grid"),
+    Type.Literal("lines"),
+  ]),
+});
 export const WidgetResponseBody = Type.Object({ kind: Type.String({ minLength: 1 }) });
 export const ElementsBatchBody = Type.Object({ elements: Type.Array(Type.Unknown(), { minItems: 1 }) });

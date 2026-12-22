@@ -228,12 +228,12 @@ function MediaDialogPanel({
           if (file) void processFile(file);
         }}
         className={`flex h-36 cursor-pointer flex-col items-center justify-center gap-1 rounded-lg border-2 border-dashed px-4 text-center transition-colors ${
-          dragging ? "border-blue-500 bg-blue-50" : "border-gray-300 bg-gray-50 hover:bg-gray-100"
+          dragging ? "border-accent bg-accent-soft" : "border-line-strong bg-surface-sunken hover:bg-surface-muted"
         }`}
       >
         {busy ? (
           <div className="flex w-full max-w-xs flex-col items-center gap-2">
-            <span className="text-sm text-gray-600">
+            <span className="text-sm text-ink-muted">
               {progress === null ? "Preparing…" : `Uploading ${Math.round(progress * 100)}%`}
             </span>
             <div
@@ -242,19 +242,19 @@ function MediaDialogPanel({
               aria-valuemin={0}
               aria-valuemax={100}
               aria-valuenow={progress === null ? undefined : Math.round(progress * 100)}
-              className="h-1.5 w-full overflow-hidden rounded-pill bg-gray-200"
+              className="h-1.5 w-full overflow-hidden rounded-pill bg-line"
             >
               <div
-                className="h-full rounded-pill bg-blue-500 transition-[width]"
+                className="h-full rounded-pill bg-accent transition-[width]"
                 style={{ width: `${Math.round((progress ?? 0) * 100)}%` }}
               />
             </div>
           </div>
         ) : (
           <>
-            <span className="text-sm font-medium text-gray-700">Drop a file here or browse</span>
-            <span className="text-xs text-gray-400">{ACCEPT_LABEL[kind]}</span>
-            <span className="text-xs text-gray-400">Up to 200 MB</span>
+            <span className="text-sm font-medium text-ink-soft">Drop a file here or browse</span>
+            <span className="text-xs text-ink-faint">{ACCEPT_LABEL[kind]}</span>
+            <span className="text-xs text-ink-faint">Up to 200 MB</span>
           </>
         )}
       </div>
@@ -272,7 +272,7 @@ function MediaDialogPanel({
       {kind !== "image" ? (
         <button
           type="button"
-          className="self-start text-xs font-medium text-blue-600 hover:underline"
+          className="self-start text-xs font-medium text-accent hover:underline"
           onClick={() => openMediaDialog(kind, "record", replaceId)}
         >
           {kind === "audio" ? "Record audio instead" : "Record webcam instead"}
@@ -292,10 +292,10 @@ function MediaDialogPanel({
           className="h-48 w-full rounded-md bg-black object-contain"
         />
       ) : null}
-      <div className="flex items-center gap-2 text-sm text-gray-700">
+      <div className="flex items-center gap-2 text-sm text-ink-soft">
         {recorder.status === "recording" ? (
           <>
-            <span className="h-2.5 w-2.5 animate-pulse rounded-full bg-red-600" />
+            <span className="h-2.5 w-2.5 animate-pulse rounded-full bg-danger" />
             <span className="tabular-nums">Recording {formatDuration(recorder.elapsedMs)}</span>
           </>
         ) : recorder.status === "requesting" ? (
@@ -310,7 +310,7 @@ function MediaDialogPanel({
             type="button"
             disabled={busy}
             onClick={() => void processRecording()}
-            className="rounded-md bg-red-600 px-3 py-1.5 text-sm font-medium text-white hover:bg-red-700 disabled:opacity-50"
+            className="rounded-md bg-danger px-3 py-1.5 text-sm font-medium text-white hover:opacity-90 disabled:opacity-50"
           >
             {busy ? "Saving…" : "Stop and save"}
           </button>
@@ -319,14 +319,14 @@ function MediaDialogPanel({
             type="button"
             disabled={busy || recorder.status === "requesting"}
             onClick={() => void recorder.start(kind === "audio" ? "audio" : "video")}
-            className="rounded-md bg-blue-600 px-3 py-1.5 text-sm font-medium text-white hover:bg-blue-700 disabled:opacity-50"
+            className="rounded-md bg-accent px-3 py-1.5 text-sm font-medium text-white hover:bg-accent-hover disabled:opacity-50"
           >
             Start recording
           </button>
         )}
         <button
           type="button"
-          className="text-xs font-medium text-blue-600 hover:underline"
+          className="text-xs font-medium text-accent hover:underline"
           onClick={() => {
             recorder.reset();
             openMediaDialog(kind, "upload", replaceId);
@@ -345,15 +345,15 @@ function MediaDialogPanel({
         if (event.target === event.currentTarget) closeDialog();
       }}
     >
-      <div className="w-[460px] max-w-full rounded-lg bg-white shadow-xl">
-        <header className="flex items-center justify-between border-b border-gray-200 px-4 py-3">
-          <h2 className="text-sm font-semibold text-gray-900">{titleFor(kind, mode)}</h2>
+      <div className="w-[460px] max-w-full rounded-lg bg-surface shadow-xl">
+        <header className="flex items-center justify-between border-b border-line px-4 py-3">
+          <h2 className="text-sm font-semibold text-ink">{titleFor(kind, mode)}</h2>
           <button
             type="button"
             onClick={closeDialog}
             aria-label="Close"
             title="Close"
-            className="rounded p-1 text-gray-500 hover:bg-gray-100"
+            className="rounded p-1 text-ink-muted hover:bg-surface-muted"
           >
             <X size={16} />
           </button>
@@ -366,7 +366,7 @@ function MediaDialogPanel({
               uploadPanel
             )
           ) : (
-            <p className="text-sm text-gray-600">You do not have permission to add media to this board.</p>
+            <p className="text-sm text-ink-muted">You do not have permission to add media to this board.</p>
           )}
         </div>
       </div>

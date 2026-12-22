@@ -85,15 +85,15 @@ export function MatchingWidget({ element }: { element: MatchingElement }) {
     text.trim().length > 0 ? text : side === "left" ? "Left" : "Right";
 
   const itemClass = (pair: MatchPair, side: "left" | "right"): string => {
-    if (resolved.has(pair.id)) return "border-emerald-300 bg-emerald-50 text-emerald-900";
+    if (resolved.has(pair.id)) return "border-success bg-success-soft text-success";
     // Both columns share pair ids, so a wrong attempt only flashes its own left and right items.
     if (flashesOnSide(flashing, pair.id, side)) {
-      return "matching-wrong-flash border-red-400 bg-red-50 text-red-900";
+      return "matching-wrong-flash border-danger bg-danger-soft text-danger";
     }
     if (side === "left" && selectedLeft === pair.id) {
-      return "border-blue-400 bg-blue-50 text-blue-900 ring-2 ring-blue-400";
+      return "border-accent bg-accent-soft text-accent-ink ring-2 ring-accent";
     }
-    return "border-neutral-200 bg-white text-neutral-800";
+    return "border-line bg-surface text-ink-soft";
   };
 
   return (
@@ -107,10 +107,10 @@ export function MatchingWidget({ element }: { element: MatchingElement }) {
     >
       <div className="flex min-h-0 flex-1 flex-col gap-2 p-3">
         {pairs.length === 0 ? (
-          <p className="text-sm text-neutral-500">No pairs yet.</p>
+          <p className="text-sm text-ink-muted">No pairs yet.</p>
         ) : (
           <>
-            <p className="shrink-0 text-xs text-neutral-500">
+            <p className="shrink-0 text-xs text-ink-muted">
               Pick an item on the left, then its partner on the right.
             </p>
             <div className="grid min-h-0 flex-1 grid-cols-2 gap-2 overflow-auto">
@@ -131,13 +131,13 @@ export function MatchingWidget({ element }: { element: MatchingElement }) {
                         className={[
                           "flex h-8 w-full items-center gap-1 truncate rounded border px-2 py-1 text-left text-sm transition-colors",
                           itemClass(pair, "left"),
-                          editable && !solved ? "cursor-pointer hover:border-neutral-400" : "cursor-default disabled:opacity-90",
+                          editable && !solved ? "cursor-pointer hover:border-line-strong" : "cursor-default disabled:opacity-90",
                         ].join(" ")}
                       >
-                        <span className={`min-w-0 flex-1 truncate ${pair.left.trim().length > 0 ? "" : "text-neutral-400"}`}>
+                        <span className={`min-w-0 flex-1 truncate ${pair.left.trim().length > 0 ? "" : "text-ink-faint"}`}>
                           {sideLabel(pair.left, "left")}
                         </span>
-                        {solved ? <Check className="h-3.5 w-3.5 shrink-0 text-emerald-600" aria-hidden /> : null}
+                        {solved ? <Check className="h-3.5 w-3.5 shrink-0 text-success" aria-hidden /> : null}
                       </button>
                     </li>
                   );
@@ -160,13 +160,13 @@ export function MatchingWidget({ element }: { element: MatchingElement }) {
                         className={[
                           "flex h-8 w-full items-center gap-1 truncate rounded border px-2 py-1 text-left text-sm transition-colors",
                           itemClass(pair, "right"),
-                          editable && !solved ? "cursor-pointer hover:border-neutral-400" : "cursor-default disabled:opacity-90",
+                          editable && !solved ? "cursor-pointer hover:border-line-strong" : "cursor-default disabled:opacity-90",
                         ].join(" ")}
                       >
-                        <span className={`min-w-0 flex-1 truncate ${pair.right.trim().length > 0 ? "" : "text-neutral-400"}`}>
+                        <span className={`min-w-0 flex-1 truncate ${pair.right.trim().length > 0 ? "" : "text-ink-faint"}`}>
                           {sideLabel(pair.right, "right")}
                         </span>
-                        {solved ? <Check className="h-3.5 w-3.5 shrink-0 text-emerald-600" aria-hidden /> : null}
+                        {solved ? <Check className="h-3.5 w-3.5 shrink-0 text-success" aria-hidden /> : null}
                       </button>
                     </li>
                   );
