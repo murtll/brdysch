@@ -263,6 +263,7 @@ export function parseBpmn(xml: string): ImportedBoard {
           fontSize,
           align: node.shape === "ellipse" ? "center" : "center",
           color: "#111827",
+          nowrap: false,
           marks: [],
         },
       });
@@ -292,7 +293,7 @@ export function parseBpmn(xml: string): ImportedBoard {
         w: round2(Math.max(40, b.w - 16)),
         h: 18,
         z: laneZ + 0.5,
-        data: { text: lane.name, fontSize: 12, align: "left", color: "#6b7280", marks: [] },
+        data: { text: lane.name, fontSize: 12, align: "left", color: "#6b7280", nowrap: false, marks: [] },
       });
     }
     laneZ += 1;
@@ -343,7 +344,7 @@ export function parseBpmn(xml: string): ImportedBoard {
         w: 120,
         h: 18,
         z: 4,
-        data: { text: flow.name, fontSize: 12, align: "left", color: "#374151", marks: [] },
+        data: { text: flow.name, fontSize: 12, align: "left", color: "#374151", nowrap: false, marks: [] },
       });
     }
   }

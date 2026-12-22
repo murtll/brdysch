@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { countWrappedLines, growTextBox, longestLineWidth, type TextMeasure } from "./textMeasure";
+import { countWrappedLines, fitTextBox, longestLineWidth, type TextMeasure } from "./textMeasure";
 
 // 0.6 × fontSize per character; bold 10% wider.
 const measure: TextMeasure = (text, style) => text.length * style.fontSize * (style.bold ? 0.66 : 0.6);
@@ -10,32 +10,33 @@ describe("longestLineWidth", () => {
   });
 });
 
-describe("growTextBox", () => {
+describe("fitTextBox", () => {
   it("widens the box when a typed line outgrows it", () => {
-    const size = growTextBox({ text: "abcdefghij", fontSize: 10, w: 40, h: 24 }, measure, { w: 40, h: 24 });
+    const size = fitTextBox({ text: "abcdefghij", fontSize: 10, w: 40, h: 24 }, measure, { w: 40, h: 24 });
     // 10 chars × 6px = 60px plus the anti-wrap pad.
     expect(size.w).toBe(62);
     expect(size.h).toBe(24);
   });
 
-  it("grows taller when new lines exceed the box height", () => {
-    const size = growTextBox({ text: "a\nb\nc", fontSize: 20, w: 200, h: 24 }, measure, { w: 40, h: 24 });
-    expect(size.w).toBe(200);
+  it("shrinks the box back when the text gets shorter", () => {
+    const size = fitTextBox({ text: "ab", fontSize: 10, w: 300, h: 200 }, measure, { w: 40, h: 24 });
+    expect(size).toEqual({ w: 40, h: 24 });
+  });
+
+  it("fits width and height to the explicit lines for an auto-width box (never wraps)", () => {
+    const size = fitTextBox({ text: "a\nb\nc", fontSize: 20, w: 200, h: 24 }, measure, { w: 40, h: 24 });
+    expect(size.w).toBe(40);
     expect(size.h).toBe(Math.ceil(3 * 20 * 1.35));
   });
 
-  it("never shrinks a manual resize", () => {
-    const size = growTextBox({ text: "hi", fontSize: 10, w: 400, h: 300 }, measure, { w: 40, h: 24 });
-    expect(size).toEqual({ w: 400, h: 300 });
-  });
-
-  it("grows a fixed-width box only in height", () => {
-    const size = growTextBox({ text: "a".repeat(40), fontSize: 10, nowrap: false, w: 100, h: 24 }, measure, {
+  it("keeps a fixed-width box width and fits its height to wrapped lines", () => {
+    const lines = countWrappedLines("a".repeat(40), [], 100, 10, measure);
+    expect(lines).toBeGreaterThan(1);
+    const size = fitTextBox({ text: "a".repeat(40), fontSize: 10, nowrap: false, w: 100, h: 24 }, measure, {
       w: 40,
       h: 24,
     });
     expect(size.w).toBe(100);
-    expect(size.h).toBeGreaterThan(24);
-    expect(countWrappedLines("a".repeat(40), [], 100, 10, measure)).toBeGreaterThan(1);
+    expect(size.h).toBe(Math.ceil(lines * 10 * 1.35));
   });
 });

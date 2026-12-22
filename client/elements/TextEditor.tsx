@@ -17,8 +17,6 @@ import type { StickyElement, TextElement } from "@shared/types";
 import { useBoardStore } from "@/store/boardStore";
 import { TextFormatToolbar } from "./TextFormatToolbar";
 
-const LIVE_PATCH_MS = 120;
-
 /** Reads the element's text + marks into a plain-text root of inline-connected <span> runs. */
 function runsToChildren(value: RichTextValue): ReactNode[] {
   return parseRuns(value.text, value.marks).map((run, index) => {
@@ -112,8 +110,6 @@ export function TextEditor({ element }: { element: StickyElement | TextElement }
   const initialChildren = useRef(runsToChildren(initial)).current;
   const rootRef = useRef<HTMLDivElement | null>(null);
   const valueRef = useRef<RichTextValue>(initial);
-  const timerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
-  const pendingRef = useRef(false);
   const closingRef = useRef(false);
   const [activeStyles, setActiveStyles] = useState<Partial<Record<TextStyle, boolean>>>({});
 
@@ -138,24 +134,21 @@ export function TextEditor({ element }: { element: StickyElement | TextElement }
     return store.connection === "online" && store.role !== null;
   };
 
-  const flushLive = (value: RichTextValue) => {
-    if (!pendingRef.current) return;
-    pendingRef.current = false;
-    if (timerRef.current !== null) {
-      clearTimeout(timerRef.current);
-      timerRef.current = null;
-    }
-    if (!canEdit()) return;
-    editorStore().patchElement(element.id, { data: { text: value.text, marks: value.marks } }, { live: true });
-  };
-
+  // Every keystroke updates the local element immediately (the box auto-fits with the text);
+  // boardStore's per-element patch queue collapses a burst into one in-flight server update.
   const syncLive = () => {
-    pendingRef.current = true;
-    if (timerRef.current !== null) return;
-    timerRef.current = setTimeout(() => {
-      timerRef.current = null;
-      flushLive(valueRef.current);
-    }, LIVE_PATCH_MS);
+    if (!canEdit()) return;
+    const value = valueRef.current;
+    const current = editorStore().elements[element.id];
+    if (current && (current.kind === "sticky" || current.kind === "text")) {
+      if (
+        current.data.text === value.text &&
+        JSON.stringify(current.data.marks ?? []) === JSON.stringify(value.marks)
+      ) {
+        return;
+      }
+    }
+    editorStore().patchElement(element.id, { data: { text: value.text, marks: value.marks } }, { live: true });
   };
 
   const readRoot = (): RichTextValue => {
@@ -190,11 +183,6 @@ export function TextEditor({ element }: { element: StickyElement | TextElement }
   const close = () => {
     if (closingRef.current) return;
     closingRef.current = true;
-    if (timerRef.current !== null) {
-      clearTimeout(timerRef.current);
-      timerRef.current = null;
-    }
-    pendingRef.current = false;
     const value = valueRef.current;
     const store = editorStore();
     const current = store.elements[element.id];
@@ -319,7 +307,7 @@ export function TextEditor({ element }: { element: StickyElement | TextElement }
         onBlur={() => {
           const next = readRoot();
           valueRef.current = next;
-          flushLive(next);
+          syncLive();
           close();
         }}
         onKeyDown={(event) => {
@@ -338,7 +326,7 @@ export function TextEditor({ element }: { element: StickyElement | TextElement }
           }
         }}
         className={
-          element.kind === "text" && element.data.nowrap
+          element.kind === "text" && element.data.nowrap !== false
             ? "h-full w-full resize-none overflow-visible whitespace-pre bg-transparent outline-none"
             : "h-full w-full resize-none overflow-hidden whitespace-pre-wrap break-words bg-transparent outline-none [overflow-wrap:anywhere]"
         }

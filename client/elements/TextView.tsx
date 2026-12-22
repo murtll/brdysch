@@ -39,9 +39,9 @@ export function TextView({ element, hideText }: { element: TextElement; hideText
   return (
     <div
       className={
-        nowrap
-          ? "h-full w-full overflow-visible whitespace-pre"
-          : "h-full w-full overflow-hidden whitespace-pre-wrap break-words [overflow-wrap:anywhere]"
+        nowrap === false
+          ? "h-full w-full overflow-hidden whitespace-pre-wrap break-words [overflow-wrap:anywhere]"
+          : "h-full w-full overflow-visible whitespace-pre"
       }
       style={{
         fontSize,

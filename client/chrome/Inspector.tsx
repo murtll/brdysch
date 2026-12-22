@@ -290,8 +290,6 @@ function DraftInput({ value, disabled, placeholder, onCommit }: DraftInputProps)
   );
 }
 
-const LIVE_TEXT_MS = 120;
-
 interface DraftTextAreaProps {
   value: string;
   disabled: boolean;
@@ -307,7 +305,6 @@ function DraftTextArea({ value, disabled, rows = 4, placeholder, live = false, o
   const draftRef = useRef(value);
   const valueRef = useRef(value);
   const focusedRef = useRef(false);
-  const timerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const commitRef = useRef(onCommit);
   commitRef.current = onCommit;
   valueRef.current = value;
@@ -320,18 +317,10 @@ function DraftTextArea({ value, disabled, rows = 4, placeholder, live = false, o
   // Selecting another element unmounts the field before blur; flush the last keystrokes.
   useEffect(
     () => () => {
-      if (timerRef.current !== null) clearTimeout(timerRef.current);
       if (draftRef.current !== valueRef.current) commitRef.current(draftRef.current);
     },
     [],
   );
-  const flushLive = () => {
-    if (timerRef.current !== null) {
-      clearTimeout(timerRef.current);
-      timerRef.current = null;
-    }
-    if (draftRef.current !== valueRef.current) onCommit(draftRef.current, true);
-  };
   return (
     <TextArea
       rows={rows}
@@ -345,18 +334,11 @@ function DraftTextArea({ value, disabled, rows = 4, placeholder, live = false, o
         const next = event.target.value;
         draftRef.current = next;
         setDraft(next);
-        if (!live || timerRef.current !== null) return;
-        timerRef.current = setTimeout(() => {
-          timerRef.current = null;
-          flushLive();
-        }, LIVE_TEXT_MS);
+        // Live commits on every keystroke; the store queue coalesces in-flight patches.
+        if (live) onCommit(next, true);
       }}
       onBlur={() => {
         focusedRef.current = false;
-        if (timerRef.current !== null) {
-          clearTimeout(timerRef.current);
-          timerRef.current = null;
-        }
         if (draftRef.current !== valueRef.current) onCommit(draftRef.current);
       }}
     />

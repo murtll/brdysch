@@ -1,9 +1,9 @@
-// Browser text measurement and auto-growth for text elements: the box widens to its longest
-// explicit line and grows tall enough for every line. Growing only — a manual resize is kept.
+// Browser text measurement and auto-fit for text elements: the box tracks the longest explicit
+// line in width and the rendered line count in height, shrinking as well as growing.
 
 import { MIN_SIZE } from "@shared/elements";
 import { fontFamilyStack } from "@shared/fonts";
-import { growTextBox, type TextMeasure } from "@shared/textMeasure";
+import { fitTextBox, type TextMeasure } from "@shared/textMeasure";
 import type { Element, ElementPatch, TextElement } from "@shared/types";
 
 const TEXT_FIELDS = ["text", "marks", "fontSize", "lineHeight", "fontFamily", "nowrap"] as const;
@@ -38,7 +38,7 @@ export function withAutoTextSize(
 ): ElementPatch {
   if (element.kind !== "text" || measure === undefined || !touchesText(patch)) return patch;
   const data = { ...(element.data as TextElement["data"]), ...(patch.data as Record<string, unknown>) };
-  const size = growTextBox(
+  const size = fitTextBox(
     {
       text: typeof data.text === "string" ? data.text : "",
       marks: data.marks,
