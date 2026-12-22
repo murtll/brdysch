@@ -198,3 +198,114 @@ its core recommendations.
 8. **`Secure` in plain-HTTP dev/deployments** — `COOKIE_SECURE=false` is a documented
    escape hatch; make sure production values keep it true (Helm already sets `cookieSecure:
    true`).
+
+## 7. Planned fix: sliding renewal must re-send the cookie
+
+Status: agreed follow-up, not implemented yet (user asked to document first).
+
+### Problem
+
+`resolveSession` (server/auth/session.ts) extends `sessions.expires_at` by `sessionTtlMs` when
+less than `SESSION_RENEW_THRESHOLD_MS` (15 days) remain, but never sends a new `Set-Cookie`.
+The browser cookie keeps its original `Max-Age` (= `SESSION_TTL_DAYS`), so at day 30 the browser
+drops the cookie while the DB row was pushed to day 60 — the user is logged out at the original
+expiry and the extension is wasted. "Sliding 30-day sessions" therefore do not actually slide.
+
+### Target behaviour
+
+- When a session is renewed on any authenticated request, the response carries a fresh
+  `Set-Cookie: sid=…; Max-Age=<SESSION_TTL_DAYS>; HttpOnly; SameSite=Lax; Secure; Path=/`
+  with the same token.
+- The cookie value does not change (no rotation; rotation would invalidate parallel tabs that
+  still hold the old token in flight). Row and cookie therefore expire together.
+- Renewal stays rare: the threshold is 15 days, so at most one re-send per session per ~15 days
+  (not on every request) — no extra `Set-Cookie` chatter.
+
+### Implementation sketch
+
+1. `resolveSession(token)` returns `{ user, renewed: boolean }` (or a small `ResolvedSession`
+   union) instead of `UserPublic | null`; `userFromRequestCookie` keeps its current signature for
+   sockets (`renewed` ignored there, since Socket.IO has no HTTP reply to attach a cookie to —
+   the DB extension still applies and the user simply re-authenticates on cookie expiry if they
+   never make an HTTP request in the last half of the TTL).
+2. `requireUser(request, reply)` — Fastify handlers already get `(request, reply)`; only call
+   sites that need the cookie to slide must pass `reply`. Where the route signature is
+   `async (request) =>` and the auth check is inline (`boards`, `members`, `invites`,
+   `account`, `widgets`, `uploads`), change to `(request, reply)`. Routes that never need the
+   renewal (e.g. `GET /boards` still benefits) — simplest: thread `reply` through everywhere
+   `requireUser` is called; `currentUser(request)` gets an optional `onRenew` callback so
+   `avatarAssetRoutes` / `uploadAssetRoutes` (streaming replies that set their own headers) can
+   opt in or out.
+3. `setSessionCookie` already takes care of attributes; renew uses the token from the request
+   (`sessionToken(request)`), not a new random token, so `createSession` is not involved.
+   `reply.setCookie` can be called before the handler sends its payload; for zip/stream
+   replies it must be called before headers are flushed.
+4. Tests (`server/app.test.ts` or a new `server/auth/session.test.ts`): create a session with an
+   `expires_at` inside the renewal window (direct DB update), call `GET /api/auth/me` or
+   `GET /api/boards` with the cookie, assert the response has `Set-Cookie` carrying the same
+   token and a refreshed `Max-Age`, and that a session far from expiry (or freshly renewed)
+   does not re-send it.
+
+### Out of scope for this fix
+
+Cookie rotation per request, `__Host-` prefix, `Cache-Control`/security headers, rate-limiter
+keying — listed in §6 as separate follow-ups.
+
+## 8. Production-readiness assessment (beyond a self-hosted classroom tool)
+
+"Solid for a self-hosted classroom app" is not the same as "ready to sell as a product". The
+authentication/session core is mostly there (opaque server-side sessions, hashed tokens,
+HttpOnly/Secure/SameSite cookie, Origin+JSON CSRF guard, scrypt passwords, hashed email codes
+with TTL/attempt limits, PKCE OAuth with nonce/JWKS checks). Gaps that a product/compliance
+review will raise, grouped by area:
+
+### Account & session security
+- Sliding cookie re-send (§7) — currently broken UX promise; must ship.
+- No "active sessions" list / per-device revoke; `user_agent` is stored but never shown.
+- No email notification on security events (password change, email change, new sign-in).
+- No 2FA, no login history, no breached-password check, no session list UI, no explicit
+  "log out everywhere".
+- Password policy is length ≥ 8 only; no strength meter / common-password block.
+- Email verification prevents sign-in only before first verify; email change is code-confirmed
+  (good) but the old address gets no "your email was changed" heads-up.
+- Account deletion is hard delete of owned boards and blobs; no export/portability (GDPR data
+  export), no grace period/undelete, no audit trail.
+
+### Abuse, limits & operations
+- Auth rate limiter is in-process and keyed on `request.ip`, which behind nginx is the proxy
+  address — no real per-IP/IPv6-prefix throttling; resets on restart and does not span replicas
+  (server is pinned to 1 replica today). For a product: ingress-level IP limits + Redis/DB-backed
+  counters if replicas grow.
+- No global request rate limiting / quota per user; uploads are capped by size but not per user.
+- No structured audit log for admin actions (board delete, member changes, account deletion).
+- Single replica by design (in-process Socket.IO rooms + presence + rate limiter); horizontal
+  scaling needs the Redis adapter + sticky sessions (see `docs/scaling-realtime.md`).
+- No graceful DB pool error handler / statement timeouts yet (steps 1–2 of this plan).
+- No health/readiness distinction beyond `/api/health` `{ok:true}` (does not check DB/S3).
+
+### Privacy & compliance
+- No Terms/Privacy links in the UI, no cookie/telemetry consent, no DPA/GDPR data export or
+  retention policy, no data-processing register.
+- Uploads are private and membership-gated (good), but there is no virus scan of uploaded
+  media; MIME allowlist is a reasonable first line.
+- Soft-deleted boards and uploads are retained indefinitely (soft delete was a conscious
+  choice; a product needs a purge/retention job and a documented window).
+
+### Browser & transport hardening
+- CSP / HSTS / `frame-ancestors` / `Referrer-Policy` are not set by app or nginx.
+- `Cache-Control: no-store` missing on authenticated JSON responses.
+- `__Host-` cookie prefix and `Secure`-only enforcement depend on deploy config.
+- Secrets: SMTP/S3/Google secrets come from env (Helm `extraEnvFrom`); no secret rotation
+  story, no key-versioning for anything encrypted (nothing is encrypted at rest by the app).
+- Dependency/supply-chain: no automated audit/renovate in repo (CI is release-only).
+
+### Product-level features that a buyer expects
+- Organisations/teams/workspaces, SSO (SAML/OIDC), roles beyond teacher/student, per-board
+  quotas, billing, admin console, backups/restore UI, usage analytics.
+- i18n/localisation, accessibility (a11y) audit, browser/device support matrix.
+- Email sender reputation (SPF/DKIM/DMARC) and bounce handling are deploy concerns, not in code.
+
+Bottom line: the codebase is a well-structured single-tenant-ish team tool with a sound auth
+core, but "product in production" implies the hardening, abuse-control, compliance and
+operations list above; none of those are architectural rewrites — they are additive work that
+can be sequenced after the DB tooling plan and the sliding-cookie fix.
