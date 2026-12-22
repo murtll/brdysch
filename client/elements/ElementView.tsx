@@ -1,5 +1,6 @@
 import { Lock } from "lucide-react";
 import { memo, type ReactElement } from "react";
+import { clsx } from "clsx";
 import { isElementLocked } from "@shared/elements";
 import { can } from "@shared/permissions";
 import type { Element } from "@shared/types";
@@ -11,7 +12,7 @@ import { ArrowView } from "./ArrowView";
 import { AudioView } from "./AudioView";
 import { FreehandView } from "./FreehandView";
 import { ImageView } from "./ImageView";
-import { LockedSilhouette } from "./LockedSilhouette";
+import { LockedCover } from "./LockedCover";
 import { ShapeView } from "./ShapeView";
 import { StickyView } from "./StickyView";
 import { TextView } from "./TextView";
@@ -25,10 +26,13 @@ export const ElementView = memo(function ElementView({ element, editing }: { ele
   const gestureRect = useGestureStore((s) => s.rects?.[element.id]);
   const locked = isElementLocked(element);
   const canLock = can(role, "element:lock");
-  // Teachers see locked fragments normally (with a hint); students get a blurred cover, or a group
-  // silhouette when the element is part of a locked group.
+  // Students get a blurred cover for a standalone locked element; a locked group is covered by one
+  // group-wide rectangle from the overlay, so its members render nothing.
   const hidden = locked && !canLock;
   const grouped = element.groupId !== undefined;
+  const groupHidden = hidden && grouped;
+  // Teachers see locked content normally, with a non-blocking rectangle behind it.
+  const teacherCover = locked && canLock && !grouped;
   // Arrows and freehand are thin strokes: their bounding box must not catch clicks, only the line.
   const contourOnly = element.kind === "arrow" || element.kind === "freehand";
 
@@ -54,35 +58,25 @@ export const ElementView = memo(function ElementView({ element, editing }: { ele
     <div
       data-element-id={element.id}
       data-element-root
-      className={contourOnly ? "absolute pointer-events-none" : "absolute"}
+      className={clsx("absolute", (contourOnly || groupHidden) && "pointer-events-none")}
       style={{ left: x, top: y, width: w, height: h }}
     >
-      <div
-        className={
-          hidden && grouped
-            ? "pointer-events-none h-full w-full select-none"
-            : hidden
-              ? "pointer-events-none h-full w-full select-none blur-[6px] opacity-60"
-              : "h-full w-full"
-        }
-        aria-hidden={hidden || undefined}
-      >
-        {hidden && grouped ? (
-          <ErrorBoundary label={element.id} resetKey={`${element.kind}:${element.version}`}>
-            <LockedSilhouette element={element} />
-          </ErrorBoundary>
-        ) : (
+      {teacherCover ? <LockedCover className="z-0" style={{ inset: -4 }} /> : null}
+      {groupHidden ? null : (
+        <div
+          className={clsx(
+            "h-full w-full",
+            teacherCover && "relative z-10",
+            hidden && "pointer-events-none select-none blur-[6px] opacity-60",
+          )}
+          aria-hidden={hidden || undefined}
+        >
           <ErrorBoundary label={element.id} resetKey={`${element.kind}:${element.version}`}>
             {renderBody(bodyElement, Boolean(editing))}
           </ErrorBoundary>
-        )}
-      </div>
-      {hidden && !grouped ? (
-        <div className="pointer-events-none absolute inset-0 flex flex-col items-center justify-center gap-1 rounded-md border border-dashed border-line-strong bg-surface/40 text-ink-muted">
-          <Lock size={18} aria-hidden />
-          <span className="text-[11px] font-medium uppercase tracking-wide">Locked</span>
         </div>
-      ) : null}
+      )}
+      {hidden && !grouped ? <LockedCover style={{ inset: 0 }} /> : null}
       {locked && canLock && !grouped ? (
         <div
           className="pointer-events-none absolute bottom-full left-1/2 z-10 mb-1 flex -translate-x-1/2 items-center gap-1 whitespace-nowrap rounded-pill border border-line bg-surface/90 px-2 py-0.5 text-[11px] font-medium text-ink-soft shadow-sm backdrop-blur-sm"

@@ -54,16 +54,6 @@ export function selectionGroupId(selected: readonly Pick<Element, "groupId">[]):
   return selected.every((element) => element.groupId === first) ? first : null;
 }
 
-/** Stroke width of a locked-group silhouette; line elements overhang their box by half of it. */
-export const SILHOUETTE_STROKE = 6;
-
-/** Ink bounds of one silhouette: arrow/freehand strokes extend past their geometry box by half the stroke. */
-export function silhouetteBounds(element: Pick<Element, "kind" | "x" | "y" | "w" | "h">): Rect {
-  const pad = element.kind === "arrow" || element.kind === "freehand" ? SILHOUETTE_STROKE / 2 : 0;
-  if (pad === 0) return { x: element.x, y: element.y, w: element.w, h: element.h };
-  return { x: element.x - pad, y: element.y - pad, w: element.w + pad * 2, h: element.h + pad * 2 };
-}
-
 /** Axis-aligned bounds of a set of elements, null for an empty set. */
 export function elementsBounds(elements: readonly Pick<Element, "x" | "y" | "w" | "h">[]): Rect | null {
   if (elements.length === 0) return null;

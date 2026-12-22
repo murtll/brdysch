@@ -14,32 +14,10 @@ export function normalizeWidgetPhase(element: Element): Element {
   return { ...element, data: normalized } as unknown as Element;
 }
 
-/**
- * A locked stub keeps only what a student may see: the lock flag plus the geometry hints needed to
- * draw the silhouette (shape kind/radius, arrow/freehand points). Text and answers never leave.
- */
-function lockedStub(element: Element): Record<string, unknown> {
-  const data = element.data as Record<string, unknown>;
-  if (element.kind === "shape") {
-    const shape = data["shape"];
-    const radius = data["radius"];
-    return {
-      locked: true,
-      ...(typeof shape === "string" ? { shape } : {}),
-      ...(typeof radius === "number" ? { radius } : {}),
-    };
-  }
-  if (element.kind === "arrow" || element.kind === "freehand") {
-    const points = Array.isArray(data["points"]) ? data["points"] : [];
-    return { locked: true, points: points.filter((n): n is number => typeof n === "number" && Number.isFinite(n)) };
-  }
-  return { locked: true };
-}
-
 export function redactElementForRole(element: Element, role: Role | null): Element {
   const normalized = normalizeWidgetPhase(element);
   if (isElementLocked(normalized) && !can(role, "element:lock")) {
-    return { ...normalized, data: lockedStub(normalized) } as unknown as Element;
+    return { ...normalized, data: { locked: true } } as unknown as Element;
   }
   if (normalized.kind === "fill-gaps" && !can(role, "widget:control")) {
     return {

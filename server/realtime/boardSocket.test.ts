@@ -1199,7 +1199,7 @@ describe("element groups and group locks", () => {
     expect(badPatch).toEqual({ ok: false, error: "validation_error" });
   });
 
-  it("locks a whole group: students get silhouette hints, no content, and cannot edit or drive widgets", async () => {
+  it("locks a whole group: students get only the lock flag, no content, and cannot edit or drive widgets", async () => {
     await joinSocket(teacherSock);
     await joinSocket(studentSock);
     const [createdSticky] = await teacherSock.send("element.create", {
@@ -1253,10 +1253,9 @@ describe("element groups and group locks", () => {
     const stickyView = updates.find((entry) => entry.element.id === "el-gs")?.element;
     expect(stickyView?.data).toEqual({ locked: true });
     const shapeView = updates.find((entry) => entry.element.id === "el-gp")?.element;
-    expect(shapeView?.data).toEqual({ locked: true, shape: "ellipse", radius: 12 });
-    expect(shapeView?.data).not.toHaveProperty("fill");
+    expect(shapeView?.data).toEqual({ locked: true });
     const arrowView = updates.find((entry) => entry.element.id === "el-ga2")?.element;
-    expect(arrowView?.data).toEqual({ locked: true, points: [0, 0, 80, 40] });
+    expect(arrowView?.data).toEqual({ locked: true });
 
     // Students see the group id on every member and cannot edit, delete or group them.
     expect(stickyView?.groupId).toBe("grp-lock");
