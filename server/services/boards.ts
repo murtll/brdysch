@@ -173,7 +173,22 @@ function remapUploads(value: unknown, remap: UploadRemap): unknown {
  * Duplicates a board the user can control: the copy gets the elements, the teacher-only membership
  * and copies of its uploads (elements rewritten to point at them). Members arrive by invite.
  */
-export async function duplicateBoard(userId: string, boardId: string): Promise<{ ok: true; board: Board } | Fail> {
+/** Default title for a copy: "<Board name> Copy <n>" with the first free number. */
+export async function suggestCopyTitle(
+  userId: string,
+  boardId: string,
+): Promise<{ ok: true; title: string } | Fail> {
+  const access = await findBoardAccess(boardId, userId);
+  if (!access) return fail("not_found");
+  if (!can(access.role, "board:duplicate")) return fail("forbidden");
+  return { ok: true, title: nextCopyTitle(access.board.title, await listActiveBoardTitles(userId)) };
+}
+
+export async function duplicateBoard(
+  userId: string,
+  boardId: string,
+  requestedTitle?: string,
+): Promise<{ ok: true; board: Board } | Fail> {
   const access = await findBoardAccess(boardId, userId);
   if (!access) return fail("not_found");
   const source = access.board;
@@ -181,7 +196,10 @@ export async function duplicateBoard(userId: string, boardId: string): Promise<{
 
   const now = Date.now();
   const newBoardId = newId();
-  const title = nextCopyTitle(source.title, await listActiveBoardTitles(userId));
+  const title =
+    requestedTitle === undefined
+      ? nextCopyTitle(source.title, await listActiveBoardTitles(userId))
+      : cleanBoardTitle(requestedTitle);
   const sourceElements = await listLiveElements(boardId);
   const sourceUploads = await listUploadsByBoard(boardId);
 

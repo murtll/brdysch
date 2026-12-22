@@ -4,7 +4,7 @@ import { requireUser } from "../auth/session";
 import { listMembers } from "../db/members";
 import { ApiError, requireString } from "../lib/errors";
 import { notifyAccessRevoked, notifyBoardRenamed, notifyElementsCreated } from "../realtime/io";
-import { createBoard, deleteBoard, duplicateBoard, getBoardSnapshot, listBoards, renameBoard } from "../services/boards";
+import { createBoard, deleteBoard, duplicateBoard, getBoardSnapshot, listBoards, renameBoard, suggestCopyTitle } from "../services/boards";
 import { createElementsAsUser, listElementsForUser } from "../services/elements";
 import { listInvites } from "../services/invites";
 
@@ -40,10 +40,20 @@ export async function boardRoutes(app: FastifyInstance): Promise<void> {
     return { board: result.board };
   });
 
+  app.get("/boards/:boardId/copy-title", async (request) => {
+    const user = await requireUser(request);
+    const { boardId } = request.params as { boardId: string };
+    const result = await suggestCopyTitle(user.id, boardId);
+    if (!result.ok) throw new ApiError(result.error);
+    return { title: result.title };
+  });
+
   app.post("/boards/:boardId/duplicate", async (request, reply) => {
     const user = await requireUser(request);
     const { boardId } = request.params as { boardId: string };
-    const result = await duplicateBoard(user.id, boardId);
+    const body = request.body as { title?: unknown } | null;
+    const title = typeof body?.title === "string" ? body.title : undefined;
+    const result = await duplicateBoard(user.id, boardId, title);
     if (!result.ok) throw new ApiError(result.error);
     return reply.code(201).send({ board: result.board });
   });

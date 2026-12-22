@@ -8,10 +8,11 @@ import { Avatar } from "@/components/Avatar";
 import { Brand } from "@/components/Brand";
 import { Button } from "@/components/Button";
 import { ConfirmDialog } from "@/components/ConfirmDialog";
+import { DuplicateBoardDialog } from "@/components/DuplicateBoardDialog";
 import { Field, Input } from "@/components/Field";
 import { Modal } from "@/components/Modal";
 import { Spinner } from "@/components/Spinner";
-import { deleteBoardAction, duplicateBoardWithToast } from "@/lib/boardActions";
+import { deleteBoardAction } from "@/lib/boardActions";
 import { formatRelativeTime } from "@/lib/format";
 import { useAuthStore } from "@/store/authStore";
 import { useUiStore } from "@/store/uiStore";
@@ -42,6 +43,7 @@ export function BoardsPage() {
   const [createError, setCreateError] = useState<string | null>(null);
   const [importMenuOpen, setImportMenuOpen] = useState(false);
   const [menuBoardId, setMenuBoardId] = useState<string | null>(null);
+  const [duplicateTarget, setDuplicateTarget] = useState<BoardSummary | null>(null);
   const [deleteTarget, setDeleteTarget] = useState<BoardSummary | null>(null);
   const [deleting, setDeleting] = useState(false);
   const [deleteError, setDeleteError] = useState<string | null>(null);
@@ -88,16 +90,6 @@ export function BoardsPage() {
       setCreateError(describeApiError(err));
     } finally {
       setCreating(false);
-    }
-  };
-
-  const duplicate = async (boardId: string) => {
-    setMenuBoardId(null);
-    try {
-      await duplicateBoardWithToast(boardId, pushToast);
-      void refresh();
-    } catch (err) {
-      pushToast(err instanceof Error ? err.message : "Could not copy the board.", "error");
     }
   };
 
@@ -249,7 +241,10 @@ export function BoardsPage() {
                             <button
                               type="button"
                               role="menuitem"
-                              onClick={() => void duplicate(board.id)}
+                              onClick={() => {
+                                setMenuBoardId(null);
+                                setDuplicateTarget(board);
+                              }}
                               className="flex w-full cursor-pointer items-center gap-2 rounded-xs px-2 py-1.5 text-left text-[13px] text-ink-soft hover:bg-surface-muted"
                             >
                               <Copy size={14} />
@@ -364,6 +359,13 @@ export function BoardsPage() {
           </Field>
         </form>
       </Modal>
+
+      <DuplicateBoardDialog
+        board={duplicateTarget === null ? null : { id: duplicateTarget.id, title: duplicateTarget.title }}
+        onClose={() => setDuplicateTarget(null)}
+        pushToast={pushToast}
+        onDuplicated={() => void refresh()}
+      />
 
       <ConfirmDialog
         open={deleteTarget !== null}

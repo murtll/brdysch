@@ -10,8 +10,9 @@ export type PushToast = (message: string, tone?: "info" | "error", action?: Toas
 export async function duplicateBoardWithToast(
   boardId: string,
   pushToast: PushToast,
+  title?: string,
 ): Promise<{ id: string; title: string }> {
-  const copy = await duplicateBoard(boardId);
+  const copy = title === undefined ? await duplicateBoard(boardId) : await duplicateBoard(boardId, title);
   pushToast(`Board copied as "${copy.title}".`, "info", { label: "Open copy", to: `/b/${copy.id}` });
   return { id: copy.id, title: copy.title };
 }

@@ -39,8 +39,9 @@ import { AlphaSlider } from "@/components/AlphaSlider";
 import { ColorSwatch } from "@/components/ColorSwatch";
 import { useNavigate } from "react-router-dom";
 import { useBoardStore } from "@/store/boardStore";
-import { deleteBoardAction, duplicateBoardWithToast } from "@/lib/boardActions";
+import { deleteBoardAction } from "@/lib/boardActions";
 import { ConfirmDialog } from "@/components/ConfirmDialog";
+import { DuplicateBoardDialog } from "@/components/DuplicateBoardDialog";
 import { useColorHistory } from "@/store/colorHistory";
 import { useUiStore, type ArrowKind, type ShapeKind } from "@/store/uiStore";
 
@@ -144,6 +145,7 @@ function MenuItem({
   label,
   active = false,
   disabled = false,
+  danger = false,
   trailing,
   onClick,
 }: {
@@ -151,6 +153,7 @@ function MenuItem({
   label: string;
   active?: boolean;
   disabled?: boolean;
+  danger?: boolean;
   trailing?: ReactNode;
   onClick: () => void;
 }) {
@@ -162,7 +165,11 @@ function MenuItem({
       onClick={onClick}
       className={clsx(
         "flex w-full cursor-pointer items-center gap-2 rounded-xs px-2 py-1.5 text-left text-[13px]",
-        active ? "bg-accent-soft text-accent-ink" : "text-ink-soft hover:bg-surface-muted",
+        active
+          ? "bg-accent-soft text-accent-ink"
+          : danger
+            ? "text-danger hover:bg-danger-soft"
+            : "text-ink-soft hover:bg-surface-muted",
         "disabled:cursor-not-allowed disabled:opacity-40",
       )}
     >
@@ -199,6 +206,8 @@ export function Toolbar() {
   const [menu, setMenu] = useState<MenuKey>(null);
   const [boardPanel, setBoardPanel] = useState<BoardSettingsPanel>("root");
   const [confirmDeleteOpen, setConfirmDeleteOpen] = useState(false);
+  const [duplicateOpen, setDuplicateOpen] = useState(false);
+  const boardTitle = useBoardStore((s) => s.board?.title ?? null);
   const [deleting, setDeleting] = useState(false);
   const [deleteError, setDeleteError] = useState<string | null>(null);
 
@@ -206,17 +215,6 @@ export function Toolbar() {
   const canDraw = can(role, "element:create") && !offline;
   const canDuplicateBoard = can(role, "board:duplicate") && !offline && boardId !== null;
   const canDeleteBoard = can(role, "board:delete") && boardId !== null;
-
-  const duplicateBoardNow = async () => {
-    if (boardId === null) return;
-    setMenu(null);
-    setBoardPanel("root");
-    try {
-      await duplicateBoardWithToast(boardId, pushToast);
-    } catch (err) {
-      pushToast(err instanceof Error ? err.message : "Could not copy the board.", "error");
-    }
-  };
 
   const confirmDelete = async () => {
     if (boardId === null || deleting) return;
@@ -561,12 +559,15 @@ export function Toolbar() {
                   label="Duplicate board"
                   disabled={!canDuplicateBoard}
                   onClick={() => {
-                    void duplicateBoardNow();
+                    setMenu(null);
+                    setBoardPanel("root");
+                    setDuplicateOpen(true);
                   }}
                 />
                 <MenuItem
                   icon={Trash2}
                   label="Delete board"
+                  danger
                   disabled={!canDeleteBoard}
                   onClick={() => {
                     setMenu(null);
@@ -603,6 +604,12 @@ export function Toolbar() {
           </Menu>
         ) : null}
       </div>
+
+      <DuplicateBoardDialog
+        board={duplicateOpen && boardId !== null ? { id: boardId, title: boardTitle ?? "" } : null}
+        onClose={() => setDuplicateOpen(false)}
+        pushToast={pushToast}
+      />
 
       <ConfirmDialog
         open={confirmDeleteOpen}

@@ -20,6 +20,12 @@ describe("boardActions", () => {
     });
   });
 
+  it("passes a custom copy title through to the API", async () => {
+    const pushToast = vi.fn();
+    await duplicateBoardWithToast("b1", pushToast, "My copy");
+    expect(duplicateBoard).toHaveBeenCalledWith("b1", "My copy");
+  });
+
   it("deletes through the board API", async () => {
     await expect(deleteBoardAction("b1")).resolves.toBeUndefined();
   });

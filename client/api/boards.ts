@@ -31,9 +31,17 @@ export async function deleteBoard(boardId: string): Promise<void> {
   await api.del(`/boards/${encodeURIComponent(boardId)}`);
 }
 
-export async function duplicateBoard(boardId: string): Promise<Board> {
-  const res = await api.post<{ board: Board }>(`/boards/${encodeURIComponent(boardId)}/duplicate`);
+export async function duplicateBoard(boardId: string, title?: string): Promise<Board> {
+  const res = await api.post<{ board: Board }>(
+    `/boards/${encodeURIComponent(boardId)}/duplicate`,
+    title === undefined ? undefined : { title },
+  );
   return res.board;
+}
+
+export async function getSuggestedCopyTitle(boardId: string): Promise<string> {
+  const res = await api.get<{ title: string }>(`/boards/${encodeURIComponent(boardId)}/copy-title`);
+  return res.title;
 }
 
 export async function renameBoard(boardId: string, title: string): Promise<Board> {

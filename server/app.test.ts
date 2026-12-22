@@ -1145,6 +1145,20 @@ describe("server app", () => {
     });
     expect(forbidden.statusCode).toBe(403);
 
+    const suggested = await app.inject({
+      method: "GET",
+      url: `/api/boards/${sourceId}/copy-title`,
+      headers: { cookie: state.ownerCookie },
+    });
+    expect(suggested.statusCode).toBe(200);
+    expect((suggested.json() as { title: string }).title).toBe("Present Simple — Unit 9 Copy 1");
+    const suggestedForbidden = await app.inject({
+      method: "GET",
+      url: `/api/boards/${sourceId}/copy-title`,
+      headers: { cookie: state.viewerCookie },
+    });
+    expect(suggestedForbidden.statusCode).toBe(403);
+
     const first = await app.inject({
       method: "POST",
       url: `/api/boards/${sourceId}/duplicate`,
@@ -1161,6 +1175,23 @@ describe("server app", () => {
       headers: { cookie: state.ownerCookie },
     });
     expect((second.json() as { board: { title: string } }).board.title).toBe("Present Simple — Unit 9 Copy 2");
+
+    // A caller-supplied title replaces the generated one; an empty title is rejected.
+    const named = await app.inject({
+      method: "POST",
+      url: `/api/boards/${sourceId}/duplicate`,
+      headers: { cookie: state.ownerCookie },
+      payload: { title: "  My custom copy  " },
+    });
+    expect(named.statusCode).toBe(201);
+    expect((named.json() as { board: { title: string } }).board.title).toBe("My custom copy");
+    const empty = await app.inject({
+      method: "POST",
+      url: `/api/boards/${sourceId}/duplicate`,
+      headers: { cookie: state.ownerCookie },
+      payload: { title: "   " },
+    });
+    expect(empty.statusCode).toBe(400);
 
     const copiedList = await app.inject({
       method: "GET",
