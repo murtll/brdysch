@@ -43,7 +43,7 @@ import {
   Video,
   type LucideIcon,
 } from "lucide-react";
-import { useRef, useState, type CSSProperties, type ReactNode, type RefObject } from "react";
+import { useLayoutEffect, useRef, useState, type CSSProperties, type ReactNode, type RefObject } from "react";
 import { createPortal } from "react-dom";
 import { AlphaSlider } from "@/components/AlphaSlider";
 import { ColorSwatch } from "@/components/ColorSwatch";
@@ -83,23 +83,31 @@ const BACKGROUND_PATTERN_OPTIONS: { pattern: BackgroundPattern; icon: LucideIcon
   { pattern: "lines", icon: Rows3, label: "Lines" },
 ];
 
-/** Fixed-position placement of a submenu window beside the open root menu (flips when it would overflow). */
-function submenuStyle(anchor: DOMRect, dir: MenuDir): CSSProperties {
-  const GAP = 6;
-  const WIDTH = 240;
-  const top = Math.max(8, Math.min(anchor.top, window.innerHeight - 40));
-  const style: CSSProperties = {
+const SUBMENU_WIDTH = 232;
+const SUBMENU_GAP = 6;
+const SUBMENU_MARGIN = 8;
+
+/** Places the submenu beside the root menu, flipping sides and clamping so the whole window stays on screen. */
+function placeSubmenu(anchor: DOMRect, dir: MenuDir, height: number): CSSProperties {
+  const vw = window.innerWidth;
+  const vh = window.innerHeight;
+  const width = Math.min(SUBMENU_WIDTH, vw - 2 * SUBMENU_MARGIN);
+  const rightSide = anchor.right + SUBMENU_GAP;
+  const leftSide = anchor.left - SUBMENU_GAP - width;
+  let left: number;
+  if (dir === "left" && leftSide >= SUBMENU_MARGIN) left = leftSide;
+  else if (rightSide + width <= vw - SUBMENU_MARGIN) left = rightSide;
+  else if (leftSide >= SUBMENU_MARGIN) left = leftSide;
+  else left = Math.max(SUBMENU_MARGIN, Math.min(vw - width - SUBMENU_MARGIN, anchor.left));
+  const top = Math.max(SUBMENU_MARGIN, Math.min(anchor.top, vh - height - SUBMENU_MARGIN));
+  return {
     position: "fixed",
-    width: WIDTH,
+    left,
     top,
-    maxHeight: "calc(100vh - 16px)",
+    width,
+    maxHeight: vh - 2 * SUBMENU_MARGIN,
     overflowY: "auto",
   };
-  if (dir === "right" && anchor.right + GAP + WIDTH <= window.innerWidth - 8) style.left = anchor.right + GAP;
-  else if (dir === "left" && anchor.left - GAP - WIDTH >= 8) style.right = window.innerWidth - anchor.left + GAP;
-  else if (anchor.right + GAP + WIDTH <= window.innerWidth - 8) style.left = anchor.right + GAP;
-  else style.left = Math.max(8, anchor.left - WIDTH - GAP);
-  return style;
 }
 
 /** A board-settings submenu rendered as its own floating window (portal, fixed) beside the menu. */
@@ -114,12 +122,26 @@ function Submenu({
   title: string;
   children: ReactNode;
 }) {
+  const ref = useRef<HTMLDivElement>(null);
+  const [height, setHeight] = useState(0);
+
+  // Measure after layout so the window is moved into view before the browser paints it.
+  useLayoutEffect(() => {
+    const measure = () => {
+      if (ref.current) setHeight(ref.current.offsetHeight);
+    };
+    measure();
+    window.addEventListener("resize", measure);
+    return () => window.removeEventListener("resize", measure);
+  }, [children]);
+
   return createPortal(
     <div
+      ref={ref}
       role="dialog"
       aria-label={title}
       className="z-40 rounded-md border border-line bg-surface p-2 shadow-lg"
-      style={submenuStyle(anchor, dir)}
+      style={placeSubmenu(anchor, dir, height)}
     >
       <div className="px-1 pb-1.5 text-[12px] font-semibold text-ink">{title}</div>
       {children}
@@ -815,7 +837,7 @@ export function Toolbar() {
                     })}
                   </div>
                   {sectionLabel("Colour")}
-                  <div role="group" aria-label="Background colour" className="grid grid-cols-4 gap-1.5 px-1 pb-1">
+                  <div role="group" aria-label="Background colour" className="grid grid-cols-4 place-items-center gap-1.5 px-1 pb-1">
                     <button
                       type="button"
                       title="Default"
@@ -824,7 +846,7 @@ export function Toolbar() {
                       disabled={!canStyleBoard}
                       onClick={() => chooseBackgroundColor(undefined)}
                       className={clsx(
-                        "relative aspect-square cursor-pointer overflow-hidden rounded-sm border bg-canvas",
+                        "relative h-6 w-6 cursor-pointer overflow-hidden rounded-sm border bg-canvas",
                         background?.color === undefined ? "border-ink ring-2 ring-accent" : "border-line",
                         "disabled:cursor-not-allowed disabled:opacity-50",
                       )}
@@ -841,7 +863,7 @@ export function Toolbar() {
                         disabled={!canStyleBoard}
                         onClick={() => chooseBackgroundColor(color)}
                         className={clsx(
-                          "aspect-square cursor-pointer rounded-sm border",
+                          "h-6 w-6 cursor-pointer rounded-sm border",
                           background?.color === color ? "border-ink ring-2 ring-accent" : "border-line",
                           "disabled:cursor-not-allowed disabled:opacity-50",
                         )}
@@ -851,7 +873,7 @@ export function Toolbar() {
                     <label
                       title="Custom colour"
                       className={clsx(
-                        "relative aspect-square overflow-hidden rounded-sm border border-dashed border-line-strong",
+                        "relative h-6 w-6 overflow-hidden rounded-sm border border-dashed border-line-strong",
                         !canStyleBoard ? "cursor-not-allowed opacity-50" : "cursor-pointer",
                       )}
                     >
