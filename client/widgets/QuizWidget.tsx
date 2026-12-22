@@ -156,21 +156,11 @@ export function QuizWidget({ element }: { element: QuizElement }) {
                       <span className="min-w-0 flex-1 truncate">{choice}</span>
                       {correctPick || showCorrect ? <Check className="h-3.5 w-3.5 shrink-0 text-emerald-600" aria-hidden /> : null}
                       {wrongPick ? <X className="h-3.5 w-3.5 shrink-0 text-red-500" aria-hidden /> : null}
-                      {picked ? (
-                        <span className="shrink-0 text-[10px] uppercase tracking-wide text-neutral-500">Your pick</span>
-                      ) : null}
                     </button>
                   </li>
                 );
               })}
             </ul>
-            {verdictOf(question) !== null ? (
-              <p
-                className={`text-xs font-medium ${verdictOf(question) ? "text-emerald-700" : "text-red-600"}`}
-              >
-                {verdictOf(question) ? "Correct" : "Not quite"}
-              </p>
-            ) : null}
             {verdictOf(question) !== null && !isLastQuestion && acceptAnswers ? (
               <div className="flex justify-end">
                 <button
