@@ -1,5 +1,42 @@
+import { sql } from "kysely";
 import type { Id, WidgetResponse, WidgetResponsePayload } from "../../shared/types";
-import { pool, query, type Queryable } from "./index";
+import { db, type Db } from "./index";
+
+export async function upsertWidgetResponse(
+  input: {
+    elementId: Id;
+    boardId: Id;
+    userId: Id;
+    round: number;
+    payload: WidgetResponsePayload;
+    score: number;
+    maxScore: number;
+    updatedAt: number;
+  },
+  conn: Db = db,
+): Promise<void> {
+  await conn
+    .insertInto("widget_responses")
+    .values({
+      element_id: input.elementId,
+      board_id: input.boardId,
+      user_id: input.userId,
+      round: input.round,
+      payload: input.payload,
+      score: input.score,
+      max_score: input.maxScore,
+      updated_at: input.updatedAt,
+    })
+    .onConflict((oc) =>
+      oc.columns(["element_id", "user_id", "round"]).doUpdateSet({
+        payload: sql`excluded.payload`,
+        score: sql`excluded.score`,
+        max_score: sql`excluded.max_score`,
+        updated_at: sql`excluded.updated_at`,
+      }),
+    )
+    .execute();
+}
 
 interface WidgetResponseRow {
   element_id: string;
@@ -13,8 +50,26 @@ interface WidgetResponseRow {
   user_name: string;
 }
 
-function rowToWidgetResponse(row: WidgetResponseRow): WidgetResponse {
-  return {
+export async function listWidgetResponses(elementId: Id, round: number, conn: Db = db): Promise<WidgetResponse[]> {
+  const rows = await conn
+    .selectFrom("widget_responses as r")
+    .innerJoin("users as u", "u.id", "r.user_id")
+    .select([
+      "r.element_id",
+      "r.board_id",
+      "r.user_id",
+      "r.round",
+      "r.payload",
+      "r.score",
+      "r.max_score",
+      "r.updated_at",
+      "u.name as user_name",
+    ])
+    .where("r.element_id", "=", elementId)
+    .where("r.round", "=", round)
+    .orderBy("r.updated_at", "asc")
+    .execute();
+  return (rows as unknown as WidgetResponseRow[]).map((row) => ({
     boardId: row.board_id,
     elementId: row.element_id,
     userId: row.user_id,
@@ -24,53 +79,10 @@ function rowToWidgetResponse(row: WidgetResponseRow): WidgetResponse {
     maxScore: Number(row.max_score),
     payload: typeof row.payload === "string" ? (JSON.parse(row.payload) as WidgetResponsePayload) : row.payload,
     updatedAt: Number(row.updated_at),
-  };
+  }));
 }
 
-export async function upsertWidgetResponse(
-  input: {
-    elementId: Id;
-    boardId: Id;
-    userId: Id;
-    round: number;
-    payload: WidgetResponsePayload;
-    score: number;
-    maxScore: number;
-    updatedAt: number;
-  },
-  db: Queryable = pool,
-): Promise<void> {
-  await db.query(
-    `INSERT INTO widget_responses (element_id, board_id, user_id, round, payload, score, max_score, updated_at)
-     VALUES ($1, $2, $3, $4, $5::jsonb, $6, $7, $8)
-     ON CONFLICT (element_id, user_id, round) DO UPDATE SET
-       payload = EXCLUDED.payload, score = EXCLUDED.score, max_score = EXCLUDED.max_score, updated_at = EXCLUDED.updated_at`,
-    [
-      input.elementId,
-      input.boardId,
-      input.userId,
-      input.round,
-      JSON.stringify(input.payload),
-      input.score,
-      input.maxScore,
-      input.updatedAt,
-    ],
-  );
+export async function deleteWidgetResponses(elementId: Id, conn: Db = db): Promise<void> {
+  await conn.deleteFrom("widget_responses").where("element_id", "=", elementId).execute();
 }
 
-export async function listWidgetResponses(elementId: Id, round: number, db: Queryable = pool): Promise<WidgetResponse[]> {
-  const rows = await query<WidgetResponseRow>(
-    `SELECT r.element_id, r.board_id, r.user_id, r.round, r.payload, r.score, r.max_score, r.updated_at,
-            u.name AS user_name
-       FROM widget_responses r JOIN users u ON u.id = r.user_id
-      WHERE r.element_id = $1 AND r.round = $2
-      ORDER BY r.updated_at ASC`,
-    [elementId, round],
-    db,
-  );
-  return rows.map(rowToWidgetResponse);
-}
-
-export async function deleteWidgetResponses(elementId: Id, db: Queryable = pool): Promise<void> {
-  await db.query("DELETE FROM widget_responses WHERE element_id = $1", [elementId]);
-}

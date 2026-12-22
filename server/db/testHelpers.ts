@@ -1,5 +1,6 @@
 // Test-only: each test file runs in its own PostgreSQL schema so parallel files do not collide.
-// Call `createTestSchema` BEFORE importing any module that reads `config` (the pool snapshots the URL).
+// Call `createTestSchema` BEFORE importing any module that reads `config` (the connection layer
+// lazily builds its pool for DATABASE_URL, but config caches the value at import time).
 
 import { Client } from "pg";
 

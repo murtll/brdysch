@@ -47,6 +47,7 @@ Production: `pnpm run build && pnpm start` → single process on `:3000` serving
 | `pnpm run seed` | idempotent demo data |
 | `pnpm test` | vitest (258 tests) |
 | `pnpm run typecheck` | `tsc` for client and server projects |
+| `pnpm run db:migrate` | Apply pending SQL migrations (`server/db/migrations`) |
 | `pnpm run db:reset` | drop and recreate the schema in the current database |
 | `pnpm run uploads:migrate` | copy legacy `data/uploads` blobs into object storage, then remove the local copies |
 

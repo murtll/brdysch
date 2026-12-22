@@ -232,22 +232,21 @@ export async function duplicateBoard(
       const board = await insertBoard({ id: newBoardId, title, ownerId: userId, createdAt: now }, client);
       await insertMember(newBoardId, userId, "teacher", now, client);
       for (const upload of uploads.values()) {
-        await client.query(
-          `INSERT INTO uploads (id, board_id, user_id, filename, original_name, mime, size, kind, duration_ms, created_at)
-           VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10)`,
-          [
-            upload.id,
-            newBoardId,
-            userId,
-            upload.filename,
-            upload.originalName,
-            upload.mime,
-            upload.size,
-            upload.kind,
-            upload.durationMs,
-            now,
-          ],
-        );
+        await client
+          .insertInto("uploads")
+          .values({
+            id: upload.id,
+            board_id: newBoardId,
+            user_id: userId,
+            filename: upload.filename,
+            original_name: upload.originalName,
+            mime: upload.mime,
+            size: upload.size,
+            kind: upload.kind,
+            duration_ms: upload.durationMs,
+            created_at: now,
+          })
+          .execute();
       }
       if (sourceElements.length > 0) {
         const payload = sourceElements.map((element) => {
@@ -275,7 +274,7 @@ export async function duplicateBoard(
           [newBoardId, userId, now, JSON.stringify(payload)],
           client,
         );
-        await client.query("UPDATE boards SET rev = 1, updated_at = $2 WHERE id = $1", [newBoardId, now]);
+        await client.updateTable("boards").set({ rev: 1, updated_at: now }).where("id", "=", newBoardId).execute();
       }
       return { ...board, rev: sourceElements.length > 0 ? 1 : 0 };
     });

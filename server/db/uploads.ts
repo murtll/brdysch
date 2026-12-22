@@ -1,5 +1,5 @@
 import type { Upload, UploadKind } from "../../shared/types";
-import { pool, query, queryOne, type Queryable } from "./index";
+import { db, type Db } from "./index";
 
 export async function insertUploadRow(
   input: {
@@ -14,24 +14,23 @@ export async function insertUploadRow(
     durationMs: number | null;
     createdAt: number;
   },
-  db: Queryable = pool,
+  conn: Db = db,
 ): Promise<Upload> {
-  await db.query(
-    `INSERT INTO uploads (id, board_id, user_id, filename, original_name, mime, size, kind, duration_ms, created_at)
-     VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10)`,
-    [
-      input.id,
-      input.boardId,
-      input.userId,
-      input.filename,
-      input.originalName,
-      input.mime,
-      input.size,
-      input.kind,
-      input.durationMs,
-      input.createdAt,
-    ],
-  );
+  await conn
+    .insertInto("uploads")
+    .values({
+      id: input.id,
+      board_id: input.boardId,
+      user_id: input.userId,
+      filename: input.filename,
+      original_name: input.originalName,
+      mime: input.mime,
+      size: input.size,
+      kind: input.kind,
+      duration_ms: input.durationMs,
+      created_at: input.createdAt,
+    })
+    .execute();
   return {
     id: input.id,
     boardId: input.boardId,
@@ -46,19 +45,17 @@ export async function insertUploadRow(
   };
 }
 
-interface UploadRow {
+function rowToUpload(row: {
   id: string;
   board_id: string;
   filename: string;
   original_name: string;
   mime: string;
-  size: string | number;
+  size: number | string;
   kind: UploadKind;
-  duration_ms: string | number | null;
-  created_at: string | number;
-}
-
-function rowToUpload(row: UploadRow): Upload {
+  duration_ms: number | string | null;
+  created_at: number | string;
+}): Upload {
   return {
     id: row.id,
     boardId: row.board_id,
@@ -73,23 +70,18 @@ function rowToUpload(row: UploadRow): Upload {
   };
 }
 
-export async function findUploadByFilename(filename: string, db: Queryable = pool): Promise<Upload | null> {
-  const row = await queryOne<UploadRow>(
-    `SELECT id, board_id, filename, original_name, mime, size, kind, duration_ms, created_at
-       FROM uploads WHERE filename = $1`,
-    [filename],
-    db,
-  );
+export async function findUploadByFilename(filename: string, conn: Db = db): Promise<Upload | null> {
+  const row = await conn.selectFrom("uploads").selectAll().where("filename", "=", filename).executeTakeFirst();
   return row ? rowToUpload(row) : null;
 }
 
-
-export async function listUploadsByBoard(boardId: string, db: Queryable = pool): Promise<Upload[]> {
-  const rows = await query<UploadRow>(
-    `SELECT id, board_id, filename, original_name, mime, size, kind, duration_ms, created_at
-       FROM uploads WHERE board_id = $1 ORDER BY created_at ASC, id ASC`,
-    [boardId],
-    db,
-  );
+export async function listUploadsByBoard(boardId: string, conn: Db = db): Promise<Upload[]> {
+  const rows = await conn
+    .selectFrom("uploads")
+    .selectAll()
+    .where("board_id", "=", boardId)
+    .orderBy("created_at", "asc")
+    .orderBy("id", "asc")
+    .execute();
   return rows.map(rowToUpload);
 }

@@ -1,4 +1,4 @@
-import { pool, queryOne, type Queryable } from "./index";
+import { db, type Db } from "./index";
 
 export interface SessionRecord {
   userId: string;
@@ -7,50 +7,61 @@ export interface SessionRecord {
 
 export async function insertSession(
   input: { tokenHash: string; userId: string; createdAt: number; expiresAt: number; userAgent: string | null },
-  db: Queryable = pool,
+  conn: Db = db,
 ): Promise<void> {
-  await db.query(
-    "INSERT INTO sessions (token_hash, user_id, created_at, expires_at, user_agent) VALUES ($1, $2, $3, $4, $5)",
-    [input.tokenHash, input.userId, input.createdAt, input.expiresAt, input.userAgent],
-  );
+  await conn
+    .insertInto("sessions")
+    .values({
+      token_hash: input.tokenHash,
+      user_id: input.userId,
+      created_at: input.createdAt,
+      expires_at: input.expiresAt,
+      user_agent: input.userAgent,
+    })
+    .execute();
 }
 
-export async function findSession(tokenHash: string, db: Queryable = pool): Promise<SessionRecord | null> {
-  const row = await queryOne<{ user_id: string; expires_at: string | number }>(
-    "SELECT user_id, expires_at FROM sessions WHERE token_hash = $1",
-    [tokenHash],
-    db,
-  );
+export async function findSession(tokenHash: string, conn: Db = db): Promise<SessionRecord | null> {
+  const row = await conn
+    .selectFrom("sessions")
+    .select(["user_id", "expires_at"])
+    .where("token_hash", "=", tokenHash)
+    .executeTakeFirst();
   return row ? { userId: row.user_id, expiresAt: Number(row.expires_at) } : null;
 }
 
-export async function extendSession(tokenHash: string, expiresAt: number, db: Queryable = pool): Promise<void> {
-  await db.query("UPDATE sessions SET expires_at = $1 WHERE token_hash = $2", [expiresAt, tokenHash]);
+export async function extendSession(tokenHash: string, expiresAt: number, conn: Db = db): Promise<void> {
+  await conn
+    .updateTable("sessions")
+    .set({ expires_at: expiresAt })
+    .where("token_hash", "=", tokenHash)
+    .execute();
 }
 
-export async function deleteSession(tokenHash: string, db: Queryable = pool): Promise<void> {
-  await db.query("DELETE FROM sessions WHERE token_hash = $1", [tokenHash]);
+export async function deleteSession(tokenHash: string, conn: Db = db): Promise<void> {
+  await conn.deleteFrom("sessions").where("token_hash", "=", tokenHash).execute();
 }
 
 /** Signs the user out everywhere except the session that performed the change. */
 export async function deleteOtherSessions(
   userId: string,
   keepTokenHash: string,
-  db: Queryable = pool,
+  conn: Db = db,
 ): Promise<number> {
-  const result = await db.query("DELETE FROM sessions WHERE user_id = $1 AND token_hash <> $2", [
-    userId,
-    keepTokenHash,
-  ]);
-  return Number(result.rowCount ?? 0);
+  const result = await conn
+    .deleteFrom("sessions")
+    .where("user_id", "=", userId)
+    .where("token_hash", "<>", keepTokenHash)
+    .executeTakeFirst();
+  return Number(result.numDeletedRows ?? 0);
 }
 
-export async function deleteUserSessions(userId: string, db: Queryable = pool): Promise<void> {
-  await db.query("DELETE FROM sessions WHERE user_id = $1", [userId]);
+export async function deleteUserSessions(userId: string, conn: Db = db): Promise<void> {
+  await conn.deleteFrom("sessions").where("user_id", "=", userId).execute();
 }
 
 /** Reclaims rows that resolveSession would already refuse; returns the number of rows dropped. */
-export async function deleteExpiredSessions(now = Date.now(), db: Queryable = pool): Promise<number> {
-  const result = await db.query("DELETE FROM sessions WHERE expires_at < $1", [now]);
-  return Number(result.rowCount ?? 0);
+export async function deleteExpiredSessions(now = Date.now(), conn: Db = db): Promise<number> {
+  const result = await conn.deleteFrom("sessions").where("expires_at", "<", now).executeTakeFirst();
+  return Number(result.numDeletedRows ?? 0);
 }

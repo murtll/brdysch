@@ -1,5 +1,5 @@
 import type { Invite, InviteRole } from "../../shared/types";
-import { pool, query, queryOne, type Queryable } from "./index";
+import { db, type Db } from "./index";
 
 export interface InviteRow {
   id: string;
@@ -30,55 +30,63 @@ export function rowToInvite(row: InviteRow): Invite {
   };
 }
 
-export async function insertInvite(invite: Invite, tokenHash: string, db: Queryable = pool): Promise<void> {
-  await db.query(
-    `INSERT INTO invites (id, board_id, token_hash, email, role, created_by, created_at, expires_at, max_uses, uses, revoked)
-     VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11)`,
-    [
-      invite.id,
-      invite.boardId,
-      tokenHash,
-      invite.email,
-      invite.role,
-      invite.createdBy,
-      invite.createdAt,
-      invite.expiresAt,
-      invite.maxUses,
-      invite.uses,
-      invite.revoked,
-    ],
-  );
+export async function insertInvite(invite: Invite, tokenHash: string, conn: Db = db): Promise<void> {
+  await conn
+    .insertInto("invites")
+    .values({
+      id: invite.id,
+      board_id: invite.boardId,
+      token_hash: tokenHash,
+      email: invite.email,
+      role: invite.role,
+      created_by: invite.createdBy,
+      created_at: invite.createdAt,
+      expires_at: invite.expiresAt,
+      max_uses: invite.maxUses,
+      uses: invite.uses,
+      revoked: invite.revoked,
+    })
+    .execute();
 }
 
-export async function findInviteById(id: string, db: Queryable = pool): Promise<Invite | null> {
-  const row = await queryOne<InviteRow>("SELECT * FROM invites WHERE id = $1", [id], db);
+export async function findInviteById(id: string, conn: Db = db): Promise<Invite | null> {
+  const row = await conn.selectFrom("invites").selectAll().where("id", "=", id).executeTakeFirst();
   return row ? rowToInvite(row) : null;
 }
 
-export async function findInviteByTokenHash(tokenHash: string, db: Queryable = pool): Promise<Invite | null> {
-  const row = await queryOne<InviteRow>("SELECT * FROM invites WHERE token_hash = $1", [tokenHash], db);
+export async function findInviteByTokenHash(tokenHash: string, conn: Db = db): Promise<Invite | null> {
+  const row = await conn.selectFrom("invites").selectAll().where("token_hash", "=", tokenHash).executeTakeFirst();
   return row ? rowToInvite(row) : null;
 }
 
-export async function listInvites(boardId: string, db: Queryable = pool): Promise<Invite[]> {
-  const rows = await query<InviteRow>(
-    "SELECT * FROM invites WHERE board_id = $1 ORDER BY created_at DESC",
-    [boardId],
-    db,
-  );
+export async function listInvites(boardId: string, conn: Db = db): Promise<Invite[]> {
+  const rows = await conn
+    .selectFrom("invites")
+    .selectAll()
+    .where("board_id", "=", boardId)
+    .orderBy("created_at", "desc")
+    .execute();
   return rows.map(rowToInvite);
 }
 
-export async function revokeInviteRow(id: string, db: Queryable = pool): Promise<void> {
-  await db.query("UPDATE invites SET revoked = TRUE WHERE id = $1", [id]);
+export async function revokeInviteRow(id: string, conn: Db = db): Promise<void> {
+  await conn.updateTable("invites").set({ revoked: true }).where("id", "=", id).execute();
 }
 
 /** Consumes one use; the row is revoked once it reaches `max_uses`. */
-export async function consumeInviteUse(id: string, db: Queryable = pool): Promise<void> {
-  await db.query(
-    `UPDATE invites SET uses = uses + 1,
-            revoked = CASE WHEN uses + 1 >= max_uses THEN TRUE ELSE revoked END
-      WHERE id = $1`,
-    [id],
-  );
+export async function consumeInviteUse(id: string, conn: Db = db): Promise<void> {
+  await conn
+    .updateTable("invites")
+    .set({
+      uses: (eb) => eb("uses", "+", 1),
+      revoked: (eb) =>
+        eb
+          .case()
+          .when(eb("uses", "+", 1), ">=", eb.ref("max_uses"))
+          .then(true)
+          .else(eb.ref("revoked"))
+          .end(),
+    })
+    .where("id", "=", id)
+    .execute();
 }

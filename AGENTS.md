@@ -67,6 +67,14 @@ pnpm run uploads:migrate  # copy legacy data/uploads blobs into S3-compatible st
 - **Deleting a board is a soft delete**: `boards.deleted_at` is set instead of deleting rows; every read/authorization path filters `deleted_at IS NULL` (`findBoard`, `findBoardAccess`, `getMemberRole`, `listBoardSummaries`, element access/bumps, `sharesBoard`, invites via `findBoard`). Blobs and rows stay. Only account deletion (`deleteAccount`) removes owned boards physically.
 - The New board dialog on `/boards` has an **Import** split button: it creates the board and navigates to `/b/<id>?import=<format>`, which `BoardPage` turns into the import dialog for that format.
 
+## Database layer
+
+- `server/db/connection.ts` — one `pg.Pool` (lazy, rebuilt when `DATABASE_URL` changes so parallel tests with per-file schemas work) wrapped by Kysely; `query`/`queryOne`/`withTransaction`/`db`/`getPool`. `pool.on("error")` is set and `statement_timeout` / `idle_in_transaction_session_timeout` / `application_name` come from `config.database`.
+- `server/db/schema.ts` — typed `Database` tables for Kysely. Simple CRUD uses typed builders (`selectFrom`/`insertInto`/`updateTable`/`deleteFrom`); the atomic hot-path CTEs (bump rev + insert, CAS update, `jsonb_to_recordset`) stay raw SQL through `query`/`CompiledQuery.raw` so their shape and round trips do not change.
+- Migrations: numbered files in `server/db/migrations/NNNN_name.sql`, applied by `server/db/migrator.ts` (forward-only, tracked in `kysely_migration`, advisory-locked, no introspection). `pnpm run db:migrate` runs them; `applyMigrations()` runs at boot. Do not reuse Kysely's own `Migrator` — its table introspection scans every schema and races parallel test schemas.
+- Route request validation uses TypeBox schemas in `server/routes/schemas.ts` via `@fastify/type-provider-typebox` (`setValidatorCompiler` in `app.ts`); validation failures map in `setErrorHandler` to our `{error:{code:"validation_error"}}` shape. Business validation stays in services.
+- Sliding sessions: `resolveSession` returns `{user, renewed}`; `requireUser(request, reply)` re-sends the `sid` cookie (same token, fresh `Max-Age`) when the row was extended. Socket handshakes pass `userFromRequestCookie` (DB extension only, no reply).
+
 ## Adding an element kind
 
 1. `shared/types.ts`: add the kind to `ElementKind`, define `XxxElement` with `data`, add it to `Element`.

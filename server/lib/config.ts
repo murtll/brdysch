@@ -23,11 +23,21 @@ function readSmtpSecure(port: number): boolean {
 
 const nodeEnv = process.env.NODE_ENV?.trim() || "development";
 const smtpPort = readInt("SMTP_PORT", 587);
+const databaseUrl = process.env.DATABASE_URL?.trim() || "postgres://postgres:postgres@localhost:5432/brdysch";
 
 export const config = {
   port: readInt("PORT", 3000),
   /** PostgreSQL connection string (e.g. postgres://user:pass@host:5432/brdysch). */
-  databaseUrl: process.env.DATABASE_URL?.trim() || "postgres://postgres:postgres@localhost:5432/brdysch",
+  databaseUrl,
+  database: {
+    poolMax: readInt("DATABASE_POOL_MAX", 10),
+    /** Server-side statement timeout per query (ms, 0 disables). */
+    statementTimeoutMs: readInt("DATABASE_STATEMENT_TIMEOUT_MS", 10_000),
+    /** A transaction left idle longer than this is rolled back by Postgres (ms, 0 disables). */
+    idleInTransactionTimeoutMs: readInt("DATABASE_IDLE_TX_TIMEOUT_MS", 30_000),
+    /** Queries slower than this are logged by the Kysely logger (ms). */
+    slowQueryMs: readInt("DATABASE_SLOW_QUERY_MS", 200),
+  },
   /** S3-compatible object storage (RustFS by default) for uploaded media. */
   s3: {
     endpoint: process.env.S3_ENDPOINT?.trim() || "http://localhost:9000",
