@@ -7,7 +7,6 @@ import type { ImportFormat } from "@shared/import";
 import { IMPORT_FORMAT_LABEL, IMPORT_FORMATS } from "@shared/import/types";
 import {
   ArrowUpRight,
-  ChevronDown,
   ChevronLeft,
   ChevronRight,
   Circle,
@@ -40,6 +39,7 @@ import {
   type LucideIcon,
 } from "lucide-react";
 import { useState, type ReactNode } from "react";
+import { createPortal } from "react-dom";
 import { AlphaSlider } from "@/components/AlphaSlider";
 import { ColorSwatch } from "@/components/ColorSwatch";
 import { useNavigate } from "react-router-dom";
@@ -47,6 +47,9 @@ import { useBoardStore } from "@/store/boardStore";
 import { deleteBoardAction } from "@/lib/boardActions";
 import { ConfirmDialog } from "@/components/ConfirmDialog";
 import { DuplicateBoardDialog } from "@/components/DuplicateBoardDialog";
+import { updateAccountSidebarPosition } from "@/api/account";
+import { describeApiError } from "@/api/client";
+import { useAuthStore } from "@/store/authStore";
 import { useColorHistory } from "@/store/colorHistory";
 import {
   useUiStore,
@@ -56,7 +59,7 @@ import {
 } from "@/store/uiStore";
 
 type MenuKey = "shape" | "audio" | "video" | "arrow" | "pencil" | "board" | null;
-type BoardSettingsPanel = "root" | "import";
+type BoardSettingsPanel = "root" | "import" | "position";
 type MenuDir = "right" | "left" | "down" | "up";
 
 const SIDEBAR_POSITION_OPTIONS: { position: SidebarPosition; icon: LucideIcon; label: string }[] = [
@@ -148,13 +151,16 @@ function Menu({
 }) {
   return (
     <>
-      <button
-        type="button"
-        aria-label="Close menu"
-        tabIndex={-1}
-        className="fixed inset-0 z-0 cursor-default"
-        onClick={onClose}
-      />
+      {createPortal(
+        <button
+          type="button"
+          aria-label="Close menu"
+          tabIndex={-1}
+          className="fixed inset-0 z-0 cursor-default"
+          onClick={onClose}
+        />,
+        document.body,
+      )}
       <div
         className={clsx(
           "absolute z-30 w-44 rounded-sm border border-line bg-surface p-1 shadow-md",
@@ -234,7 +240,6 @@ export function Toolbar() {
   const boardId = useBoardStore((s) => s.boardId);
   const [menu, setMenu] = useState<MenuKey>(null);
   const [boardPanel, setBoardPanel] = useState<BoardSettingsPanel>("root");
-  const [positionExpanded, setPositionExpanded] = useState(false);
   const [confirmDeleteOpen, setConfirmDeleteOpen] = useState(false);
   const [duplicateOpen, setDuplicateOpen] = useState(false);
   const boardTitle = useBoardStore((s) => s.board?.title ?? null);
@@ -253,7 +258,20 @@ export function Toolbar() {
   const closeMenu = () => {
     setMenu(null);
     setBoardPanel("root");
-    setPositionExpanded(false);
+  };
+
+  const chooseSidebarPosition = async (position: SidebarPosition) => {
+    const previous = useUiStore.getState().sidebarPosition;
+    closeMenu();
+    if (position === previous) return;
+    setSidebarPosition(position);
+    try {
+      const user = await updateAccountSidebarPosition(position);
+      useAuthStore.getState().setUser(user);
+    } catch (err) {
+      setSidebarPosition(previous);
+      pushToast(describeApiError(err), "error");
+    }
   };
 
   const offline = connection !== "online";
@@ -589,7 +607,6 @@ export function Toolbar() {
             closeMenu();
           } else {
             setBoardPanel("root");
-            setPositionExpanded(false);
             setMenu("board");
           }
         }}
@@ -607,31 +624,9 @@ export function Toolbar() {
               <MenuItem
                 icon={PanelLeft}
                 label="Sidebar position"
-                active={positionExpanded}
-                trailing={
-                  <ChevronDown
-                    size={14}
-                    className={clsx("transition-transform", positionExpanded && "rotate-180")}
-                  />
-                }
-                onClick={() => setPositionExpanded((open) => !open)}
+                trailing={<ChevronRight size={14} />}
+                onClick={() => setBoardPanel("position")}
               />
-              {positionExpanded ? (
-                <div className="mb-1 ml-3 flex flex-col gap-0.5 border-l border-line pl-1">
-                  {SIDEBAR_POSITION_OPTIONS.map((option) => (
-                    <MenuItem
-                      key={option.position}
-                      icon={option.icon}
-                      label={option.label}
-                      active={sidebarPosition === option.position}
-                      onClick={() => {
-                        setSidebarPosition(option.position);
-                        closeMenu();
-                      }}
-                    />
-                  ))}
-                </div>
-              ) : null}
               <MenuItem
                 icon={Copy}
                 label="Duplicate board"
@@ -653,7 +648,7 @@ export function Toolbar() {
                 }}
               />
             </>
-          ) : (
+          ) : boardPanel === "import" ? (
             <>
               <MenuItem
                 icon={ChevronLeft}
@@ -675,6 +670,26 @@ export function Toolbar() {
                 />
               ))}
             </>
+          ) : (
+            <>
+              <MenuItem
+                icon={ChevronLeft}
+                label="Sidebar position"
+                onClick={() => setBoardPanel("root")}
+              />
+              <div className="px-2 pb-1 pt-1 text-[10px] font-semibold uppercase tracking-wide text-ink-muted">
+                Position
+              </div>
+              {SIDEBAR_POSITION_OPTIONS.map((option) => (
+                <MenuItem
+                  key={option.position}
+                  icon={option.icon}
+                  label={option.label}
+                  active={sidebarPosition === option.position}
+                  onClick={() => void chooseSidebarPosition(option.position)}
+                />
+              ))}
+            </>
           )}
         </Menu>
       ) : null}
@@ -687,15 +702,17 @@ export function Toolbar() {
       className={clsx(
         "relative z-20 flex shrink-0 items-center gap-1 bg-surface",
         isHorizontal
-          ? clsx("h-12 flex-row border-line px-2", sidebarPosition === "top" ? "border-b" : "border-t")
+          ? clsx(
+              "h-12 flex-row justify-center border-line px-12",
+              sidebarPosition === "top" ? "border-b" : "border-t",
+            )
           : clsx("w-12 flex-col border-line py-2", sidebarPosition === "left" ? "border-r" : "border-l"),
       )}
     >
       {isHorizontal ? (
         <>
-          {settingsTool}
-          {divider}
-          {tools}
+          <div className="absolute inset-y-0 left-2 z-20 flex items-center">{settingsTool}</div>
+          <div className="flex min-w-0 items-center justify-center gap-1">{tools}</div>
         </>
       ) : (
         <>

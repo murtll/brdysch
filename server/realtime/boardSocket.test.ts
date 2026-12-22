@@ -14,10 +14,10 @@ type JoinOk = Extract<JoinAck, { ok: true }>;
 type MutOk = Extract<MutAck, { ok: true }>;
 
 const BOARD = "board-realtime";
-const TEACHER: UserPublic = { id: "user-teacher", email: "teacher@example.com", avatarUrl: null, name: "Ms. Rivera", createdAt: 1 };
-const STUDENT: UserPublic = { id: "user-student", email: "student@example.com", avatarUrl: null, name: "Alex Chen", createdAt: 2 };
-const STUDENT2: UserPublic = { id: "user-student2", email: "student2@example.com", avatarUrl: null, name: "Mia Park", createdAt: 3 };
-const OUTSIDER: UserPublic = { id: "user-outsider", email: "outsider@example.com", avatarUrl: null, name: "Sam Lee", createdAt: 4 };
+const TEACHER: UserPublic = { id: "user-teacher", email: "teacher@example.com", avatarUrl: null, sidebarPosition: "left", name: "Ms. Rivera", createdAt: 1 };
+const STUDENT: UserPublic = { id: "user-student", email: "student@example.com", avatarUrl: null, sidebarPosition: "left", name: "Alex Chen", createdAt: 2 };
+const STUDENT2: UserPublic = { id: "user-student2", email: "student2@example.com", avatarUrl: null, sidebarPosition: "left", name: "Mia Park", createdAt: 3 };
+const OUTSIDER: UserPublic = { id: "user-outsider", email: "outsider@example.com", avatarUrl: null, sidebarPosition: "left", name: "Sam Lee", createdAt: 4 };
 
 // Every fake socket registers here so a room emit reaches the other members of that room.
 const sockets = new Set<FakeSocket>();

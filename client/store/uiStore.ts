@@ -1,36 +1,13 @@
 import type { ImportFormat } from "@shared/import";
 import type { StrokeDash } from "@shared/stroke";
-import type { Id, Tool, UploadKind } from "@shared/types";
+import type { Id, SidebarPosition, Tool, UploadKind } from "@shared/types";
 import { create } from "zustand";
 
 export type MediaDialogMode = "upload" | "record";
 export type ShapeKind = "rect" | "ellipse" | "triangle" | "diamond";
 /** Which arrowhead the arrow tool draws: a normal arrow, a double arrow, or a plain line. */
 export type ArrowKind = "end" | "both" | "none";
-/** Which screen edge the tool sidebar is docked to. */
-export type SidebarPosition = "left" | "right" | "top" | "bottom";
-
-const SIDEBAR_POSITION_KEY = "brdysch.sidebarPosition";
-const SIDEBAR_POSITIONS: readonly SidebarPosition[] = ["left", "right", "top", "bottom"];
-
-function loadSidebarPosition(): SidebarPosition {
-  if (typeof window === "undefined") return "left";
-  try {
-    const raw = window.localStorage.getItem(SIDEBAR_POSITION_KEY);
-    return (SIDEBAR_POSITIONS as readonly string[]).includes(raw ?? "") ? (raw as SidebarPosition) : "left";
-  } catch {
-    return "left";
-  }
-}
-
-function persistSidebarPosition(position: SidebarPosition): void {
-  if (typeof window === "undefined") return;
-  try {
-    window.localStorage.setItem(SIDEBAR_POSITION_KEY, position);
-  } catch {
-    // Storage can be unavailable (private mode); the position falls back to the default on reload.
-  }
-}
+export type { SidebarPosition };
 
 export interface MediaDialogState {
   kind: UploadKind;
@@ -92,11 +69,8 @@ export const useUiStore = create<UiStore>((set) => ({
   setShapeKind: (shapeKind) => set({ shapeKind }),
   arrowKind: "end",
   setArrowKind: (arrowKind) => set({ arrowKind }),
-  sidebarPosition: loadSidebarPosition(),
-  setSidebarPosition: (sidebarPosition) => {
-    persistSidebarPosition(sidebarPosition);
-    set({ sidebarPosition });
-  },
+  sidebarPosition: "left",
+  setSidebarPosition: (sidebarPosition) => set({ sidebarPosition }),
   drawColor: "#111827",
   setDrawColor: (drawColor) => set({ drawColor }),
   drawStrokeDash: "solid",

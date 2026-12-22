@@ -11,11 +11,18 @@ import {
   requestEmailChange,
   setAvatar,
   updateName,
+  updateSidebarPosition,
 } from "../services/account";
 import { AVATAR_MAX_AGE_SECONDS } from "../services/avatarServe";
 import { sharesBoard } from "../db/members";
 import { notifyAccessRevoked } from "../realtime/io";
-import { ChangePasswordBody, ConfirmEmailBody, UpdateEmailBody, UpdateNameBody } from "./schemas";
+import {
+  ChangePasswordBody,
+  ConfirmEmailBody,
+  SidebarPositionBody,
+  UpdateEmailBody,
+  UpdateNameBody,
+} from "./schemas";
 
 function isFileTooLarge(error: unknown): boolean {
   if (typeof error !== "object" || error === null) return false;
@@ -27,6 +34,16 @@ export async function accountRoutes(app: FastifyInstance): Promise<void> {
   app.patch("/account", { schema: { body: UpdateNameBody } }, async (request, reply) => {
     const user = await requireUser(request, reply);
     const updated = await updateName(user.id, requireString(request.body, "name"));
+    if (!updated) throw new ApiError("not_found");
+    return { user: updated };
+  });
+
+  app.patch("/account/sidebar-position", { schema: { body: SidebarPositionBody } }, async (request, reply) => {
+    const user = await requireUser(request, reply);
+    const updated = await updateSidebarPosition(
+      user.id,
+      (request.body as { position: "left" | "right" | "top" | "bottom" }).position,
+    );
     if (!updated) throw new ApiError("not_found");
     return { user: updated };
   });

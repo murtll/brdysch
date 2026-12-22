@@ -1,5 +1,5 @@
 import { sql } from "kysely";
-import type { UserPublic } from "../../shared/types";
+import type { SidebarPosition, UserPublic } from "../../shared/types";
 import { db, type Db } from "./index";
 
 export interface UserRow {
@@ -10,6 +10,7 @@ export interface UserRow {
   email_verified_at: string | number | null;
   avatar_key: string | null;
   avatar_updated_at: string | number | null;
+  sidebar_position: SidebarPosition;
   created_at: string | number;
 }
 
@@ -25,6 +26,7 @@ export function rowToUserPublic(row: UserRow): UserPublic {
     email: row.email,
     name: row.name,
     avatarUrl: avatarUrlFor(row),
+    sidebarPosition: row.sidebar_position,
     createdAt: Number(row.created_at),
   };
 }
@@ -93,10 +95,18 @@ export async function insertUser(
       name: input.name,
       password_hash: input.passwordHash,
       email_verified_at: input.emailVerified === true ? input.createdAt : null,
+      sidebar_position: "left",
       created_at: input.createdAt,
     })
     .execute();
-  return { id: input.id, email, name: input.name, avatarUrl: null, createdAt: input.createdAt };
+  return {
+    id: input.id,
+    email,
+    name: input.name,
+    avatarUrl: null,
+    sidebarPosition: "left",
+    createdAt: input.createdAt,
+  };
 }
 
 export async function deleteUser(userId: string, conn: Db = db): Promise<void> {
@@ -114,6 +124,15 @@ export async function markEmailVerified(userId: string, verifiedAt: number, conn
 
 export async function updateUserName(userId: string, name: string, conn: Db = db): Promise<UserPublic | null> {
   await conn.updateTable("users").set({ name }).where("id", "=", userId).execute();
+  return findUserById(userId, conn);
+}
+
+export async function updateUserSidebarPosition(
+  userId: string,
+  position: SidebarPosition,
+  conn: Db = db,
+): Promise<UserPublic | null> {
+  await conn.updateTable("users").set({ sidebar_position: position }).where("id", "=", userId).execute();
   return findUserById(userId, conn);
 }
 

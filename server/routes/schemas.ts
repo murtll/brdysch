@@ -52,5 +52,8 @@ export const UpdateNameBody = Type.Object({ name: Type.String({ minLength: 1, ma
 export const UpdateEmailBody = Type.Object({ email: EMAIL });
 export const ConfirmEmailBody = Type.Object({ code: CODE });
 export const ChangePasswordBody = Type.Object({ currentPassword: PASSWORD, newPassword: PASSWORD });
+export const SidebarPositionBody = Type.Object({
+  position: Type.Union([Type.Literal("left"), Type.Literal("right"), Type.Literal("top"), Type.Literal("bottom")]),
+});
 export const WidgetResponseBody = Type.Object({ kind: Type.String({ minLength: 1 }) });
 export const ElementsBatchBody = Type.Object({ elements: Type.Array(Type.Unknown(), { minItems: 1 }) });

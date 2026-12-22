@@ -10,12 +10,14 @@ export type UploadKind = "image" | "audio" | "video";
 export type FontFamilyId = "sans" | "serif" | "mono" | "condensed" | "handwriting" | "display";
 export type StickyColor = "yellow" | "green" | "blue" | "pink" | "orange" | "purple";
 export type Tool = "select" | "hand" | "sticky" | "text" | "shape" | "arrow" | "pencil";
+export type SidebarPosition = "left" | "right" | "top" | "bottom";
 
 export interface UserPublic {
   id: Id;
   email: string;
   name: string;
   avatarUrl: string | null;
+  sidebarPosition: SidebarPosition;
   createdAt: number;
 }
 

@@ -2,7 +2,7 @@
 
 import type { Readable } from "node:stream";
 import { sql } from "kysely";
-import type { UserPublic } from "../../shared/types";
+import type { SidebarPosition, UserPublic } from "../../shared/types";
 import { MIN_PASSWORD_LENGTH, hashPassword, verifyPassword } from "../auth/password";
 import {
   generateVerificationCode,
@@ -34,6 +34,7 @@ import {
   updateUserEmail,
   updateUserName,
   updateUserPasswordHash,
+  updateUserSidebarPosition,
 } from "../db/users";
 import { ApiError, fail, type Fail } from "../lib/errors";
 import { newId } from "../lib/ids";
@@ -60,6 +61,13 @@ export function cleanName(value: string): string {
 
 export async function updateName(userId: string, nextName: string): Promise<UserPublic | null> {
   return updateUserName(userId, cleanName(nextName));
+}
+
+export async function updateSidebarPosition(
+  userId: string,
+  position: SidebarPosition,
+): Promise<UserPublic | null> {
+  return updateUserSidebarPosition(userId, position);
 }
 
 /**

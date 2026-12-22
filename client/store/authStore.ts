@@ -1,5 +1,6 @@
 import type { UserPublic } from "@shared/types";
 import { create } from "zustand";
+import { useUiStore } from "./uiStore";
 import {
   fetchMe,
   login as loginRequest,
@@ -24,10 +25,14 @@ export interface AuthStore {
 export const useAuthStore = create<AuthStore>((set) => ({
   user: null,
   status: "unknown",
-  setUser: (user) => set({ user }),
+  setUser: (user) => {
+    useUiStore.getState().setSidebarPosition(user.sidebarPosition);
+    set({ user });
+  },
   me: async () => {
     try {
       const user = await fetchMe();
+      useUiStore.getState().setSidebarPosition(user.sidebarPosition);
       set({ user, status: "authenticated" });
     } catch {
       set({ user: null, status: "anonymous" });
@@ -35,6 +40,7 @@ export const useAuthStore = create<AuthStore>((set) => ({
   },
   login: async (email, password) => {
     const user = await loginRequest(email, password);
+    useUiStore.getState().setSidebarPosition(user.sidebarPosition);
     set({ user, status: "authenticated" });
   },
   register: async (email, name, password) => {
@@ -42,6 +48,7 @@ export const useAuthStore = create<AuthStore>((set) => ({
   },
   verifyEmail: async (email, code) => {
     const user = await verifyEmailRequest(email, code);
+    useUiStore.getState().setSidebarPosition(user.sidebarPosition);
     set({ user, status: "authenticated" });
   },
   resendVerification: async (email) => {

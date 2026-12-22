@@ -120,6 +120,38 @@ describe("account settings", () => {
     expect(blank.statusCode).toBe(400);
   });
 
+  it("stores the sidebar position on the user profile and returns it from /auth/me", async () => {
+    const user = await register("sidebar@example.com", "Side", "teach1234");
+    const me = await app.inject({ method: "GET", url: "/api/auth/me", headers: { cookie: user.cookie } });
+    expect((me.json() as { user: { sidebarPosition: string } }).user.sidebarPosition).toBe("left");
+
+    const updated = await app.inject({
+      method: "PATCH",
+      url: "/api/account/sidebar-position",
+      headers: { cookie: user.cookie },
+      payload: { position: "bottom" },
+    });
+    expect(updated.statusCode).toBe(200);
+    expect((updated.json() as { user: { sidebarPosition: string } }).user.sidebarPosition).toBe("bottom");
+
+    const again = await app.inject({ method: "GET", url: "/api/auth/me", headers: { cookie: user.cookie } });
+    expect((again.json() as { user: { sidebarPosition: string } }).user.sidebarPosition).toBe("bottom");
+
+    const invalid = await app.inject({
+      method: "PATCH",
+      url: "/api/account/sidebar-position",
+      headers: { cookie: user.cookie },
+      payload: { position: "diagonal" },
+    });
+    expect(invalid.statusCode).toBe(400);
+    const anonymous = await app.inject({
+      method: "PATCH",
+      url: "/api/account/sidebar-position",
+      payload: { position: "right" },
+    });
+    expect(anonymous.statusCode).toBe(401);
+  });
+
   it("stores an avatar, serves it only to the owner and board peers, and removes the old blob on replace", async () => {
     const owner = await register("avatar-owner@example.com", "Ava", "teach1234");
     const peer = await register("avatar-peer@example.com", "Pete", "teach1234");
