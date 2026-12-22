@@ -9,6 +9,7 @@ import {
   TEXT_COLORS,
 } from "@shared/constants";
 import { isElementLocked } from "@shared/elements";
+import { hasWholeTextStyle, readRichText, stripColorMarks, toggleWholeTextStyle, type TextStyle } from "@shared/richtext";
 import { can } from "@shared/permissions";
 import type {
   ArrowElement,
@@ -41,6 +42,10 @@ import { clsx } from "clsx";
 import {
   ArrowDownToLine,
   ArrowUpToLine,
+  Bold,
+  Italic,
+  Strikethrough,
+  Underline,
   ChevronDown,
   ChevronLeft,
   ChevronRight,
@@ -439,6 +444,58 @@ interface EditorProps<T extends Element> {
 
 // ---------- per-kind editors ----------
 
+const TEXT_STYLE_BUTTONS: { style: TextStyle; label: string; icon: typeof Bold }[] = [
+  { style: "bold", label: "Bold", icon: Bold },
+  { style: "italic", label: "Italic", icon: Italic },
+  { style: "underline", label: "Underline", icon: Underline },
+  { style: "strike", label: "Strikethrough", icon: Strikethrough },
+];
+
+function WholeTextStyleRow({
+  element,
+  disabled,
+  patch,
+}: {
+  element: StickyElement | TextElement;
+  disabled: boolean;
+  patch: (patch: ElementPatch, live?: boolean) => void;
+}) {
+  const rich = readRichText(element.data);
+  return (
+    <div>
+      <span className="mb-1.5 block text-[12px] font-medium text-ink-soft">Style</span>
+      <div role="group" aria-label="Text style" className="flex gap-1">
+        {TEXT_STYLE_BUTTONS.map(({ style, label, icon: Icon }) => {
+          const active = hasWholeTextStyle(rich, style);
+          return (
+            <button
+              key={style}
+              type="button"
+              title={label}
+              aria-label={label}
+              aria-pressed={active}
+              disabled={disabled || rich.text.length === 0}
+              onClick={() => {
+                const next = toggleWholeTextStyle(rich, style);
+                patch({ data: { text: next.text, marks: next.marks } });
+              }}
+              className={clsx(
+                "flex h-7 w-7 cursor-pointer items-center justify-center rounded-xs border",
+                active
+                  ? "border-accent bg-accent-soft text-accent-ink"
+                  : "border-line bg-surface text-ink-soft hover:bg-surface-muted",
+                (disabled || rich.text.length === 0) && "cursor-not-allowed opacity-50",
+              )}
+            >
+              <Icon size={14} aria-hidden />
+            </button>
+          );
+        })}
+      </div>
+    </div>
+  );
+}
+
 function StickyEditor({ element, disabled, patch }: EditorProps<StickyElement>) {
   const fill = element.data.fill ?? STICKY_COLORS[element.data.color];
   return (
@@ -465,15 +522,20 @@ function StickyEditor({ element, disabled, patch }: EditorProps<StickyElement>) 
         placeholder="Write something…"
         onCommit={(text) => patch({ data: { text } })}
       />
-      <div className="mt-3">
-        <Section>Text colour</Section>
-        <Swatches
-          label="Sticky text colour"
-          colors={TEXT_COLORS}
-          value={element.data.textColor ?? "#111827"}
-          disabled={disabled}
-          onChange={(textColor) => patch({ data: { textColor } })}
-        />
+      <div className="mt-3 flex flex-col gap-3">
+        <WholeTextStyleRow element={element} disabled={disabled} patch={patch} />
+        <div>
+          <Section>Text colour</Section>
+          <Swatches
+            label="Sticky text colour"
+            colors={TEXT_COLORS}
+            value={element.data.textColor ?? "#111827"}
+            disabled={disabled}
+            onChange={(textColor) =>
+              patch({ data: { textColor, marks: stripColorMarks(readRichText(element.data)) } })
+            }
+          />
+        </div>
       </div>
     </>
   );
@@ -491,6 +553,7 @@ function TextEditor({ element, disabled, patch }: EditorProps<TextElement>) {
         onCommit={(text) => patch({ data: { text } })}
       />
       <div className="mt-3 flex flex-col gap-3">
+        <WholeTextStyleRow element={element} disabled={disabled} patch={patch} />
         <NumberField
           label="Font size"
           value={element.data.fontSize}
@@ -513,7 +576,9 @@ function TextEditor({ element, disabled, patch }: EditorProps<TextElement>) {
             colors={TEXT_COLORS}
             value={element.data.color}
             disabled={disabled}
-            onChange={(color) => patch({ data: { color } })}
+            onChange={(color) =>
+              patch({ data: { color, marks: stripColorMarks(readRichText(element.data)) } })
+            }
           />
         </div>
       </div>

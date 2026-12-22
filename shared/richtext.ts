@@ -105,6 +105,47 @@ export function parseRuns(text: string, marks: readonly TextMark[]): TextRun[] {
   return runs;
 }
 
+function runsToMarks(runs: readonly TextRun[]): TextMark[] {
+  const marks: TextMark[] = [];
+  let offset = 0;
+  for (const run of runs) {
+    const end = offset + run.text.length;
+    if (end > offset && (run.bold || run.italic || run.underline || run.strike || run.color)) {
+      const mark: TextMark = { start: offset, end };
+      if (run.bold) mark.bold = true;
+      if (run.italic) mark.italic = true;
+      if (run.underline) mark.underline = true;
+      if (run.strike) mark.strike = true;
+      if (run.color) mark.color = run.color;
+      marks.push(mark);
+    }
+    offset = end;
+  }
+  return marks;
+}
+
+/** True when the element has text and every run carries `style`. */
+export function hasWholeTextStyle(value: RichTextValue, style: TextStyle): boolean {
+  if (value.text.length === 0) return false;
+  const runs = parseRuns(value.text, value.marks);
+  return runs.length > 0 && runs.every((run) => run[style]);
+}
+
+/** Toggles `style` across the entire text: turns it off if every run already has it, else on. */
+export function toggleWholeTextStyle(value: RichTextValue, style: TextStyle): RichTextValue {
+  if (value.text.length === 0) return { text: "", marks: [] };
+  const enable = !hasWholeTextStyle(value, style);
+  const runs = parseRuns(value.text, value.marks).map((run) => ({ ...run, [style]: enable }));
+  return { text: value.text, marks: runsToMarks(runs) };
+}
+
+/** Removes per-run colour marks while keeping bold/italic/underline/strike intact. */
+export function stripColorMarks(value: RichTextValue): TextMark[] {
+  if (value.text.length === 0) return [];
+  const runs = parseRuns(value.text, value.marks).map((run) => ({ ...run, color: null }));
+  return runsToMarks(runs);
+}
+
 /** Reads element data: explicit marks win; legacy markdown markup (if any) is converted once. */
 export function readRichText(data: { text?: unknown; marks?: unknown }): RichTextValue {
   const text = typeof data.text === "string" ? data.text : "";

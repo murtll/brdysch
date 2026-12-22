@@ -1,5 +1,7 @@
 import { screenToWorld, type Vec2 } from "@shared/canvas";
+import { isElementLocked } from "@shared/elements";
 import { can } from "@shared/permissions";
+import { readRichText, toggleWholeTextStyle, type TextStyle } from "@shared/richtext";
 import { useEffect } from "react";
 import { useBoardStore } from "@/store/boardStore";
 import { useUiStore } from "@/store/uiStore";
@@ -68,6 +70,27 @@ export function useKeyboardShortcuts(): void {
               Object.values(board.elements).map((element) => element.id),
             );
             return;
+          case "b":
+          case "i":
+          case "u": {
+            if (board.connection !== "online" || !can(board.role, "element:update")) return;
+            const style: TextStyle = event.key.toLowerCase() === "b" ? "bold" : event.key.toLowerCase() === "i" ? "italic" : "underline";
+            const targets = board.selectedIds
+              .map((id) => board.elements[id])
+              .filter(
+                (el): el is Extract<typeof el, { kind: "text" | "sticky" }> =>
+                  el !== undefined &&
+                  (el.kind === "text" || el.kind === "sticky") &&
+                  (!isElementLocked(el) || can(board.role, "element:lock")),
+              );
+            if (targets.length === 0) return;
+            event.preventDefault();
+            for (const target of targets) {
+              const next = toggleWholeTextStyle(readRichText(target.data), style);
+              board.patchElement(target.id, { data: { text: next.text, marks: next.marks } });
+            }
+            return;
+          }
           default:
             return;
         }

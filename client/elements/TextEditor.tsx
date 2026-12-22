@@ -1,25 +1,14 @@
-import { useEffect, useRef, useState, type CSSProperties, type ReactNode } from "react";
-import { createPortal } from "react-dom";
-import { Bold, Italic, Strikethrough, Underline } from "lucide-react";
-import { AlphaSlider } from "@/components/AlphaSlider";
+import { useCallback, useEffect, useRef, useState, type CSSProperties, type PointerEvent as ReactPointerEvent, type ReactNode } from "react";
 import { cssColor } from "@shared/color";
-import { STICKY_COLORS, TEXT_COLORS } from "@shared/constants";
+import { STICKY_COLORS } from "@shared/constants";
 import { parseRuns, readRichText, type RichTextValue, type TextStyle } from "@shared/richtext";
 import { isElementLocked } from "@shared/elements";
 import { can } from "@shared/permissions";
 import type { StickyElement, TextElement } from "@shared/types";
 import { useBoardStore } from "@/store/boardStore";
-import { ColorSwatch } from "@/components/ColorSwatch";
-import { useColorHistory } from "@/store/colorHistory";
+import { TextFormatToolbar } from "./TextFormatToolbar";
 
 const LIVE_PATCH_MS = 120;
-
-const MARK_BUTTONS: { style: TextStyle; label: string; icon: typeof Bold }[] = [
-  { style: "bold", label: "Bold", icon: Bold },
-  { style: "italic", label: "Italic", icon: Italic },
-  { style: "underline", label: "Underline", icon: Underline },
-  { style: "strike", label: "Strikethrough", icon: Strikethrough },
-];
 
 /** Reads the element's text + marks into a plain-text root of inline-connected <span> runs. */
 function runsToChildren(value: RichTextValue): ReactNode[] {
@@ -40,6 +29,17 @@ function runsToChildren(value: RichTextValue): ReactNode[] {
   });
 }
 
+/** Checks non-inherited text-decoration along every ancestor inside `root`. */
+function hasDecoration(node: HTMLElement, root: HTMLElement, keyword: "underline" | "line-through", tagSelector: string): boolean {
+  if (node.closest(tagSelector) !== null) return true;
+  let current: HTMLElement | null = node;
+  while (current !== null && current !== root) {
+    if (window.getComputedStyle(current).textDecorationLine.includes(keyword)) return true;
+    current = current.parentElement;
+  }
+  return false;
+}
+
 /** DOM walking for the contentEditable root: returns text + marks computed from tags/styles. */
 function readDom(root: HTMLElement): RichTextValue {
   const text = root.textContent ?? "";
@@ -55,10 +55,8 @@ function readDom(root: HTMLElement): RichTextValue {
       const style = window.getComputedStyle(parent);
       const bold = style.fontWeight === "bold" || Number(style.fontWeight) >= 600;
       const italic = style.fontStyle === "italic" || parent.closest("i, em") !== null;
-      const underline =
-        style.textDecorationLine.includes("underline") || parent.closest("u") !== null;
-      const strike =
-        style.textDecorationLine.includes("line-through") || parent.closest("s, strike, del") !== null;
+      const underline = hasDecoration(parent, root, "underline", "u");
+      const strike = hasDecoration(parent, root, "line-through", "s, strike, del");
       const color = style.color && style.color !== baseColor ? rgbToHex(style.color) : null;
       if (bold || italic || underline || strike || color) {
         const mark: RichTextValue["marks"][number] = { start: offset, end: offset + value.length };
@@ -89,6 +87,13 @@ function rgbToHex(value: string): string | null {
   return `${rgb}${Math.round(alpha * 255).toString(16).padStart(2, "0")}`;
 }
 
+function hasExplicitSelection(root: HTMLElement): boolean {
+  const selection = window.getSelection();
+  if (!selection || selection.rangeCount === 0) return false;
+  const range = selection.getRangeAt(0);
+  return !range.collapsed && root.contains(range.commonAncestorContainer);
+}
+
 export function TextEditor({ element }: { element: StickyElement | TextElement }) {
   const initial = readRichText(element.data);
   // Built once: re-renders (e.g. opening the palette) must not overwrite the DOM the user edited.
@@ -98,30 +103,26 @@ export function TextEditor({ element }: { element: StickyElement | TextElement }
   const timerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const pendingRef = useRef(false);
   const closingRef = useRef(false);
-  const recent = useColorHistory((s) => s.recent);
-  const rememberColor = useColorHistory((s) => s.remember);
-  const [palettePos, setPalettePos] = useState<{ left: number; top: number } | null>(null);
-  const [paletteColor, setPaletteColor] = useState("#111827");
-  const paletteRef = useRef<HTMLDivElement | null>(null);
-  const triggerRef = useRef<HTMLButtonElement | null>(null);
+  const [activeStyles, setActiveStyles] = useState<Partial<Record<TextStyle, boolean>>>({});
 
-  useEffect(() => {
-    if (palettePos === null) return;
-    const onDown = (event: PointerEvent) => {
-      const target = event.target as Node | null;
-      if (paletteRef.current && target && paletteRef.current.contains(target)) return;
-      if (triggerRef.current && target && triggerRef.current.contains(target)) return;
-      setPalettePos(null);
-    };
-    window.addEventListener("pointerdown", onDown, true);
-    return () => window.removeEventListener("pointerdown", onDown, true);
-  }, [palettePos]);
+  const refreshActiveStyles = useCallback(() => {
+    const root = rootRef.current;
+    if (!root || typeof document.queryCommandState !== "function") return;
+    const selection = window.getSelection();
+    if (!selection || selection.rangeCount === 0 || !root.contains(selection.anchorNode)) return;
+    setActiveStyles({
+      bold: document.queryCommandState("bold"),
+      italic: document.queryCommandState("italic"),
+      underline: document.queryCommandState("underline"),
+      strike: document.queryCommandState("strikeThrough"),
+    });
+  }, []);
 
   const editorStore = () => useBoardStore.getState();
   const canEdit = () => {
     const store = editorStore();
     const current = store.elements[element.id];
-    if (!current || isElementLocked(current) && !can(store.role, "element:lock")) return false;
+    if (!current || (isElementLocked(current) && !can(store.role, "element:lock"))) return false;
     return store.connection === "online" && store.role !== null;
   };
 
@@ -136,7 +137,7 @@ export function TextEditor({ element }: { element: StickyElement | TextElement }
     editorStore().patchElement(element.id, { data: { text: value.text, marks: value.marks } }, { live: true });
   };
 
-  const syncLive = (value: RichTextValue) => {
+  const syncLive = () => {
     pendingRef.current = true;
     if (timerRef.current !== null) return;
     timerRef.current = setTimeout(() => {
@@ -153,7 +154,25 @@ export function TextEditor({ element }: { element: StickyElement | TextElement }
   const commitChange = () => {
     const next = readRoot();
     valueRef.current = next;
-    syncLive(next);
+    syncLive();
+  };
+
+  const selectAllText = () => {
+    const root = rootRef.current;
+    if (!root) return;
+    root.focus();
+    const range = document.createRange();
+    range.selectNodeContents(root);
+    const selection = window.getSelection();
+    selection?.removeAllRanges();
+    selection?.addRange(range);
+    refreshActiveStyles();
+  };
+
+  const onEdgePointerDown = (event: ReactPointerEvent<HTMLDivElement>) => {
+    event.preventDefault();
+    event.stopPropagation();
+    selectAllText();
   };
 
   const close = () => {
@@ -189,7 +208,10 @@ export function TextEditor({ element }: { element: StickyElement | TextElement }
     const selection = window.getSelection();
     selection?.removeAllRanges();
     selection?.addRange(range);
-  }, []);
+    refreshActiveStyles();
+    document.addEventListener("selectionchange", refreshActiveStyles);
+    return () => document.removeEventListener("selectionchange", refreshActiveStyles);
+  }, [refreshActiveStyles]);
 
   // Canvas clicks can unmount the editor before blur fires; flush the latest rich text on unmount.
   useEffect(() => {
@@ -215,8 +237,13 @@ export function TextEditor({ element }: { element: StickyElement | TextElement }
     const root = rootRef.current;
     if (!root) return;
     root.focus();
+    // Without an explicit selection, apply formatting to the whole text so users don't have to drag-highlight.
+    if (!hasExplicitSelection(root) && (root.textContent ?? "").length > 0) {
+      selectAllText();
+    }
     document.execCommand(command, false, value);
     commitChange();
+    refreshActiveStyles();
   };
 
   const applyStyle = (style: TextStyle) => {
@@ -225,21 +252,8 @@ export function TextEditor({ element }: { element: StickyElement | TextElement }
     exec(command);
   };
 
-  const applyColor = (color: string, closePalette = true) => {
-    exec("foreColor", color);
-    setPaletteColor(color);
-    rememberColor(color);
-    if (closePalette) setPalettePos(null);
-  };
-
-  const togglePalette = () => {
-    if (palettePos !== null) {
-      setPalettePos(null);
-      return;
-    }
-    const rect = triggerRef.current?.getBoundingClientRect();
-    if (!rect) return;
-    setPalettePos({ left: rect.left, top: rect.bottom + 4 });
+  const applyColor = (color: string) => {
+    exec("foreColor", cssColor(color, color) ?? color);
   };
 
   let style: CSSProperties;
@@ -258,12 +272,14 @@ export function TextEditor({ element }: { element: StickyElement | TextElement }
   } else {
     style = {
       background: "transparent",
-      color: element.data.color,
+      color: cssColor(element.data.color, "#111827"),
       fontSize: element.data.fontSize,
       lineHeight: 1.35,
       textAlign: element.data.align,
     };
   }
+
+  const baseColor = element.kind === "sticky" ? (element.data.textColor ?? "#111827") : element.data.color;
 
   return (
     <div
@@ -306,99 +322,42 @@ export function TextEditor({ element }: { element: StickyElement | TextElement }
       >
         {initialChildren}
       </div>
+      {/* Clicking any edge of the text box selects all text so styles can be applied at once. */}
       <div
-        className="absolute -top-9 left-0 z-10 flex items-center gap-0.5 rounded-sm border border-line bg-surface p-0.5 shadow-md"
-        role="toolbar"
-        aria-label="Text formatting"
-        onPointerDown={(event) => event.stopPropagation()}
-      >
-        {MARK_BUTTONS.map(({ style: mark, label, icon: Icon }) => (
-          <button
-            key={mark}
-            type="button"
-            title={label}
-            aria-label={label}
-            // Keep focus and selection in the editable root.
-            onMouseDown={(event) => event.preventDefault()}
-            onClick={() => applyStyle(mark)}
-            className="inline-flex h-6 w-6 cursor-pointer items-center justify-center rounded-xs text-ink-soft hover:bg-surface-muted hover:text-ink"
-          >
-            <Icon size={13} aria-hidden />
-          </button>
-        ))}
-        <span className="mx-0.5 h-4 w-px bg-line" aria-hidden />
-        <button
-          ref={triggerRef}
-          type="button"
-          title="Text colour"
-          aria-label="Text colour"
-          aria-expanded={palettePos !== null}
-          onMouseDown={(event) => event.preventDefault()}
-          onClick={togglePalette}
-          className="inline-flex h-6 w-6 cursor-pointer items-center justify-center rounded-xs text-ink-soft hover:bg-surface-muted hover:text-ink"
-        >
-          <span className="flex h-4 w-4 items-center justify-center rounded-xs border border-line text-[11px] font-bold">
-            A
-          </span>
-        </button>
-      </div>
-      {palettePos !== null
-        ? createPortal(
-            <div
-              ref={paletteRef}
-              className="fixed z-[60] w-44 rounded-sm border border-line bg-surface p-2 shadow-md"
-              style={{ left: palettePos.left, top: palettePos.top }}
-              onPointerDown={(event) => event.stopPropagation()}
-              onMouseDown={(event) => event.preventDefault()}
-            >
-              <p className="mb-1 text-[10px] font-semibold uppercase tracking-wide text-ink-muted">Recent</p>
-              <div className="mb-2 flex flex-wrap gap-1">
-                {recent.length === 0 ? (
-                  <span className="text-[11px] text-ink-faint">No recent colours</span>
-                ) : (
-                  recent.map((color) => (
-                    <button
-                      key={color}
-                      type="button"
-                      title={color}
-                      aria-label={`Recent colour ${color}`}
-                      onMouseDown={(event) => event.preventDefault()}
-                      onClick={() => applyColor(color)}
-                      className="h-5 w-5 cursor-pointer overflow-hidden rounded-xs border border-line"
-                    >
-                      <ColorSwatch color={color} className="h-full w-full" />
-                    </button>
-                  ))
-                )}
-              </div>
-              <p className="mb-1 text-[10px] font-semibold uppercase tracking-wide text-ink-muted">Palette</p>
-              <div className="mb-2 flex flex-wrap gap-1">
-                {TEXT_COLORS.map((color) => (
-                  <button
-                    key={color}
-                    type="button"
-                    title={color}
-                    aria-label={`Text colour ${color}`}
-                    onMouseDown={(event) => event.preventDefault()}
-                    onClick={() => applyColor(color)}
-                    className="h-5 w-5 cursor-pointer rounded-xs border border-line"
-                    style={{ backgroundColor: color }}
-                  />
-                ))}
-              </div>
-              <AlphaSlider
-                label="Opacity"
-                color={paletteColor}
-                onChange={(color) => applyColor(color, false)}
-                onCommit={(color) => {
-                  rememberColor(color);
-                  setPaletteColor(color);
-                }}
-              />
-            </div>,
-            document.body,
-          )
-        : null}
+        aria-hidden
+        title="Click edge to select all text"
+        onMouseDown={(event) => event.preventDefault()}
+        onPointerDown={onEdgePointerDown}
+        className="absolute -top-[4px] inset-x-0 h-[8px] cursor-pointer"
+      />
+      <div
+        aria-hidden
+        title="Click edge to select all text"
+        onMouseDown={(event) => event.preventDefault()}
+        onPointerDown={onEdgePointerDown}
+        className="absolute -bottom-[4px] inset-x-0 h-[8px] cursor-pointer"
+      />
+      <div
+        aria-hidden
+        title="Click edge to select all text"
+        onMouseDown={(event) => event.preventDefault()}
+        onPointerDown={onEdgePointerDown}
+        className="absolute -left-[4px] inset-y-0 w-[8px] cursor-pointer"
+      />
+      <div
+        aria-hidden
+        title="Click edge to select all text"
+        onMouseDown={(event) => event.preventDefault()}
+        onPointerDown={onEdgePointerDown}
+        className="absolute -right-[4px] inset-y-0 w-[8px] cursor-pointer"
+      />
+      <TextFormatToolbar
+        className="absolute -top-9 left-0 z-10"
+        activeStyles={activeStyles}
+        color={baseColor}
+        onStyle={applyStyle}
+        onColor={(color) => applyColor(color)}
+      />
     </div>
   );
 }

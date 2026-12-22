@@ -3,11 +3,14 @@ import { screenToWorld, worldToScreen, type Rect, type Vec2, type Viewport } fro
 import { CURSOR_THROTTLE_MS } from "@shared/constants";
 import { isElementLocked } from "@shared/elements";
 import { can } from "@shared/permissions";
-import type { Element } from "@shared/types";
+import { hasWholeTextStyle, readRichText, stripColorMarks, toggleWholeTextStyle, type TextStyle } from "@shared/richtext";
+import type { Element, StickyElement, TextElement } from "@shared/types";
 import { ElementView } from "@/elements/ElementView";
 import { TextEditor } from "@/elements/TextEditor";
+import { TextFormatToolbar } from "@/elements/TextFormatToolbar";
 import { emitCursorMove, emitSelectionSet } from "@/realtime/socket";
 import { selectSortedElements, useBoardStore } from "@/store/boardStore";
+import { useGestureStore } from "@/store/gestureStore";
 import { useUiStore } from "@/store/uiStore";
 import { setSurface, surfaceOrigin, useViewportStore } from "@/store/viewportStore";
 import { DrawingPreview } from "./DrawingPreview";
@@ -22,11 +25,50 @@ function screenRect(rect: Rect, viewport: Viewport): Rect {
   return { x: origin.x, y: origin.y, w: rect.w * viewport.k, h: rect.h * viewport.k };
 }
 
+function SelectedTextToolbar({ element }: { element: StickyElement | TextElement }) {
+  const dragging = useGestureStore((s) => s.rects !== null);
+  const patchElement = useBoardStore((s) => s.patchElement);
+  if (dragging) return null;
+
+  const rich = readRichText(element.data);
+  const activeStyles: Record<TextStyle, boolean> = {
+    bold: hasWholeTextStyle(rich, "bold"),
+    italic: hasWholeTextStyle(rich, "italic"),
+    underline: hasWholeTextStyle(rich, "underline"),
+    strike: hasWholeTextStyle(rich, "strike"),
+  };
+  const baseColor = element.kind === "sticky" ? (element.data.textColor ?? "#111827") : element.data.color;
+
+  return (
+    <div
+      className="pointer-events-none absolute"
+      style={{ left: element.x, top: element.y, width: element.w, height: element.h }}
+    >
+      <TextFormatToolbar
+        className="pointer-events-auto absolute -top-9 left-0 z-10"
+        activeStyles={activeStyles}
+        color={baseColor}
+        onStyle={(style) => {
+          const next = toggleWholeTextStyle(rich, style);
+          patchElement(element.id, { data: { text: next.text, marks: next.marks } });
+        }}
+        onColor={(color, commit) => {
+          const marks = stripColorMarks(rich);
+          const data = element.kind === "sticky" ? { textColor: color, marks } : { color, marks };
+          patchElement(element.id, { data }, commit ? undefined : { live: true });
+        }}
+      />
+    </div>
+  );
+}
+
 export function BoardCanvas() {
   const surfaceRef = useRef<HTMLDivElement | null>(null);
   const elements = useBoardStore(selectSortedElements);
   const selectedIds = useBoardStore((state) => state.selectedIds);
   const editingId = useBoardStore((state) => state.editingId);
+  const role = useBoardStore((state) => state.role);
+  const connection = useBoardStore((state) => state.connection);
   const status = useBoardStore((state) => state.status);
   const tx = useViewportStore((state) => state.tx);
   const ty = useViewportStore((state) => state.ty);
@@ -44,6 +86,17 @@ export function BoardCanvas() {
     () => (editingId ? elements.find((element) => element.id === editingId) : undefined),
     [editingId, elements],
   );
+  const selectedText = useMemo(() => {
+    if (selectedIds.length !== 1 || role === null || connection !== "online" || !can(role, "element:update")) {
+      return null;
+    }
+    const id = selectedIds[0];
+    if (!id || id === editingId) return null;
+    const found = elements.find((element) => element.id === id);
+    if (!found || (found.kind !== "sticky" && found.kind !== "text")) return null;
+    if (isElementLocked(found) && !can(role, "element:lock")) return null;
+    return found;
+  }, [connection, editingId, elements, role, selectedIds]);
 
   const cursorRef = useRef<{ last: number; timer: ReturnType<typeof setTimeout> | null; pending: Vec2 | null }>(
     { last: 0, timer: null, pending: null },
@@ -113,6 +166,7 @@ export function BoardCanvas() {
   };
 
   const onDoubleClick = (event: React.MouseEvent<HTMLDivElement>) => {
+    if (useUiStore.getState().tool !== "select") return;
     const target = event.target;
     if (!(target instanceof Element)) return;
     const elementId = target.closest<HTMLElement>("[data-element-id]")?.dataset["elementId"];
@@ -147,7 +201,6 @@ export function BoardCanvas() {
       onContextMenu={(event) => event.preventDefault()}
     >
       <div
-        ref={interaction.layerRef}
         className="absolute left-0 top-0"
         style={{ transform: `translate(${tx}px, ${ty}px) scale(${k})`, transformOrigin: "0 0" }}
       >
@@ -164,6 +217,7 @@ export function BoardCanvas() {
             />
           ),
         )}
+        {selectedText ? <SelectedTextToolbar element={selectedText} /> : null}
         {textEditing ? <TextEditor key={textEditing.id} element={textEditing} /> : null}
         <DrawingPreview />
       </div>
