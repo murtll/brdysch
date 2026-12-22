@@ -43,7 +43,7 @@ import {
   Video,
   type LucideIcon,
 } from "lucide-react";
-import { useLayoutEffect, useRef, useState, type CSSProperties, type ReactNode, type RefObject } from "react";
+import { useEffect, useLayoutEffect, useRef, useState, type CSSProperties, type ReactNode, type RefObject } from "react";
 import { createPortal } from "react-dom";
 import { AlphaSlider } from "@/components/AlphaSlider";
 import { ColorSwatch } from "@/components/ColorSwatch";
@@ -327,9 +327,14 @@ export function Toolbar() {
   const background = useBoardStore((s) => s.board?.background);
   const saveBoardBackground = useBoardStore((s) => s.saveBoardBackground);
   const recentBackgroundColors = useBackgroundPalette((s) => s.recent);
-  const rememberBackgroundColor = useBackgroundPalette((s) => s.remember);
   const settingsMenuRef = useRef<HTMLDivElement | null>(null);
-  const backgroundPalette = paletteFor(recentBackgroundColors, background?.color);
+  // While the board settings are open the palette is frozen: a picked colour is applied live but
+  // only enters the history when the settings close, so swatches never reshuffle mid-editing.
+  const [frozenBackgroundPalette, setFrozenBackgroundPalette] = useState<string[] | null>(null);
+  const backgroundPalette = frozenBackgroundPalette ?? paletteFor(recentBackgroundColors, background?.color);
+  const pendingBackgroundColor = useRef<string | undefined>(undefined);
+  const settingsOpen = menu === "board";
+  const wasSettingsOpen = useRef(false);
   const theme = useThemeStore((s) => s.theme);
   const [confirmDeleteOpen, setConfirmDeleteOpen] = useState(false);
   const [duplicateOpen, setDuplicateOpen] = useState(false);
@@ -350,6 +355,21 @@ export function Toolbar() {
     setMenu(null);
     setBoardPanel("root");
   };
+
+  useEffect(() => {
+    if (!wasSettingsOpen.current && settingsOpen) {
+      pendingBackgroundColor.current = undefined;
+      setFrozenBackgroundPalette(
+        paletteFor(useBackgroundPalette.getState().recent, useBoardStore.getState().board?.background?.color),
+      );
+    } else if (wasSettingsOpen.current && !settingsOpen) {
+      const pending = pendingBackgroundColor.current;
+      pendingBackgroundColor.current = undefined;
+      if (pending !== undefined) useBackgroundPalette.getState().remember(pending);
+      setFrozenBackgroundPalette(null);
+    }
+    wasSettingsOpen.current = settingsOpen;
+  }, [settingsOpen]);
 
   const chooseSidebarPosition = async (position: SidebarPosition) => {
     const previous = useUiStore.getState().sidebarPosition;
@@ -373,7 +393,7 @@ export function Toolbar() {
     void saveBoardBackground(color === undefined ? { pattern } : { color, pattern });
   };
   const chooseBackgroundColor = (color: string | undefined) => {
-    if (color !== undefined) rememberBackgroundColor(color);
+    pendingBackgroundColor.current = color;
     void saveBoardBackground(color === undefined ? { pattern: currentPattern } : { color, pattern: currentPattern });
   };
 
