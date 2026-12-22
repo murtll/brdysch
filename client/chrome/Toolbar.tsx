@@ -8,7 +8,6 @@ import { IMPORT_FORMAT_LABEL, IMPORT_FORMATS } from "@shared/import/types";
 import type { BackgroundPattern } from "@shared/background";
 import {
   ArrowUpRight,
-  ChevronLeft,
   ChevronRight,
   Circle,
   ClipboardPaste,
@@ -44,7 +43,7 @@ import {
   Video,
   type LucideIcon,
 } from "lucide-react";
-import { useState, type ReactNode } from "react";
+import { useRef, useState, type CSSProperties, type ReactNode, type RefObject } from "react";
 import { createPortal } from "react-dom";
 import { AlphaSlider } from "@/components/AlphaSlider";
 import { ColorSwatch } from "@/components/ColorSwatch";
@@ -57,6 +56,7 @@ import { updateAccountSidebarPosition, updateAccountTheme } from "@/api/account"
 import { describeApiError } from "@/api/client";
 import { useAuthStore } from "@/store/authStore";
 import { useColorHistory } from "@/store/colorHistory";
+import { paletteFor, useBackgroundPalette } from "@/store/backgroundPalette";
 import { useThemeStore } from "@/store/themeStore";
 import {
   useUiStore,
@@ -82,6 +82,51 @@ const BACKGROUND_PATTERN_OPTIONS: { pattern: BackgroundPattern; icon: LucideIcon
   { pattern: "grid", icon: Grid3x3, label: "Grid" },
   { pattern: "lines", icon: Rows3, label: "Lines" },
 ];
+
+/** Fixed-position placement of a submenu window beside the open root menu (flips when it would overflow). */
+function submenuStyle(anchor: DOMRect, dir: MenuDir): CSSProperties {
+  const GAP = 6;
+  const WIDTH = 240;
+  const top = Math.max(8, Math.min(anchor.top, window.innerHeight - 40));
+  const style: CSSProperties = {
+    position: "fixed",
+    width: WIDTH,
+    top,
+    maxHeight: "calc(100vh - 16px)",
+    overflowY: "auto",
+  };
+  if (dir === "right" && anchor.right + GAP + WIDTH <= window.innerWidth - 8) style.left = anchor.right + GAP;
+  else if (dir === "left" && anchor.left - GAP - WIDTH >= 8) style.right = window.innerWidth - anchor.left + GAP;
+  else if (anchor.right + GAP + WIDTH <= window.innerWidth - 8) style.left = anchor.right + GAP;
+  else style.left = Math.max(8, anchor.left - WIDTH - GAP);
+  return style;
+}
+
+/** A board-settings submenu rendered as its own floating window (portal, fixed) beside the menu. */
+function Submenu({
+  anchor,
+  dir,
+  title,
+  children,
+}: {
+  anchor: DOMRect;
+  dir: MenuDir;
+  title: string;
+  children: ReactNode;
+}) {
+  return createPortal(
+    <div
+      role="dialog"
+      aria-label={title}
+      className="z-40 rounded-md border border-line bg-surface p-2 shadow-lg"
+      style={submenuStyle(anchor, dir)}
+    >
+      <div className="px-1 pb-1.5 text-[12px] font-semibold text-ink">{title}</div>
+      {children}
+    </div>,
+    document.body,
+  );
+}
 
 function menuAnchorClass(dir: MenuDir, alignEnd: boolean): string {
   if (dir === "right") return alignEnd ? "left-11 bottom-0" : "left-11 top-0";
@@ -116,7 +161,6 @@ const ARROW_KINDS: { kind: ArrowKind; icon: LucideIcon; label: string }[] = [
 
 const DASH_LABELS: Record<StrokeDash, string> = { solid: "Solid", dashed: "Dashed", dotted: "Dotted" };
 const WIDTH_OPTIONS = [1, 2, 3, 4, 6, 8] as const;
-const BOARD_BACKGROUND_COLORS = ["#eef2f6", "#ffffff", "#f8f5ec", "#eaf2ff", "#eef7ee", "#f7eef5"] as const;
 
 const SHAPES: { kind: ShapeKind; icon: LucideIcon; label: string }[] = [
   { kind: "rect", icon: Square, label: "Square" },
@@ -158,11 +202,13 @@ function Menu({
   children,
   dir,
   alignEnd = false,
+  panelRef,
 }: {
   onClose: () => void;
   children: ReactNode;
   dir: MenuDir;
   alignEnd?: boolean;
+  panelRef?: RefObject<HTMLDivElement | null>;
 }) {
   return (
     <>
@@ -177,6 +223,7 @@ function Menu({
         document.body,
       )}
       <div
+        ref={panelRef}
         className={clsx(
           "absolute z-30 w-44 rounded-sm border border-line bg-surface p-1 shadow-md",
           menuAnchorClass(dir, alignEnd),
@@ -257,6 +304,10 @@ export function Toolbar() {
   const [boardPanel, setBoardPanel] = useState<BoardSettingsPanel>("root");
   const background = useBoardStore((s) => s.board?.background);
   const saveBoardBackground = useBoardStore((s) => s.saveBoardBackground);
+  const recentBackgroundColors = useBackgroundPalette((s) => s.recent);
+  const rememberBackgroundColor = useBackgroundPalette((s) => s.remember);
+  const settingsMenuRef = useRef<HTMLDivElement | null>(null);
+  const backgroundPalette = paletteFor(recentBackgroundColors, background?.color);
   const theme = useThemeStore((s) => s.theme);
   const [confirmDeleteOpen, setConfirmDeleteOpen] = useState(false);
   const [duplicateOpen, setDuplicateOpen] = useState(false);
@@ -300,6 +351,7 @@ export function Toolbar() {
     void saveBoardBackground(color === undefined ? { pattern } : { color, pattern });
   };
   const chooseBackgroundColor = (color: string | undefined) => {
+    if (color !== undefined) rememberBackgroundColor(color);
     void saveBoardBackground(color === undefined ? { pattern: currentPattern } : { color, pattern: currentPattern });
   };
 
@@ -652,174 +704,175 @@ export function Toolbar() {
         }}
       />
       {menu === "board" ? (
-        <Menu onClose={closeMenu} dir={menuDir} alignEnd={!isHorizontal}>
-          {boardPanel === "root" ? (
-            <>
-              <MenuItem
-                icon={ImportIcon}
-                label="Import"
-                trailing={<ChevronRight size={14} />}
-                onClick={() => setBoardPanel("import")}
-              />
-              <MenuItem
-                icon={PanelLeft}
-                label="Sidebar position"
-                trailing={<ChevronRight size={14} />}
-                onClick={() => setBoardPanel("position")}
-              />
-              <MenuItem
-                icon={Grid3x3}
-                label="Background"
-                trailing={<ChevronRight size={14} />}
-                onClick={() => setBoardPanel("background")}
-              />
-              <MenuItem
-                icon={theme === "dark" ? Moon : Sun}
-                label={theme === "dark" ? "Light theme" : "Dark theme"}
-                onClick={() => switchTheme(theme === "dark" ? "light" : "dark")}
-              />
-              <MenuItem
-                icon={Copy}
-                label="Duplicate board"
-                disabled={!canDuplicateBoard}
-                onClick={() => {
-                  closeMenu();
-                  setDuplicateOpen(true);
-                }}
-              />
-              <MenuItem
-                icon={Trash2}
-                label="Delete board"
-                danger
-                disabled={!canDeleteBoard}
-                onClick={() => {
-                  closeMenu();
-                  setDeleteError(null);
-                  setConfirmDeleteOpen(true);
-                }}
-              />
-            </>
-          ) : boardPanel === "import" ? (
-            <>
-              <MenuItem
-                icon={ChevronLeft}
-                label="Import"
-                onClick={() => setBoardPanel("root")}
-              />
-              <div className="px-2 pb-1 pt-1 text-[10px] font-semibold uppercase tracking-wide text-ink-muted">
-                Format
-              </div>
-              {IMPORT_FORMATS.map((format) => (
-                <MenuItem
-                  key={format}
-                  icon={IMPORT_FORMAT_ICON[format]}
-                  label={IMPORT_FORMAT_LABEL[format]}
-                  onClick={() => {
-                    closeMenu();
-                    openImportDialog(format);
-                  }}
-                />
-              ))}
-            </>
-          ) : boardPanel === "background" ? (
-            <>
-              <MenuItem
-                icon={ChevronLeft}
-                label="Background"
-                onClick={() => setBoardPanel("root")}
-              />
-              <div className="px-2 pb-1 pt-1 text-[10px] font-semibold uppercase tracking-wide text-ink-muted">
-                Pattern
-              </div>
-              {BACKGROUND_PATTERN_OPTIONS.map((option) => (
-                <MenuItem
-                  key={option.pattern}
-                  icon={option.icon}
-                  label={option.label}
-                  active={currentPattern === option.pattern}
-                  disabled={!canStyleBoard}
-                  onClick={() => choosePattern(option.pattern)}
-                />
-              ))}
-              <div className="px-2 pb-1 pt-1 text-[10px] font-semibold uppercase tracking-wide text-ink-muted">
-                Colour
-              </div>
-              <div className="flex items-center gap-1.5 px-2 pb-1.5 pt-0.5">
-                <button
-                  type="button"
-                  title="Default"
-                  aria-label="Default background colour"
-                  aria-pressed={background?.color === undefined}
-                  disabled={!canStyleBoard}
-                  onClick={() => chooseBackgroundColor(undefined)}
-                  className={clsx(
-                    "relative h-6 w-6 cursor-pointer overflow-hidden rounded-xs border bg-canvas",
-                    background?.color === undefined ? "border-ink ring-2 ring-accent" : "border-line",
-                    !canStyleBoard && "cursor-not-allowed opacity-50",
-                  )}
-                >
-                  <span className="pointer-events-none absolute left-1/2 top-1/2 h-[1.5px] w-8 -translate-x-1/2 -translate-y-1/2 rotate-45 bg-danger" />
-                </button>
-                {BOARD_BACKGROUND_COLORS.map((color) => (
-                  <button
-                    key={color}
-                    type="button"
-                    title={color}
-                    aria-label={`Background ${color}`}
-                    aria-pressed={background?.color === color}
-                    disabled={!canStyleBoard}
-                    onClick={() => chooseBackgroundColor(color)}
-                    className={clsx(
-                      "h-6 w-6 cursor-pointer rounded-xs border",
-                      background?.color === color ? "border-ink ring-2 ring-accent" : "border-line",
-                      !canStyleBoard && "cursor-not-allowed opacity-50",
-                    )}
-                    style={{ backgroundColor: color }}
-                  />
-                ))}
-                <label
-                  title="Custom colour"
-                  className={clsx(
-                    "relative h-6 w-6 overflow-hidden rounded-xs border border-dashed border-line-strong",
-                    !canStyleBoard ? "cursor-not-allowed opacity-50" : "cursor-pointer",
-                  )}
-                >
-                  <span className="pointer-events-none absolute inset-0 flex items-center justify-center text-[10px] text-ink-muted">
-                    +
-                  </span>
-                  <input
-                    type="color"
-                    aria-label="Custom background colour"
-                    disabled={!canStyleBoard}
-                    value={background?.color ?? "#eef2f6"}
-                    onChange={(event) => chooseBackgroundColor(event.target.value)}
-                    className="h-full w-full cursor-pointer opacity-0"
-                  />
-                </label>
-              </div>
-            </>
-          ) : (
-            <>
-              <MenuItem
-                icon={ChevronLeft}
-                label="Sidebar position"
-                onClick={() => setBoardPanel("root")}
-              />
-              <div className="px-2 pb-1 pt-1 text-[10px] font-semibold uppercase tracking-wide text-ink-muted">
-                Position
-              </div>
-              {SIDEBAR_POSITION_OPTIONS.map((option) => (
-                <MenuItem
-                  key={option.position}
-                  icon={option.icon}
-                  label={option.label}
-                  active={sidebarPosition === option.position}
-                  onClick={() => void chooseSidebarPosition(option.position)}
-                />
-              ))}
-            </>
-          )}
-        </Menu>
+        <>
+          <Menu onClose={closeMenu} dir={menuDir} alignEnd={!isHorizontal} panelRef={settingsMenuRef}>
+            <MenuItem
+              icon={ImportIcon}
+              label="Import"
+              trailing={<ChevronRight size={14} />}
+              active={boardPanel === "import"}
+              onClick={() => setBoardPanel(boardPanel === "import" ? "root" : "import")}
+            />
+            <MenuItem
+              icon={PanelLeft}
+              label="Sidebar position"
+              trailing={<ChevronRight size={14} />}
+              active={boardPanel === "position"}
+              onClick={() => setBoardPanel(boardPanel === "position" ? "root" : "position")}
+            />
+            <MenuItem
+              icon={Grid3x3}
+              label="Background"
+              trailing={<ChevronRight size={14} />}
+              active={boardPanel === "background"}
+              onClick={() => setBoardPanel(boardPanel === "background" ? "root" : "background")}
+            />
+            <MenuItem
+              icon={theme === "dark" ? Moon : Sun}
+              label={theme === "dark" ? "Light theme" : "Dark theme"}
+              onClick={() => switchTheme(theme === "dark" ? "light" : "dark")}
+            />
+            <MenuItem
+              icon={Copy}
+              label="Duplicate board"
+              disabled={!canDuplicateBoard}
+              onClick={() => {
+                closeMenu();
+                setDuplicateOpen(true);
+              }}
+            />
+            <MenuItem
+              icon={Trash2}
+              label="Delete board"
+              danger
+              disabled={!canDeleteBoard}
+              onClick={() => {
+                closeMenu();
+                setDeleteError(null);
+                setConfirmDeleteOpen(true);
+              }}
+            />
+          </Menu>
+          {boardPanel !== "root" && settingsMenuRef.current ? (
+            <Submenu
+              anchor={settingsMenuRef.current.getBoundingClientRect()}
+              dir={menuDir}
+              title={boardPanel === "import" ? "Import" : boardPanel === "position" ? "Sidebar position" : "Background"}
+            >
+              {boardPanel === "import" ? (
+                <>
+                  {sectionLabel("Format")}
+                  {IMPORT_FORMATS.map((format) => (
+                    <MenuItem
+                      key={format}
+                      icon={IMPORT_FORMAT_ICON[format]}
+                      label={IMPORT_FORMAT_LABEL[format]}
+                      onClick={() => {
+                        closeMenu();
+                        openImportDialog(format);
+                      }}
+                    />
+                  ))}
+                </>
+              ) : boardPanel === "position" ? (
+                <>
+                  {sectionLabel("Dock the toolbar")}
+                  {SIDEBAR_POSITION_OPTIONS.map((option) => (
+                    <MenuItem
+                      key={option.position}
+                      icon={option.icon}
+                      label={option.label}
+                      active={sidebarPosition === option.position}
+                      onClick={() => void chooseSidebarPosition(option.position)}
+                    />
+                  ))}
+                </>
+              ) : (
+                <>
+                  {sectionLabel("Pattern")}
+                  <div role="group" aria-label="Background pattern" className="grid grid-cols-2 gap-1 px-1 pb-2">
+                    {BACKGROUND_PATTERN_OPTIONS.map((option) => {
+                      const Icon = option.icon;
+                      return (
+                        <button
+                          key={option.pattern}
+                          type="button"
+                          aria-pressed={currentPattern === option.pattern}
+                          disabled={!canStyleBoard}
+                          onClick={() => choosePattern(option.pattern)}
+                          className={clsx(
+                            "flex cursor-pointer items-center gap-1.5 rounded-xs border px-2 py-1.5 text-[12px]",
+                            currentPattern === option.pattern
+                              ? "border-accent bg-accent-soft text-accent-ink"
+                              : "border-line text-ink-soft hover:bg-surface-muted",
+                            "disabled:cursor-not-allowed disabled:opacity-50",
+                          )}
+                        >
+                          <Icon size={14} />
+                          {option.label}
+                        </button>
+                      );
+                    })}
+                  </div>
+                  {sectionLabel("Colour")}
+                  <div role="group" aria-label="Background colour" className="grid grid-cols-4 gap-1.5 px-1 pb-1">
+                    <button
+                      type="button"
+                      title="Default"
+                      aria-label="Default background colour"
+                      aria-pressed={background?.color === undefined}
+                      disabled={!canStyleBoard}
+                      onClick={() => chooseBackgroundColor(undefined)}
+                      className={clsx(
+                        "relative aspect-square cursor-pointer overflow-hidden rounded-sm border bg-canvas",
+                        background?.color === undefined ? "border-ink ring-2 ring-accent" : "border-line",
+                        "disabled:cursor-not-allowed disabled:opacity-50",
+                      )}
+                    >
+                      <span className="pointer-events-none absolute left-1/2 top-1/2 h-[1.5px] w-8 -translate-x-1/2 -translate-y-1/2 rotate-45 bg-danger" />
+                    </button>
+                    {backgroundPalette.map((color) => (
+                      <button
+                        key={color}
+                        type="button"
+                        title={color}
+                        aria-label={`Background ${color}`}
+                        aria-pressed={background?.color === color}
+                        disabled={!canStyleBoard}
+                        onClick={() => chooseBackgroundColor(color)}
+                        className={clsx(
+                          "aspect-square cursor-pointer rounded-sm border",
+                          background?.color === color ? "border-ink ring-2 ring-accent" : "border-line",
+                          "disabled:cursor-not-allowed disabled:opacity-50",
+                        )}
+                        style={{ backgroundColor: color }}
+                      />
+                    ))}
+                    <label
+                      title="Custom colour"
+                      className={clsx(
+                        "relative aspect-square overflow-hidden rounded-sm border border-dashed border-line-strong",
+                        !canStyleBoard ? "cursor-not-allowed opacity-50" : "cursor-pointer",
+                      )}
+                    >
+                      <span className="pointer-events-none absolute inset-0 flex items-center justify-center text-[14px] text-ink-muted">
+                        +
+                      </span>
+                      <input
+                        type="color"
+                        aria-label="Custom background colour"
+                        disabled={!canStyleBoard}
+                        value={background?.color ?? "#eef2f6"}
+                        onChange={(event) => chooseBackgroundColor(event.target.value)}
+                        className="h-full w-full cursor-pointer opacity-0"
+                      />
+                    </label>
+                  </div>
+                </>
+              )}
+            </Submenu>
+          ) : null}
+        </>
       ) : null}
     </div>
   );
