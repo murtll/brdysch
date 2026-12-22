@@ -4,6 +4,7 @@
 // decoded payload structure documented in the Velm importer and UniDraw's Miro converter.
 
 import { normalizeColor } from "../color";
+import { DEFAULT_FONT_FAMILY, fontFamilyFromMiro, type FontFamilyId } from "../fonts";
 import { decodeClipboardPayload, extractClipboardPayload } from "./clipboard";
 import { applyOpacityPercent, miroColor, nearestStickyColor } from "./color";
 import { htmlToRichText, type HtmlTextDefaults } from "./text";
@@ -55,6 +56,10 @@ function textDefaults(style: Raw): HtmlTextDefaults {
   const flag = (key: string): boolean => (styleNum(style, key) ?? 0) > 0;
   // The widget-level text colour is the element's base colour, not a per-run mark.
   return { bold: flag("b"), italic: flag("i"), underline: flag("u"), strike: flag("s") };
+}
+
+function styleFont(style: Raw): FontFamilyId {
+  return fontFamilyFromMiro(style["ffn"]);
 }
 
 function alignOf(value: unknown): "left" | "center" | "right" {
@@ -247,6 +252,7 @@ function addText(
   const fs = styleNum(style, "fs");
   const fontSize = fs !== null && fs > 0 ? Math.max(8, Math.min(96, Math.round(fs))) : fallbackFontSize;
   const textColor = defaults.color ?? "#111827";
+  const fontFamily = styleFont(style);
   ctx.collector.add({
     kind: "text",
     x: round2(geom.x),
@@ -260,6 +266,7 @@ function addText(
       align: alignOf(style["ta"]),
       color: normalizeColor(textColor) || "#111827",
       marks: rich.marks,
+      ...(fontFamily === DEFAULT_FONT_FAMILY ? {} : { fontFamily }),
     },
   });
 }
@@ -374,6 +381,7 @@ function convertObject(ctx: ObjectsContext, index: number): void {
       const rich = htmlToRichText(str(json["text"]), textDefaults(style));
       const fillColor = styleColor(style, "sbc");
       const textColor = styleColor(style, "tc");
+      const fontFamily = styleFont(style);
       ctx.collector.add({
         kind: "sticky",
         x: round2(x),
@@ -386,6 +394,7 @@ function convertObject(ctx: ObjectsContext, index: number): void {
           color: nearestStickyColor(fillColor),
           ...(fillColor === null ? {} : { fill: normalizeColor(fillColor) }),
           ...(textColor === null ? {} : { textColor: normalizeColor(textColor) }),
+          ...(fontFamily === DEFAULT_FONT_FAMILY ? {} : { fontFamily }),
           marks: rich.marks,
         },
       });
@@ -398,6 +407,7 @@ function convertObject(ctx: ObjectsContext, index: number): void {
       const rich = htmlToRichText(str(json["text"]), textDefaults(style));
       if (rich.text.trim().length === 0) break;
       const colorCandidate = styleColor(style, "tc") ?? "#111827";
+      const fontFamily = styleFont(style);
       ctx.collector.add({
         kind: "text",
         x: round2(x),
@@ -411,6 +421,7 @@ function convertObject(ctx: ObjectsContext, index: number): void {
           align: alignOf(style["ta"]),
           color: normalizeColor(colorCandidate) || "#111827",
           marks: rich.marks,
+          ...(fontFamily === DEFAULT_FONT_FAMILY ? {} : { fontFamily }),
         },
       });
       break;
@@ -462,6 +473,7 @@ function convertObject(ctx: ObjectsContext, index: number): void {
               fontSize,
               align: mapped.shape === "rect" ? alignOf(style["ta"]) : "center",
               color: normalizeColor(styleColor(style, "tc") ?? "#111827") || "#111827",
+              ...(styleFont(style) === DEFAULT_FONT_FAMILY ? {} : { fontFamily: styleFont(style) }),
               marks: rich.marks,
             },
           });

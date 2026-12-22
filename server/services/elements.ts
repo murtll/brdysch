@@ -3,6 +3,7 @@ import { isElementLocked } from "../../shared/elements";
 import { can } from "../../shared/permissions";
 import type { Element, ElementKind, ElementPatch } from "../../shared/types";
 import { isColor } from "../../shared/color";
+import { isFontFamilyId } from "../../shared/fonts";
 import { isHexColor, normalizeMarks } from "../../shared/richtext";
 import { isStrokeDash } from "../../shared/stroke";
 import { isWidgetKind, validateWidgetData } from "../../shared/widgets";
@@ -85,7 +86,26 @@ function validateElementData(kind: ElementKind, data: Record<string, unknown>): 
 function validateTextData(kind: ElementKind, data: Record<string, unknown>): void {
   if (kind !== "sticky" && kind !== "text") return;
   if (typeof data["text"] !== "string") throw new ApiError("validation_error", "text must be a string");
-  if (data["marks"] === undefined) return;
+  if (data["fontFamily"] !== undefined && !isFontFamilyId(data["fontFamily"])) {
+    throw new ApiError("validation_error", "fontFamily must be a known font family");
+  }
+  const textPropsValid = (): void => {
+    if (kind !== "text") return;
+    if (data["nowrap"] !== undefined && typeof data["nowrap"] !== "boolean") {
+      throw new ApiError("validation_error", "nowrap must be a boolean");
+    }
+    const lineHeight = data["lineHeight"];
+    if (
+      lineHeight !== undefined &&
+      (typeof lineHeight !== "number" || !Number.isFinite(lineHeight) || lineHeight < 1 || lineHeight > 4)
+    ) {
+      throw new ApiError("validation_error", "lineHeight must be between 1 and 4");
+    }
+  };
+  if (data["marks"] === undefined) {
+    textPropsValid();
+    return;
+  }
   if (!Array.isArray(data["marks"])) throw new ApiError("validation_error", "marks must be an array");
   const raw = data["marks"] as unknown[];
   if (raw.length > 500) throw new ApiError("validation_error", "too many marks");
@@ -109,18 +129,10 @@ function validateTextData(kind: ElementKind, data: Record<string, unknown>): voi
     }
     data["fill"] = data["fill"].toLowerCase();
   }
-  if (kind === "text") {
-    if (data["nowrap"] !== undefined && typeof data["nowrap"] !== "boolean") {
-      throw new ApiError("validation_error", "nowrap must be a boolean");
-    }
-    const lineHeight = data["lineHeight"];
-    if (
-      lineHeight !== undefined &&
-      (typeof lineHeight !== "number" || !Number.isFinite(lineHeight) || lineHeight < 1 || lineHeight > 4)
-    ) {
-      throw new ApiError("validation_error", "lineHeight must be between 1 and 4");
-    }
+  if (data["fontFamily"] !== undefined && !isFontFamilyId(data["fontFamily"])) {
+    throw new ApiError("validation_error", "fontFamily must be a known font family");
   }
+  textPropsValid();
 }
 
 /** Shape, arrow and freehand colours travel as hex strings, alpha included. */

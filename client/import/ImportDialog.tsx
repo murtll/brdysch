@@ -14,6 +14,7 @@ import { useAuthStore } from "@/store/authStore";
 import { useBoardStore } from "@/store/boardStore";
 import { useUiStore } from "@/store/uiStore";
 import { useViewportStore, viewportCenter, viewportSize } from "@/store/viewportStore";
+import { fontFamilyStack } from "@shared/fonts";
 import type { TextMeasure } from "@shared/import/fit";
 import { importResultMessage, runImport, type ImportProgress } from "./runImport";
 
@@ -287,16 +288,13 @@ export function ImportDialog() {
   );
 }
 
-const TEXT_FONT_STACK =
-  'ui-sans-serif, system-ui, -apple-system, "Segoe UI", Roboto, Helvetica, Arial, sans-serif';
-
 /** Measures text with a canvas using the same font stack the board renders with. */
 function canvasTextMeasure(): TextMeasure | undefined {
   if (typeof document === "undefined") return undefined;
   const context = document.createElement("canvas").getContext("2d");
   if (!context) return undefined;
-  return (text, { fontSize, bold, italic }) => {
-    context.font = `${italic ? "italic " : ""}${bold ? "700 " : ""}${fontSize}px ${TEXT_FONT_STACK}`;
+  return (text, { fontSize, bold, italic, fontFamily }) => {
+    context.font = `${italic ? "italic " : ""}${bold ? "700 " : ""}${fontSize}px ${fontFamilyStack(fontFamily)}`;
     return context.measureText(text).width;
   };
 }

@@ -1,4 +1,5 @@
 import { cssColor } from "@shared/color";
+import { fontFamilyStack } from "@shared/fonts";
 import { STICKY_COLORS } from "@shared/constants";
 import type { StickyElement } from "@shared/types";
 import { RichText } from "./TextView";
@@ -12,6 +13,7 @@ export function StickyView({ element, hideText }: { element: StickyElement; hide
         padding: 12,
         fontSize: 16,
         lineHeight: "22px",
+        fontFamily: fontFamilyStack(element.data.fontFamily),
       }}
     >
       {hideText ? null : (

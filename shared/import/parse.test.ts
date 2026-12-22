@@ -52,6 +52,25 @@ describe("UniDraw parser", () => {
     expect(text?.data["marks"]).toEqual([{ start: 4, end: 7, bold: true }]);
   });
 
+  it("imports the chosen UniDraw font family into the matching preset", () => {
+    const board = parseUnidrawJson(
+      unidrawDoc([
+        baseElement({ id: "sans", type: "text", text: "<p>sans</p>", style: { tfs: 12, tff: "Neue Haas Unica, Segoe UI Emoji" } }),
+        baseElement({ id: "serif", type: "text", text: "<p>serif</p>", style: { tfs: 12, tff: "EB Garamond, Segoe UI Emoji" } }),
+        baseElement({ id: "mono", type: "text", text: "<p>mono</p>", style: { tfs: 12, tff: "Fira Mono, Segoe UI Emoji" } }),
+        baseElement({ id: "script", type: "text", text: "<p>script</p>", style: { tfs: 12, tff: "Caveat, Segoe UI Emoji" } }),
+        baseElement({ id: "sticky", type: "sticker", text: "<p>note</p>", style: { fc: "#fff79e", tff: "EB Garamond, Segoe UI Emoji" } }),
+      ]),
+    );
+    const byText = new Map(board.elements.map((element) => [element.data["text"] ?? "note", element]));
+    // The default sans preset is omitted to keep stored data lean.
+    expect(byText.get("sans")?.data["fontFamily"]).toBeUndefined();
+    expect(byText.get("serif")?.data["fontFamily"]).toBe("serif");
+    expect(byText.get("mono")?.data["fontFamily"]).toBe("mono");
+    expect(byText.get("script")?.data["fontFamily"]).toBe("handwriting");
+    expect(byText.get("note")?.data["fontFamily"]).toBe("serif");
+  });
+
   it("maps shapes, fills, strokes and their embedded labels", () => {
     const board = parseUnidrawJson(
       unidrawDoc([
@@ -327,6 +346,52 @@ describe("Miro clipboard parser", () => {
     // From frame right edge (700, 400) to sticker left edge (340, 330).
     expect(arrow).toMatchObject({ x: 340, y: 330, w: 360, h: 70 });
     expect(arrow?.data).toMatchObject({ points: [360, 70, 0, 0], arrowhead: "end", strokeDash: "dashed" });
+  });
+
+  it("imports Miro ffn font families", () => {
+    const payload = {
+      data: {
+        objects: [
+          {
+            id: "0",
+            type: 14,
+            widgetData: {
+              type: "text",
+              json: {
+                _parent: null,
+                _position: { offsetPx: { x: 0, y: 0 }, schema: "canvasOffsetPx" },
+                size: { width: 200, height: 40 },
+                scale: { scale: 1 },
+                rotation: { rotation: 0 },
+                text: "<p>Serif text</p>",
+                style: '{"ffn":"EB Garamond","fs":14,"ta":"l"}',
+              },
+            },
+          },
+          {
+            id: "1",
+            type: 14,
+            widgetData: {
+              type: "sticker",
+              json: {
+                _parent: null,
+                _position: { offsetPx: { x: 300, y: 0 }, schema: "canvasOffsetPx" },
+                size: { width: 120, height: 120 },
+                scale: { scale: 1 },
+                rotation: { rotation: 0 },
+                text: "<p>Mono</p>",
+                style: '{"ffn":"Fira Mono"}',
+              },
+            },
+          },
+        ],
+      },
+    };
+    const board = parseMiroClipboard(JSON.stringify(payload));
+    const text = board.elements.find((element) => element.kind === "text");
+    expect(text?.data["fontFamily"]).toBe("serif");
+    const sticky = board.elements.find((element) => element.kind === "sticky");
+    expect(sticky?.data["fontFamily"]).toBe("mono");
   });
 
   it("accepts the raw JSON envelope as well as HTML", () => {

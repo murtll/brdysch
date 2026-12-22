@@ -4,6 +4,7 @@ import { Bold, Italic, Strikethrough, Underline } from "lucide-react";
 import { AlphaSlider } from "@/components/AlphaSlider";
 import { cssColor } from "@shared/color";
 import { STICKY_COLORS, TEXT_COLORS } from "@shared/constants";
+import { fontFamilyStack, FONT_FAMILIES, type FontFamilyId } from "@shared/fonts";
 import { parseRuns, readRichText, type RichTextValue, type TextStyle } from "@shared/richtext";
 import { isElementLocked } from "@shared/elements";
 import { can } from "@shared/permissions";
@@ -104,6 +105,9 @@ export function TextEditor({ element }: { element: StickyElement | TextElement }
   const [paletteColor, setPaletteColor] = useState("#111827");
   const paletteRef = useRef<HTMLDivElement | null>(null);
   const triggerRef = useRef<HTMLButtonElement | null>(null);
+  const [fontPos, setFontPos] = useState<{ left: number; top: number } | null>(null);
+  const fontMenuRef = useRef<HTMLDivElement | null>(null);
+  const fontTriggerRef = useRef<HTMLButtonElement | null>(null);
 
   useEffect(() => {
     if (palettePos === null) return;
@@ -116,6 +120,18 @@ export function TextEditor({ element }: { element: StickyElement | TextElement }
     window.addEventListener("pointerdown", onDown, true);
     return () => window.removeEventListener("pointerdown", onDown, true);
   }, [palettePos]);
+
+  useEffect(() => {
+    if (fontPos === null) return;
+    const onDown = (event: PointerEvent) => {
+      const target = event.target as Node | null;
+      if (fontMenuRef.current && target && fontMenuRef.current.contains(target)) return;
+      if (fontTriggerRef.current && target && fontTriggerRef.current.contains(target)) return;
+      setFontPos(null);
+    };
+    window.addEventListener("pointerdown", onDown, true);
+    return () => window.removeEventListener("pointerdown", onDown, true);
+  }, [fontPos]);
 
   const editorStore = () => useBoardStore.getState();
   const canEdit = () => {
@@ -232,6 +248,23 @@ export function TextEditor({ element }: { element: StickyElement | TextElement }
     if (closePalette) setPalettePos(null);
   };
 
+  const applyFont = (fontFamily: FontFamilyId) => {
+    if (canEdit()) editorStore().patchElement(element.id, { data: { fontFamily } });
+    setFontPos(null);
+    rootRef.current?.focus();
+  };
+
+  const toggleFontMenu = () => {
+    if (fontPos !== null) {
+      setFontPos(null);
+      return;
+    }
+    const rect = fontTriggerRef.current?.getBoundingClientRect();
+    if (!rect) return;
+    setPalettePos(null);
+    setFontPos({ left: rect.left, top: rect.bottom + 4 });
+  };
+
   const togglePalette = () => {
     if (palettePos !== null) {
       setPalettePos(null);
@@ -239,6 +272,7 @@ export function TextEditor({ element }: { element: StickyElement | TextElement }
     }
     const rect = triggerRef.current?.getBoundingClientRect();
     if (!rect) return;
+    setFontPos(null);
     setPalettePos({ left: rect.left, top: rect.bottom + 4 });
   };
 
@@ -252,6 +286,7 @@ export function TextEditor({ element }: { element: StickyElement | TextElement }
       padding: 12,
       fontSize: 16,
       lineHeight: "22px",
+      fontFamily: fontFamilyStack(element.data.fontFamily),
       borderRadius: 4,
       boxShadow: "0 4px 6px -1px rgb(0 0 0 / 0.1), 0 2px 4px -2px rgb(0 0 0 / 0.1)",
     };
@@ -261,6 +296,7 @@ export function TextEditor({ element }: { element: StickyElement | TextElement }
       color: element.data.color,
       fontSize: element.data.fontSize,
       lineHeight: element.data.lineHeight ?? 1.35,
+      fontFamily: fontFamilyStack(element.data.fontFamily),
       textAlign: element.data.align,
     };
   }
@@ -316,6 +352,20 @@ export function TextEditor({ element }: { element: StickyElement | TextElement }
         aria-label="Text formatting"
         onPointerDown={(event) => event.stopPropagation()}
       >
+        <button
+          ref={fontTriggerRef}
+          type="button"
+          title="Font"
+          aria-label="Font"
+          aria-expanded={fontPos !== null}
+          onMouseDown={(event) => event.preventDefault()}
+          onClick={toggleFontMenu}
+          className="inline-flex h-6 min-w-14 cursor-pointer items-center justify-center rounded-xs px-1.5 text-[11px] text-ink-soft hover:bg-surface-muted hover:text-ink"
+          style={{ fontFamily: fontFamilyStack(element.data.fontFamily) }}
+        >
+          {FONT_FAMILIES.find((family) => family.id === (element.data.fontFamily ?? "sans"))?.label ?? "Sans"}
+        </button>
+        <span className="mx-0.5 h-4 w-px bg-line" aria-hidden />
         {MARK_BUTTONS.map(({ style: mark, label, icon: Icon }) => (
           <button
             key={mark}
@@ -346,6 +396,36 @@ export function TextEditor({ element }: { element: StickyElement | TextElement }
           </span>
         </button>
       </div>
+      {fontPos !== null
+        ? createPortal(
+            <div
+              ref={fontMenuRef}
+              className="fixed z-[60] w-44 rounded-sm border border-line bg-surface p-1 shadow-md"
+              style={{ left: fontPos.left, top: fontPos.top }}
+              onPointerDown={(event) => event.stopPropagation()}
+              onMouseDown={(event) => event.preventDefault()}
+            >
+              {FONT_FAMILIES.map((family) => (
+                <button
+                  key={family.id}
+                  type="button"
+                  aria-pressed={(element.data.fontFamily ?? "sans") === family.id}
+                  onMouseDown={(event) => event.preventDefault()}
+                  onClick={() => applyFont(family.id)}
+                  className={
+                    (element.data.fontFamily ?? "sans") === family.id
+                      ? "flex w-full cursor-pointer items-center rounded-xs bg-accent-soft px-2 py-1 text-left text-[13px] text-accent-ink"
+                      : "flex w-full cursor-pointer items-center rounded-xs px-2 py-1 text-left text-[13px] text-ink-soft hover:bg-surface-muted"
+                  }
+                  style={{ fontFamily: family.stack }}
+                >
+                  {family.label}
+                </button>
+              ))}
+            </div>,
+            document.body,
+          )
+        : null}
       {palettePos !== null
         ? createPortal(
             <div

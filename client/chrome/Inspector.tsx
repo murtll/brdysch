@@ -9,6 +9,7 @@ import {
   TEXT_COLORS,
 } from "@shared/constants";
 import { isElementLocked } from "@shared/elements";
+import { FONT_FAMILIES, type FontFamilyId } from "@shared/fonts";
 import { can } from "@shared/permissions";
 import type {
   ArrowElement,
@@ -465,15 +466,30 @@ function StickyEditor({ element, disabled, patch }: EditorProps<StickyElement>) 
         placeholder="Write something…"
         onCommit={(text) => patch({ data: { text } })}
       />
-      <div className="mt-3">
-        <Section>Text colour</Section>
-        <Swatches
-          label="Sticky text colour"
-          colors={TEXT_COLORS}
-          value={element.data.textColor ?? "#111827"}
-          disabled={disabled}
-          onChange={(textColor) => patch({ data: { textColor } })}
-        />
+      <div className="mt-3 flex flex-col gap-3">
+        <Field label="Font">
+          <Select
+            value={element.data.fontFamily ?? "sans"}
+            disabled={disabled}
+            onChange={(event) => patch({ data: { fontFamily: event.target.value as FontFamilyId } })}
+          >
+            {FONT_FAMILIES.map((family) => (
+              <option key={family.id} value={family.id}>
+                {family.label}
+              </option>
+            ))}
+          </Select>
+        </Field>
+        <div>
+          <Section>Text colour</Section>
+          <Swatches
+            label="Sticky text colour"
+            colors={TEXT_COLORS}
+            value={element.data.textColor ?? "#111827"}
+            disabled={disabled}
+            onChange={(textColor) => patch({ data: { textColor } })}
+          />
+        </div>
       </div>
     </>
   );
@@ -491,6 +507,19 @@ function TextEditor({ element, disabled, patch }: EditorProps<TextElement>) {
         onCommit={(text) => patch({ data: { text } })}
       />
       <div className="mt-3 flex flex-col gap-3">
+        <Field label="Font">
+          <Select
+            value={element.data.fontFamily ?? "sans"}
+            disabled={disabled}
+            onChange={(event) => patch({ data: { fontFamily: event.target.value as FontFamilyId } })}
+          >
+            {FONT_FAMILIES.map((family) => (
+              <option key={family.id} value={family.id}>
+                {family.label}
+              </option>
+            ))}
+          </Select>
+        </Field>
         <NumberField
           label="Font size"
           value={element.data.fontSize}

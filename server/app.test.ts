@@ -1023,9 +1023,21 @@ describe("server app", () => {
       y: 0,
       w: 300,
       h: 20,
-      data: { text: "One line", fontSize: 12, align: "left", color: "#111827", nowrap: true, lineHeight: 1.6 },
+      data: { text: "One line", fontSize: 12, align: "left", color: "#111827", nowrap: true, lineHeight: 1.6, fontFamily: "serif" },
     });
     expect(validText.statusCode).toBe(201);
+
+    const badFont = await post({
+      ...base,
+      id: "import-bad-font",
+      kind: "text",
+      x: 0,
+      y: 0,
+      w: 300,
+      h: 20,
+      data: { text: "Bad font", fontSize: 12, align: "left", color: "#111827", fontFamily: "papyrus" },
+    });
+    expect(badFont.statusCode).toBe(400);
   });
 
   it("tells connected peers about every element a batch create inserts", async () => {

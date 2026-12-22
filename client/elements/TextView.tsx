@@ -1,4 +1,5 @@
 import { cssColor } from "@shared/color";
+import { fontFamilyStack } from "@shared/fonts";
 import { parseRuns, readRichText } from "@shared/richtext";
 import type { TextElement } from "@shared/types";
 
@@ -34,7 +35,7 @@ export function RichText({
 }
 
 export function TextView({ element, hideText }: { element: TextElement; hideText?: boolean }) {
-  const { text, marks, fontSize, align, color, nowrap, lineHeight } = element.data;
+  const { text, marks, fontSize, align, color, nowrap, lineHeight, fontFamily } = element.data;
   return (
     <div
       className={
@@ -45,6 +46,7 @@ export function TextView({ element, hideText }: { element: TextElement; hideText
       style={{
         fontSize,
         lineHeight: lineHeight ?? 1.35,
+        fontFamily: fontFamilyStack(fontFamily),
         color: cssColor(color, "#111827"),
         textAlign: align,
         visibility: hideText ? "hidden" : "visible",

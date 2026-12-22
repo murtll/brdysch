@@ -1,6 +1,8 @@
 // Shared domain contract. Frozen: parallel slices implement against these types verbatim.
 
+import type { FontFamilyId } from "./fonts";
 import type { TextMark } from "./richtext";
+export type { FontFamilyId } from "./fonts";
 export type { TextMark } from "./richtext";
 
 export type Id = string;
@@ -154,7 +156,7 @@ export interface ElementBase {
 
 export interface StickyElement extends ElementBase {
   kind: "sticky";
-  data: { text: string; color: StickyColor; /** Hex fill (with alpha); absent falls back to the `color` preset. */ fill?: string; textColor?: string; marks?: TextMark[] };
+  data: { text: string; color: StickyColor; /** Hex fill (with alpha); absent falls back to the `color` preset. */ fill?: string; textColor?: string; marks?: TextMark[]; fontFamily?: FontFamilyId };
 }
 export interface TextElement extends ElementBase {
   kind: "text";
@@ -168,6 +170,8 @@ export interface TextElement extends ElementBase {
     nowrap?: boolean;
     /** Line height multiple (1..4); absent means the 1.35 default. */
     lineHeight?: number;
+    /** Absent means the default sans stack. */
+    fontFamily?: FontFamilyId;
   };
 }
 export interface ShapeElement extends ElementBase {

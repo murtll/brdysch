@@ -1,6 +1,7 @@
 // UniDraw `.unidraw` file (JSON) and `unidraw-data-v2` clipboard payloads → ImportedBoard.
 
 import { normalizeColor } from "../color";
+import { DEFAULT_FONT_FAMILY, fontFamilyFromUniDraw, type FontFamilyId } from "../fonts";
 import { decodeClipboardPayload, extractClipboardPayload } from "./clipboard";
 import { applyOpacityPercent, nearestStickyColor, parseCssColor } from "./color";
 import { htmlToRichText } from "./text";
@@ -163,7 +164,7 @@ function pushText(
   text: string,
   geom: { x: number; y: number; w: number; h: number },
   z: number,
-  opts: { fontSize: number; align: "left" | "center" | "right"; color: string; marks?: unknown[] },
+  opts: { fontSize: number; align: "left" | "center" | "right"; color: string; marks?: unknown[]; fontFamily?: FontFamilyId },
 ): void {
   if (text.trim().length === 0) return;
   ctx.collector.add({
@@ -179,6 +180,7 @@ function pushText(
       align: opts.align,
       color: opts.color,
       marks: opts.marks ?? [],
+      ...(opts.fontFamily === undefined || opts.fontFamily === DEFAULT_FONT_FAMILY ? {} : { fontFamily: opts.fontFamily }),
     },
   });
 }
@@ -197,6 +199,7 @@ function textElement(
   const lineHeightRaw = num(style["tlh"]);
   const lineHeight = lineHeightRaw !== null && lineHeightRaw >= 1 && lineHeightRaw <= 4 ? lineHeightRaw : 1.1;
   const fontSize = fontSizeOf(style["tfs"], 16);
+  const fontFamily = fontFamilyFromUniDraw(style["tff"]);
   // UniDraw wraps only when `tw` is true; otherwise the stored width is the measured single line.
   const wraps = style["tw"] === true;
   ctx.collector.add({
@@ -214,6 +217,7 @@ function textElement(
       marks: rich.marks,
       ...(wraps ? {} : { nowrap: true }),
       lineHeight,
+      ...(fontFamily === DEFAULT_FONT_FAMILY ? {} : { fontFamily }),
     },
   });
 }
@@ -265,6 +269,7 @@ function shapeElement(
   if (rich.text.trim().length > 0) {
     const color = normalizeColor(parseCssColor(style["tc"]) ?? "#111827") || "#111827";
     const fontSize = fontSizeOf(style["tfs"], 16);
+    const fontFamily = fontFamilyFromUniDraw(style["tff"]);
     const tva = str(style["tva"]).toLowerCase();
     const labelY =
       tva === "m" || tva === "c"
@@ -287,6 +292,7 @@ function shapeElement(
         marks: rich.marks,
         nowrap: true,
         lineHeight: 1.1,
+        ...(fontFamily === DEFAULT_FONT_FAMILY ? {} : { fontFamily }),
       },
     });
   }
@@ -303,6 +309,7 @@ function stickyElement(
   const fillColor = parseCssColor(style["fc"]);
   const textColor = parseCssColor(style["tc"]);
   const fill = fillColor === null ? undefined : normalizeColor(fillColor);
+  const fontFamily = fontFamilyFromUniDraw(style["tff"]);
   ctx.collector.add({
     kind: "sticky",
     x: round2(geom.x),
@@ -315,6 +322,7 @@ function stickyElement(
       color: nearestStickyColor(fillColor),
       ...(fill === undefined || fill === "" ? {} : { fill }),
       ...(textColor === null ? {} : { textColor: normalizeColor(textColor) }),
+      ...(fontFamily === DEFAULT_FONT_FAMILY ? {} : { fontFamily }),
       marks: rich.marks,
     },
   });
@@ -571,6 +579,7 @@ function convertElements(rawElements: unknown[], collector: ImportCollector, raw
               fontSize: fontSizeOf(style["tfs"], 13),
               align: alignOf(style["ta"]),
               color: normalizeColor(parseCssColor(style["tc"]) ?? "#6b7280") || "#6b7280",
+              fontFamily: fontFamilyFromUniDraw(style["tff"]),
             },
           );
         }
