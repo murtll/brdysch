@@ -4,6 +4,7 @@
 import { FLASHCARD_BACK_COLOR, FLASHCARD_FRONT_COLOR, WHEEL_DURATION_MS } from "./constants";
 import { isHexColor } from "./richtext";
 import type {
+  FillGapsAttempt,
   FillGapsCheck,
   FillGapsData,
   MatchAttempt,
@@ -91,6 +92,7 @@ const WIDGET_DEFAULTS: { [K in WidgetKind]: () => WidgetDataMap[K] } = {
     phase: "running",
     entries: {},
     checks: {},
+    maxAttempts: DEFAULT_FILL_GAPS_ATTEMPTS,
     round: 0,
   }),
   timer: () => ({
@@ -393,6 +395,37 @@ function scrambleAction(data: ScrambleData, action: WidgetAction): ActionResult 
 }
 
 const MAX_FILL_GAPS_VALUE = 500;
+export const MIN_FILL_GAPS_ATTEMPTS = 1;
+export const MAX_FILL_GAPS_ATTEMPTS = 10;
+/** New widgets start with three tries; older elements without the field keep the old one-try rule. */
+export const DEFAULT_FILL_GAPS_ATTEMPTS = 3;
+
+/** Attempts allowed per blank, clamped for safety; absent on older elements means one attempt. */
+export function fillGapsMaxAttempts(data: Pick<FillGapsData, "maxAttempts">): number {
+  const value = data.maxAttempts;
+  if (typeof value !== "number" || !Number.isInteger(value)) return 1;
+  return Math.min(MAX_FILL_GAPS_ATTEMPTS, Math.max(MIN_FILL_GAPS_ATTEMPTS, value));
+}
+
+/** Attempts already spent on a blank; a legacy check without the counter spent exactly one. */
+export function fillGapsCheckAttempts(check: FillGapsCheck | undefined): number {
+  if (check === undefined) return 0;
+  return check.attempts ?? 1;
+}
+
+export function isFillGapsBlankLocked(check: FillGapsCheck | undefined, maxAttempts: number): boolean {
+  if (check === undefined) return false;
+  if (check.correct) return true;
+  return fillGapsCheckAttempts(check) >= maxAttempts;
+}
+
+/** Previous attempts for a blank, oldest first; a legacy check falls back to the stored entry. */
+export function fillGapsCheckHistory(check: FillGapsCheck | undefined, fallback?: string): FillGapsAttempt[] {
+  if (check === undefined) return [];
+  if (check.history !== undefined) return check.history;
+  if (fallback !== undefined && fallback.length > 0) return [{ value: fallback, correct: check.correct }];
+  return [];
+}
 
 function fillGapsBlankOf(template: string, blankId: unknown): FillGapsBlank {
   if (typeof blankId !== "string") throw new WidgetActionError("Blank id is missing");
@@ -411,6 +444,7 @@ function fillGapsAction(data: FillGapsData, action: WidgetAction, ctx: WidgetAct
   const current = data;
   const entries = current.entries ?? {};
   const checks = current.checks ?? {};
+  const maxAttempts = fillGapsMaxAttempts(current);
   // Edits replace the stored template, so blanks and their entries/checks stay in lockstep.
   const cleared = (template: string): FillGapsData => ({
     ...current,
@@ -427,23 +461,41 @@ function fillGapsAction(data: FillGapsData, action: WidgetAction, ctx: WidgetAct
       if (fillGapsBlanks(action.template).length === 0) throw new WidgetActionError("Add at least one blank");
       return { data: cleared(action.template), sideEffect: "delete-responses" };
     }
+    case "fill-gaps.setMaxAttempts": {
+      const next = action.maxAttempts;
+      if (
+        typeof next !== "number" ||
+        !Number.isInteger(next) ||
+        next < MIN_FILL_GAPS_ATTEMPTS ||
+        next > MAX_FILL_GAPS_ATTEMPTS
+      ) {
+        throw new WidgetActionError("Attempts must be between 1 and 10");
+      }
+      if (next === maxAttempts) return { data: current, sideEffect: null };
+      // Changing the limit re-evaluates locks from the stored attempt counts; entries and history stay.
+      return { data: { ...current, maxAttempts: next }, sideEffect: null };
+    }
     case "fill-gaps.input": {
       if (current.phase !== "running") throw new WidgetActionError("Fill the gaps is not editable");
       const blank = fillGapsBlankOf(current.template, action.blankId);
-      if (checks[blank.id] !== undefined) throw new WidgetActionError("This blank is already checked");
+      if (isFillGapsBlankLocked(checks[blank.id], maxAttempts)) {
+        throw new WidgetActionError("This blank is already checked");
+      }
       const value = fillGapsValue(action.value);
       return { data: { ...current, entries: { ...entries, [blank.id]: value } }, sideEffect: null };
     }
     case "fill-gaps.check": {
       if (current.phase !== "running") throw new WidgetActionError("Fill the gaps is not editable");
       const blank = fillGapsBlankOf(current.template, action.blankId);
-      if (checks[blank.id] !== undefined) throw new WidgetActionError("This blank is already checked");
+      const existing = checks[blank.id];
+      if (isFillGapsBlankLocked(existing, maxAttempts)) throw new WidgetActionError("This blank is already checked");
       const value = fillGapsValue(action.value);
-      const check: FillGapsCheck = {
-        correct: normalizeAnswer(value) === normalizeAnswer(blank.answer),
-        answer: blank.answer,
-        at: ctx.now,
-      };
+      const attempts = fillGapsCheckAttempts(existing) + 1;
+      const correct = normalizeAnswer(value) === normalizeAnswer(blank.answer);
+      const history = [...fillGapsCheckHistory(existing, entries[blank.id]), { value, correct }].slice(
+        -MAX_FILL_GAPS_ATTEMPTS,
+      );
+      const check: FillGapsCheck = { correct, answer: blank.answer, at: ctx.now, attempts, history };
       return {
         data: { ...current, entries: { ...entries, [blank.id]: value }, checks: { ...checks, [blank.id]: check } },
         sideEffect: null,
@@ -828,10 +880,28 @@ function checkFillGapsChecks(value: unknown): string | null {
     const check = value[key];
     if (!isFields(check)) return "check must be an object";
     if (typeof check["correct"] !== "boolean") return "check correctness must be a boolean";
-    if (typeof check["answer"] !== "string" || check["answer"].length > MAX_FILL_GAPS_VALUE) {
+    const answer = check["answer"];
+    if (answer !== undefined && (typeof answer !== "string" || answer.length > MAX_FILL_GAPS_VALUE)) {
       return "check answer must be a short string";
     }
     if (!isCount(check["at"])) return "check time must be a number";
+    const attempts = check["attempts"];
+    if (attempts !== undefined && (!isInteger(attempts) || attempts < 1 || attempts > MAX_FILL_GAPS_ATTEMPTS)) {
+      return "check attempts must be between 1 and 10";
+    }
+    const history = check["history"];
+    if (history !== undefined) {
+      if (!Array.isArray(history) || history.length > MAX_FILL_GAPS_ATTEMPTS) {
+        return "check history must be a short array";
+      }
+      for (const entry of history) {
+        if (!isFields(entry)) return "check history entries must be objects";
+        if (typeof entry["value"] !== "string" || entry["value"].length > MAX_FILL_GAPS_VALUE) {
+          return "check history values must be short strings";
+        }
+        if (typeof entry["correct"] !== "boolean") return "check history correctness must be a boolean";
+      }
+    }
   }
   return null;
 }
@@ -843,6 +913,13 @@ function checkFillGapsData(data: Fields): string | null {
   const phaseError = checkEnum(data["phase"], "phase", ["idle", "running"]);
   if (phaseError !== null) return phaseError;
   if (data["round"] !== undefined && !isInteger(data["round"])) return "round must be a non-negative integer";
+  const maxAttempts = data["maxAttempts"];
+  if (
+    maxAttempts !== undefined &&
+    (!isInteger(maxAttempts) || maxAttempts < MIN_FILL_GAPS_ATTEMPTS || maxAttempts > MAX_FILL_GAPS_ATTEMPTS)
+  ) {
+    return "maxAttempts must be between 1 and 10";
+  }
   return checkFillGapsEntries(data["entries"]) ?? checkFillGapsChecks(data["checks"]);
 }
 

@@ -402,10 +402,40 @@ describe("locked fragments and fill-gaps answers", () => {
       action: { type: "fill-gaps.check", blankId: "b1", value: "go" },
     });
     expect(checked).toMatchObject({ ok: true });
+    // A new widget allows three attempts, so the key stays hidden while the blank can be retried.
     expect((checked as MutOk).element?.data).toMatchObject({
-      checks: { b1: { correct: false, answer: "goes" } },
+      checks: { b1: { correct: false, history: [{ value: "go", correct: false }] } },
     });
     expect((checked as MutOk).element?.data).toMatchObject({ template: "She ___ to school and they ___." });
+    expect(((checked as MutOk).element?.data as { checks: Record<string, { answer?: string }> }).checks["b1"]?.answer).toBeUndefined();
+
+    // The teacher sees the key throughout, and the student gets it once the blank is locked out.
+    const teacherCheck = teacherSock.payloads("element.updated").at(-1) as { element: Element };
+    expect(teacherCheck.element.data).toMatchObject({ checks: { b1: { correct: false, answer: "goes" } } });
+    let lastAck: MutOk | null = null;
+    for (const attempt of ["went", "gone"]) {
+      const [retried] = await studentSock.send("widget.control", {
+        elementId: "el-fillGaps-live",
+        action: { type: "fill-gaps.check", blankId: "b1", value: attempt },
+      });
+      expect(retried).toMatchObject({ ok: true });
+      lastAck = retried as MutOk;
+    }
+    const finalView = lastAck?.element;
+    expect(finalView?.data).toMatchObject({
+      checks: {
+        b1: {
+          correct: false,
+          answer: "goes",
+          attempts: 3,
+          history: [
+            { value: "go", correct: false },
+            { value: "went", correct: false },
+            { value: "gone", correct: false },
+          ],
+        },
+      },
+    });
 
     // Structural controls (reset, template edits) stay teacher-only for students.
     const [reset] = await studentSock.send("widget.control", {

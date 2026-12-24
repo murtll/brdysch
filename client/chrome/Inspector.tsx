@@ -39,7 +39,15 @@ import type {
   WidgetElement,
 } from "@shared/types";
 import type { StrokeDash } from "@shared/stroke";
-import { fillGapsBlanks, formatDuration, timerModeOf, type TimerMode } from "@shared/widgets";
+import {
+  fillGapsBlanks,
+  fillGapsMaxAttempts,
+  formatDuration,
+  MAX_FILL_GAPS_ATTEMPTS,
+  MIN_FILL_GAPS_ATTEMPTS,
+  timerModeOf,
+  type TimerMode,
+} from "@shared/widgets";
 import { clsx } from "clsx";
 import {
   ArrowDownToLine,
@@ -1396,6 +1404,18 @@ function FillGapsEditor({
         Write ___ for a blank, optionally with the answer: ___(goes). {blanks.length} blank
         {blanks.length === 1 ? "" : "s"}.
       </p>
+      <div className="mt-3">
+        <NumberField
+          label="Attempts per blank"
+          value={fillGapsMaxAttempts(element.data)}
+          min={MIN_FILL_GAPS_ATTEMPTS}
+          max={MAX_FILL_GAPS_ATTEMPTS}
+          disabled={controlDisabled}
+          onCommit={(maxAttempts) =>
+            void emitWidgetControl(element.id, { type: "fill-gaps.setMaxAttempts", maxAttempts })
+          }
+        />
+      </div>
       <ControlRow element={element} disabled={controlDisabled} />
     </>
   );

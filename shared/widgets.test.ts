@@ -7,8 +7,11 @@ import {
   createWidgetData,
   normalizeWidgetData,
   fillGapsBlanks,
+  fillGapsCheckHistory,
+  fillGapsMaxAttempts,
   fillGapsParts,
   fillGapsPrompt,
+  isFillGapsBlankLocked,
   normalizeAnswer,
   pickWheelIndex,
   scoreResponse,
@@ -301,12 +304,16 @@ describe("fill-gaps", () => {
 
     const checked = applyWidgetAction("fill-gaps", running, { type: "fill-gaps.check", blankId: "b1", value: "  Goes " }, ctx);
     expect(checked.data.entries).toEqual({ b1: "  Goes " });
-    expect(checked.data.checks).toEqual({ b1: { correct: true, answer: "goes", at: ctx.now } });
+    expect(checked.data.checks).toEqual({
+      b1: { correct: true, answer: "goes", at: ctx.now, attempts: 1, history: [{ value: "  Goes ", correct: true }] },
+    });
 
     const wrong = applyWidgetAction("fill-gaps", running, { type: "fill-gaps.check", blankId: "b2", value: "plays" }, ctx);
-    expect(wrong.data.checks).toEqual({ b2: { correct: false, answer: "play", at: ctx.now } });
+    expect(wrong.data.checks).toEqual({
+      b2: { correct: false, answer: "play", at: ctx.now, attempts: 1, history: [{ value: "plays", correct: false }] },
+    });
 
-    // A checked blank is locked: neither typing nor a second check is accepted until a reset.
+    // A legacy element (no maxAttempts) keeps the old one-try rule: a wrong blank locks too.
     expect(() =>
       applyWidgetAction("fill-gaps", checked.data, { type: "fill-gaps.input", blankId: "b1", value: "go" }, ctx),
     ).toThrow(WidgetActionError);
@@ -318,6 +325,69 @@ describe("fill-gaps", () => {
       b1: "  Goes ",
       b2: "play",
     });
+  });
+
+  it("keeps a wrong blank open until its attempts run out, recording every try", () => {
+    const three: FillGapsData = { ...running, maxAttempts: 3 };
+    const first = applyWidgetAction("fill-gaps", three, { type: "fill-gaps.check", blankId: "b1", value: "go" }, ctx);
+    expect(first.data.checks).toEqual({
+      b1: { correct: false, answer: "goes", at: ctx.now, attempts: 1, history: [{ value: "go", correct: false }] },
+    });
+    // Still editable after the first miss.
+    expect(applyWidgetAction("fill-gaps", first.data, { type: "fill-gaps.input", blankId: "b1", value: "goe" }, ctx)).toMatchObject({
+      data: { entries: { b1: "goe" } },
+    });
+    const second = applyWidgetAction("fill-gaps", first.data, { type: "fill-gaps.check", blankId: "b1", value: "went" }, ctx);
+    expect(second.data.checks?.["b1"]).toMatchObject({
+      correct: false,
+      attempts: 2,
+      history: [
+        { value: "go", correct: false },
+        { value: "went", correct: false },
+      ],
+    });
+    const third = applyWidgetAction("fill-gaps", second.data, { type: "fill-gaps.check", blankId: "b1", value: "goes" }, ctx);
+    expect(third.data.checks?.["b1"]).toMatchObject({ correct: true, attempts: 3 });
+    expect(() =>
+      applyWidgetAction("fill-gaps", third.data, { type: "fill-gaps.check", blankId: "b1", value: "goes" }, ctx),
+    ).toThrow(WidgetActionError);
+  });
+
+  it("locks a wrong blank once the last attempt is spent and keeps the history for the hint", () => {
+    const two: FillGapsData = { ...running, maxAttempts: 2 };
+    const first = applyWidgetAction("fill-gaps", two, { type: "fill-gaps.check", blankId: "b1", value: "go" }, ctx);
+    const second = applyWidgetAction("fill-gaps", first.data, { type: "fill-gaps.check", blankId: "b1", value: "goed" }, ctx);
+    expect(second.data.checks?.["b1"]).toMatchObject({ correct: false, attempts: 2 });
+    expect(second.data.checks?.["b1"]?.history).toEqual([
+      { value: "go", correct: false },
+      { value: "goed", correct: false },
+    ]);
+    expect(() =>
+      applyWidgetAction("fill-gaps", second.data, { type: "fill-gaps.input", blankId: "b1", value: "goes" }, ctx),
+    ).toThrow(WidgetActionError);
+    expect(() =>
+      applyWidgetAction("fill-gaps", second.data, { type: "fill-gaps.check", blankId: "b1", value: "goes" }, ctx),
+    ).toThrow(WidgetActionError);
+  });
+
+  it("re-evaluates locks when the attempt limit changes without dropping answers", () => {
+    const one: FillGapsData = { ...running, maxAttempts: 1 };
+    const wrong = applyWidgetAction("fill-gaps", one, { type: "fill-gaps.check", blankId: "b1", value: "go" }, ctx);
+    expect(() =>
+      applyWidgetAction("fill-gaps", wrong.data, { type: "fill-gaps.input", blankId: "b1", value: "goes" }, ctx),
+    ).toThrow(WidgetActionError);
+    const raised = applyWidgetAction("fill-gaps", wrong.data, { type: "fill-gaps.setMaxAttempts", maxAttempts: 3 }, ctx);
+    expect(raised.data.maxAttempts).toBe(3);
+    expect(raised.data.checks?.["b1"]).toMatchObject({ history: [{ value: "go", correct: false }] });
+    expect(applyWidgetAction("fill-gaps", raised.data, { type: "fill-gaps.input", blankId: "b1", value: "goes" }, ctx).data.entries).toMatchObject({
+      b1: "goes",
+    });
+    expect(() =>
+      applyWidgetAction("fill-gaps", one, { type: "fill-gaps.setMaxAttempts", maxAttempts: 0 }, ctx),
+    ).toThrow(WidgetActionError);
+    expect(() =>
+      applyWidgetAction("fill-gaps", one, { type: "fill-gaps.setMaxAttempts", maxAttempts: 11 }, ctx),
+    ).toThrow(WidgetActionError);
   });
 
   it("rejects unknown blanks and non-string values", () => {
@@ -368,6 +438,37 @@ describe("fill-gaps", () => {
     expect(validateWidgetData("fill-gaps", { title: "x", template: "a", phase: "nope" })).not.toBeNull();
     expect(validateWidgetData("fill-gaps", { ...running, entries: { b1: 5 } })).not.toBeNull();
     expect(validateWidgetData("fill-gaps", { ...running, checks: { b1: { correct: "yes", answer: "goes", at: 1 } } })).not.toBeNull();
+    expect(validateWidgetData("fill-gaps", { ...running, maxAttempts: 3 })).toBeNull();
+    expect(validateWidgetData("fill-gaps", { ...running, maxAttempts: 0 })).not.toBeNull();
+    expect(validateWidgetData("fill-gaps", { ...running, maxAttempts: 11 })).not.toBeNull();
+    expect(
+      validateWidgetData("fill-gaps", {
+        ...running,
+        checks: { b1: { correct: false, answer: "goes", at: 1, attempts: 2, history: [{ value: "go", correct: false }] } },
+      }),
+    ).toBeNull();
+    expect(
+      validateWidgetData("fill-gaps", {
+        ...running,
+        checks: { b1: { correct: false, answer: "goes", at: 1, history: [{ value: 5, correct: false }] } },
+      }),
+    ).not.toBeNull();
+  });
+
+  it("starts new widgets with three attempts and exposes helpers for attempts, history and locks", () => {
+    expect(createWidgetData("fill-gaps").maxAttempts).toBe(3);
+    expect(fillGapsMaxAttempts({})).toBe(1);
+    expect(fillGapsMaxAttempts({ maxAttempts: 4 })).toBe(4);
+    expect(fillGapsMaxAttempts({ maxAttempts: 99 })).toBe(10);
+    const check = { correct: false, answer: "goes", at: 1, attempts: 2, history: [{ value: "go", correct: false }] };
+    expect(isFillGapsBlankLocked(check, 3)).toBe(false);
+    expect(isFillGapsBlankLocked(check, 2)).toBe(true);
+    expect(isFillGapsBlankLocked(check, 1)).toBe(true);
+    expect(isFillGapsBlankLocked({ correct: true, answer: "goes", at: 1 }, 3)).toBe(true);
+    expect(fillGapsCheckHistory(check)).toEqual([{ value: "go", correct: false }]);
+    expect(fillGapsCheckHistory({ correct: true, answer: "goes", at: 1 }, "goes")).toEqual([
+      { value: "goes", correct: true },
+    ]);
   });
 
   it("checks off the same rules as the old Start button removal: matching and scramble are live too", () => {

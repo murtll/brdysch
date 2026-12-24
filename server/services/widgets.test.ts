@@ -138,6 +138,11 @@ afterAll(async () => {
 
 beforeEach(async () => {
   await store.query("DELETE FROM widget_responses");
+  // Fill-gaps controls persist on the element; start every test from the same blank state.
+  await store.query("UPDATE elements SET data = $1::jsonb WHERE id = $2", [
+    JSON.stringify({ title: "Gaps", phase: "running", template: "She ___(goes) to school. They ___(play)." }),
+    FILL_GAPS_ID,
+  ]);
 });
 
 describe("scoring a valid response", () => {
@@ -386,6 +391,63 @@ describe("response guards", () => {
     expect(afterReset).toMatchObject({ ok: true });
   });
 
+  it("allows several fill-gaps attempts per blank until the limit is reached", async () => {
+    const configured = await widgets.applyWidgetControl({
+      userId: TEACHER,
+      boardId: BOARD,
+      elementId: FILL_GAPS_ID,
+      action: { type: "fill-gaps.setMaxAttempts", maxAttempts: 2 },
+    });
+    expect(configured).toMatchObject({ ok: true });
+
+    const first = await widgets.applyWidgetControl({
+      userId: STUDENT,
+      boardId: BOARD,
+      elementId: FILL_GAPS_ID,
+      action: { type: "fill-gaps.check", blankId: "b1", value: "go" },
+    });
+    expect(first).toMatchObject({ ok: true });
+
+    const second = await widgets.applyWidgetControl({
+      userId: STUDENT,
+      boardId: BOARD,
+      elementId: FILL_GAPS_ID,
+      action: { type: "fill-gaps.check", blankId: "b1", value: "goes" },
+    });
+    expect(second).toMatchObject({ ok: true });
+    const stored = await elementsDb.findElement(FILL_GAPS_ID);
+    expect(stored?.data).toMatchObject({
+      maxAttempts: 2,
+      checks: {
+        b1: {
+          correct: true,
+          attempts: 2,
+          history: [
+            { value: "go", correct: false },
+            { value: "goes", correct: true },
+          ],
+        },
+      },
+    });
+
+    const further = await widgets.applyWidgetControl({
+      userId: STUDENT,
+      boardId: BOARD,
+      elementId: FILL_GAPS_ID,
+      action: { type: "fill-gaps.check", blankId: "b1", value: "goes" },
+    });
+    expect(further).toEqual({ ok: false, error: "conflict" });
+
+    // Students may not change the attempt limit.
+    const forbidden = await widgets.applyWidgetControl({
+      userId: STUDENT,
+      boardId: BOARD,
+      elementId: FILL_GAPS_ID,
+      action: { type: "fill-gaps.setMaxAttempts", maxAttempts: 5 },
+    });
+    expect(forbidden).toEqual({ ok: false, error: "forbidden" });
+  });
+
   it("lets the teacher check a fill-gaps blank and keeps teacher practice out of the aggregate", async () => {
     const checked = await widgets.applyWidgetControl({
       userId: TEACHER,
@@ -395,7 +457,7 @@ describe("response guards", () => {
     });
     expect(checked).toMatchObject({ ok: true });
     const stored = await elementsDb.findElement(FILL_GAPS_ID);
-    expect(stored?.data).toMatchObject({ checks: { b1: { correct: true, answer: "goes" } } });
+    expect(stored?.data).toMatchObject({ checks: { b1: { correct: true, answer: "goes", attempts: 1 } } });
 
     const teacherResponse = await widgets.submitWidgetResponse({
       userId: TEACHER,

@@ -213,6 +213,7 @@ const elements: Element[] = [
     data: {
       title: "Fill the gaps",
       phase: "running",
+      maxAttempts: 3,
       template: "She ___(goes) to school every day. They ___(do) not live here. ___ (Does) he play the guitar?",
     },
   },

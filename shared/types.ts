@@ -334,12 +334,20 @@ export interface ScrambleData {
   round?: number;
 }
 
+export interface FillGapsAttempt {
+  value: string;
+  correct: boolean;
+}
 export interface FillGapsCheck {
   correct: boolean;
-  /** Correct answer for the blank, returned with the check so clients can show the hint. */
-  answer: string;
-  /** Server timestamp of the check; drives the 3-second hint animation on every client. */
+  /** Correct answer for the blank; stripped for students while the blank still has attempts left. */
+  answer?: string;
+  /** Server timestamp of the last check; drives the 3-second hint animation on every client. */
   at: number;
+  /** Number of attempts spent on this blank; absent on older elements = 1. */
+  attempts?: number;
+  /** Every checked attempt for this blank, oldest first. Absent on older elements = the last one. */
+  history?: FillGapsAttempt[];
 }
 export interface FillGapsData {
   title: string;
@@ -350,6 +358,8 @@ export interface FillGapsData {
   entries?: Record<Id, string>;
   /** Last check result per blank id; absent on older elements. */
   checks?: Record<Id, FillGapsCheck>;
+  /** Attempts allowed per blank before it locks; absent on older elements = 1. Clamped to 1..10. */
+  maxAttempts?: number;
   /** Bumped by reset and template edits; absent on older elements. Lets clients drop stale local drafts. */
   round?: number;
 }
@@ -445,6 +455,7 @@ export type WidgetAction =
   | { type: "scramble.setItems"; items: ScrambleItem[] }
   | { type: "fill-gaps.reset" }
   | { type: "fill-gaps.setTemplate"; template: string }
+  | { type: "fill-gaps.setMaxAttempts"; maxAttempts: number }
   | { type: "fill-gaps.input"; blankId: Id; value: string }
   | { type: "fill-gaps.check"; blankId: Id; value: string }
   | { type: "timer.start" }
