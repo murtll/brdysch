@@ -143,7 +143,11 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
+      # Pinned: without `version` setup-helm resolves "latest" over the network and falls back to
+      # Helm 3 when that lookup fails, which is not what our OCI push workflow is tested against.
       - uses: azure/setup-helm@v4
+        with:
+          version: v4.3.3
       - uses: docker/login-action@v3
         with:
           registry: ghcr.io
@@ -153,8 +157,28 @@ jobs:
         env:
           VERSION: ${{ needs.version.outputs.version }}
         run: |
+          set -euo pipefail
           helm package deploy/helm/brdysch --destination dist/chart --version "${VERSION}" --app-version "${VERSION}"
-          helm push "dist/chart/brdysch-${VERSION}.tgz" "oci://ghcr.io/${{ github.repository_owner }}/charts"
+          chart="dist/chart/brdysch-${VERSION}.tgz"
+          # GHCR can briefly 404 a manifest it just accepted, so the tag step of `helm push` fails
+          # with `failed to perform "Tag" on destination: sha256:...: not found`. Retry only that.
+          for attempt in 1 2 3 4 5; do
+            if output="$(helm push "${chart}" "oci://ghcr.io/${{ github.repository_owner }}/charts" 2>&1)"; then
+              printf '%s\n' "${output}"
+              exit 0
+            fi
+            printf '%s\n' "${output}"
+            if ! grep -q 'failed to perform "Tag" on destination.*not found' <<<"${output}"; then
+              exit 1
+            fi
+            if [ "${attempt}" -eq 5 ]; then
+              echo "::error::Chart push kept failing on GHCR's tag-after-push race after 5 attempts."
+              exit 1
+            fi
+            delay=$((attempt * 10))
+            echo "GHCR did not see the manifest yet (attempt ${attempt}/5); retrying in ${delay}s..."
+            sleep "${delay}"
+          done
 
   tag:
     # Main only: tag the commit once images and chart are published. Tags pushed with GITHUB_TOKEN
