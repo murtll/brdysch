@@ -1,12 +1,12 @@
 import type { FastifyInstance } from "fastify";
 import type { Element } from "../../shared/types";
 import { requireUser } from "../auth/session";
-import { listMembers } from "../db/members";
 import { ApiError, requireString } from "../lib/errors";
 import { notifyAccessRevoked, notifyBoardBackground, notifyBoardRenamed, notifyElementsCreated } from "../realtime/io";
 import { createBoard, deleteBoard, duplicateBoard, getBoardSnapshot, listBoards, renameBoard, setBoardBackground, suggestCopyTitle } from "../services/boards";
 import { createElementsAsUser, listElementsForUser } from "../services/elements";
 import { listInvites } from "../services/invites";
+import { listMembers } from "../services/members";
 import { BoardBackgroundBody, BoardParams, CreateBoardBody, DuplicateBoardBody, ElementsBatchBody } from "./schemas";
 
 export async function boardRoutes(app: FastifyInstance): Promise<void> {

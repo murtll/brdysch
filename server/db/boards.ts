@@ -146,16 +146,19 @@ export async function listActiveBoardTitles(userId: string, conn: Db = db): Prom
   return rows.map((row) => row.title);
 }
 
-export async function listBoardSummaries(userId: string, conn: Db = db): Promise<BoardSummary[]> {
+export interface RawBoardSummary extends Omit<BoardSummary, "ownerName"> {
+  ownerId: string;
+}
+
+export async function listBoardSummaries(userId: string, conn: Db = db): Promise<RawBoardSummary[]> {
   const rows = await conn
     .selectFrom("boards as b")
     .innerJoin("board_members as m", (join) => join.onRef("m.board_id", "=", "b.id").on("m.user_id", "=", userId))
-    .innerJoin("users as u", "u.id", "b.owner_id")
     .select([
       "b.id",
       "b.title",
+      "b.owner_id",
       "m.role as role",
-      "u.name as owner_name",
       "b.updated_at as updated_at",
       sql<string>`(SELECT COUNT(*) FROM board_members bm WHERE bm.board_id = b.id)`.as("member_count"),
     ])
@@ -166,8 +169,8 @@ export async function listBoardSummaries(userId: string, conn: Db = db): Promise
   return rows.map((row) => ({
     id: row.id,
     title: row.title,
+    ownerId: row.owner_id,
     role: row.role,
-    ownerName: row.owner_name,
     memberCount: Number(row.member_count),
     updatedAt: Number(row.updated_at),
   }));

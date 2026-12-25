@@ -14,7 +14,8 @@ import {
 } from "../db/boards";
 import { listLiveElements } from "../db/elements";
 import { bumpRev, listElementsSince, query, withTransaction } from "../db/index";
-import { getMemberRole, insertMember, listMembers } from "../db/members";
+import { getMemberRole, insertMember, listMemberRows } from "../db/members";
+import { fetchIdUsersBatch } from "../auth/idClient";
 import { listUploadsByBoard } from "../db/uploads";
 import { redactElementsForRole } from "./elementView";
 import { newId } from "../lib/ids";
@@ -54,12 +55,30 @@ export async function getBoardSnapshot(input: {
     role,
     rev: board.rev,
     elements: redactElementsForRole(elements, role),
-    members: await listMembers(board.id),
+    members: await (async () => {
+      const rows = await listMemberRows(board.id);
+      const users = await fetchIdUsersBatch(rows.map((r) => r.userId));
+      return rows.map((row) => {
+        const u = users.get(row.userId);
+        return {
+          userId: row.userId,
+          role: row.role,
+          name: u?.name ?? "Unknown user",
+          email: u?.email ?? "",
+          avatarUrl: u?.avatarUrl ?? null,
+        };
+      });
+    })(),
   };
 }
 
 export async function listBoards(userId: string): Promise<BoardSummary[]> {
-  return listBoardSummaries(userId);
+  const raw = await listBoardSummaries(userId);
+  const owners = await fetchIdUsersBatch(raw.map((b) => b.ownerId));
+  return raw.map(({ ownerId, ...rest }) => ({
+    ...rest,
+    ownerName: owners.get(ownerId)?.name ?? "Unknown",
+  }));
 }
 
 export async function createBoard(userId: string, title: string): Promise<Board> {

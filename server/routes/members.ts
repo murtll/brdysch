@@ -2,11 +2,10 @@ import type { FastifyInstance } from "fastify";
 import { can, isInvitableRole } from "../../shared/permissions";
 import { requireUser } from "../auth/session";
 import { findBoard } from "../db/boards";
-import { listMembers } from "../db/members";
 import { ApiError, requireString } from "../lib/errors";
 import { notifyAccessRevoked, notifyRoleChanged } from "../realtime/io";
 import { getRole } from "../services/boards";
-import { addMemberByEmail, changeMemberRole, removeMember } from "../services/members";
+import { addMemberByEmail, changeMemberRole, listMembers, removeMember } from "../services/members";
 import { AddMemberBody, BoardMemberParams, BoardParams, ChangeRoleBody } from "./schemas";
 
 function requireInviteRole(body: unknown): "teacher" | "student" {

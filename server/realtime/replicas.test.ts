@@ -2,12 +2,31 @@
 // socket.io-client connections. Runs only when REDIS_URL points at a reachable Redis.
 import Fastify, { type FastifyInstance } from "fastify";
 import { io as connectClient, type Socket as ClientSocket } from "socket.io-client";
-import { afterAll, beforeAll, describe, expect, it } from "vitest";
+import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 import { createTestBucket, createTestSchema, dropTestBucket, type TestSchema } from "../db/testHelpers";
 import type * as DbModule from "../db/index";
 import { closeRedis } from "../lib/redis";
 
 const REDIS_URL = process.env["REDIS_URL"]?.trim() ?? "";
+
+// Auth/sessions live in the external brdysch-id service: the identity directory is mocked here.
+const ID_USERS = new Map<
+  string,
+  { id: string; email: string; name: string; avatarUrl: string | null; theme: "light" | "dark"; createdAt: number }
+>();
+vi.mock("../auth/idClient", () => ({
+  resolveIdSession: async (cookieHeader: string | undefined) => {
+    const match = cookieHeader ? /sid=([^;]+)/.exec(cookieHeader) : null;
+    const user = match?.[1] ? ID_USERS.get(match[1]) : undefined;
+    return user ? { user } : null;
+  },
+  fetchIdUsersBatch: async (ids: readonly string[]) => {
+    const map = new Map<string, (typeof ID_USERS) extends Map<string, infer V> ? V : never>();
+    for (const entry of ID_USERS.values()) if (ids.includes(entry.id)) map.set(entry.id, entry);
+    return map;
+  },
+  fetchIdUser: async () => null,
+}));
 
 function waitFor<T>(socket: ClientSocket, event: string, timeoutMs = 3000): Promise<T> {
   return new Promise((resolve, reject) => {
@@ -57,19 +76,27 @@ describe.skipIf(REDIS_URL === "")("two server replicas over Redis", () => {
     // Dynamic imports after the env/schema setup: config and the DB pool read them at import time.
     store = await import("../db/index");
     await store.applyMigrations();
-    const session = await import("../auth/session");
     const { createRealtime } = await import("./io");
 
     const now = Date.now();
-    for (const [id, email, name] of [
-      [teacherId, "rep-teacher@example.com", "Teacher"],
-      [studentId, "rep-student@example.com", "Student"],
-    ] as const) {
-      await store.query(
-        "INSERT INTO users (id, email, name, password_hash, email_verified_at, created_at) VALUES ($1, $2, $3, $4, $5, $6)",
-        [id, email, name, "x", now, now],
-      );
-    }
+    ID_USERS.set("tok-teacher", {
+      id: teacherId,
+      email: "rep-teacher@example.com",
+      name: "Teacher",
+      avatarUrl: null,
+      theme: "light",
+      createdAt: now,
+    });
+    ID_USERS.set("tok-student", {
+      id: studentId,
+      email: "rep-student@example.com",
+      name: "Student",
+      avatarUrl: null,
+      theme: "light",
+      createdAt: now,
+    });
+    teacherCookie = "sid=tok-teacher";
+    studentCookie = "sid=tok-student";
     await store.query(
       "INSERT INTO boards (id, title, owner_id, rev, created_at, updated_at) VALUES ($1, $2, $3, 0, $4, $5)",
       [boardId, "Replicas", teacherId, now, now],
@@ -77,11 +104,6 @@ describe.skipIf(REDIS_URL === "")("two server replicas over Redis", () => {
     const insertMember = "INSERT INTO board_members (board_id, user_id, role, created_at) VALUES ($1, $2, $3, $4)";
     await store.query(insertMember, [boardId, teacherId, "teacher", now]);
     await store.query(insertMember, [boardId, studentId, "student", now]);
-
-    const teacherSession = await session.createSession(teacherId, null);
-    const studentSession = await session.createSession(studentId, null);
-    teacherCookie = `sid=${teacherSession.token}`;
-    studentCookie = `sid=${studentSession.token}`;
 
     appA = Fastify({ logger: false });
     appB = Fastify({ logger: false });

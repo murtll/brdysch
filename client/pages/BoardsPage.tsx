@@ -32,6 +32,7 @@ const ROLE_BADGE: Record<BoardSummary["role"], string> = {
 
 export function BoardsPage() {
   const user = useAuthStore((s) => s.user);
+  const idUrl = useAuthStore((s) => s.idUrl);
   const logout = useAuthStore((s) => s.logout);
   const navigate = useNavigate();
   const pushToast = useUiStore((s) => s.pushToast);
@@ -110,7 +111,11 @@ export function BoardsPage() {
 
   const signOut = async () => {
     await logout();
-    navigate("/login", { replace: true });
+    if (idUrl) {
+      window.location.assign(`${idUrl}/login?next=${encodeURIComponent(window.location.origin + "/boards")}`);
+    } else {
+      window.location.reload();
+    }
   };
 
   return (
@@ -124,14 +129,14 @@ export function BoardsPage() {
           </div>
           <div className="flex items-center gap-3">
             {user ? (
-              <Link
-                to="/account"
+              <a
+                href={idUrl ? `${idUrl}/account?back=${encodeURIComponent(window.location.href)}` : "#"}
                 className="flex items-center gap-2 rounded-sm px-1.5 py-1 text-[13px] text-ink-soft hover:bg-surface-muted"
-                title="Account settings"
+                title="Brdysch ID account settings"
               >
                 <Avatar name={user.name} src={user.avatarUrl} colorKey={user.id} size="sm" />
                 {user.name}
-              </Link>
+              </a>
             ) : null}
             <Button variant="ghost" size="sm" icon={<LogOut size={14} />} onClick={signOut}>
               Sign out

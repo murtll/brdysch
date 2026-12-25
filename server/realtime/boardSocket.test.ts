@@ -1,7 +1,17 @@
 // Drives the real services + real sqlite DB through a fake socket, so room routing, gating and
 // broadcasts are exercised without any network listener.
 
-import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest";
+import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
+
+vi.mock("../auth/idClient", () => ({
+  fetchIdUsersBatch: async (ids: readonly string[]) => {
+    const map = new Map<string, { id: string; email: string; name: string; avatarUrl: string | null; theme: "light" | "dark"; createdAt: number }>();
+    for (const u of [TEACHER, STUDENT, STUDENT2, OUTSIDER]) {
+      if (ids.includes(u.id)) map.set(u.id, u);
+    }
+    return map;
+  },
+}));
 import { createElement } from "../../shared/elements";
 import type { JoinAck, MutAck, ServerToClientEvents, SocketData } from "../../shared/socket";
 import type { Element, Id, UserPublic } from "../../shared/types";
@@ -103,15 +113,6 @@ function sticky(id: Id, createdBy: Id, x = 0, y = 0): Element {
 
 async function seed(): Promise<void> {
   const now = Date.now();
-  for (const user of [TEACHER, STUDENT, STUDENT2, OUTSIDER]) {
-    await store.query("INSERT INTO users (id, email, name, password_hash, created_at) VALUES ($1, $2, $3, $4, $5)", [
-      user.id,
-      user.email,
-      user.name,
-      "seed",
-      now,
-    ]);
-  }
   await store.query(
     "INSERT INTO boards (id, title, owner_id, rev, created_at, updated_at) VALUES ($1, $2, $3, $4, $5, $6)",
     [BOARD, "Present Simple", TEACHER.id, 0, now, now],

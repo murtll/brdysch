@@ -18,6 +18,7 @@ export default defineConfig({
     proxy: {
       "/api": { target: API, changeOrigin: false },
       "/uploads": { target: API, changeOrigin: false },
+      "/avatars": { target: API, changeOrigin: false },
       "/socket.io": { target: API, ws: true, changeOrigin: false },
     },
   },

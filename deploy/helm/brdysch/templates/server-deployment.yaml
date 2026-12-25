@@ -59,10 +59,10 @@ spec:
               value: production
             - name: PORT
               value: "3000"
-            - name: COOKIE_SECURE
-              value: {{ .Values.server.cookieSecure | quote }}
-            - name: SESSION_TTL_DAYS
-              value: {{ .Values.server.sessionTtlDays | quote }}
+            - name: ID_SERVICE_URL
+              value: {{ .Values.server.idServiceUrl | quote }}
+            - name: ID_PUBLIC_URL
+              value: {{ .Values.server.idPublicUrl | quote }}
             - name: TSX_DISABLE_CACHE
               value: "1"
             {{- if .Values.server.redis.url }}

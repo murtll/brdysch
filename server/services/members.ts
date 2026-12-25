@@ -1,10 +1,18 @@
 import { can, isInvitableRole } from "../../shared/permissions";
-import type { InviteRole, Membership } from "../../shared/types";
+import type { InviteRole, MemberSummary, Membership } from "../../shared/types";
+import { fetchIdUser, fetchIdUsersBatch, lookupIdUserByEmail } from "../auth/idClient";
+import { toPublicUser } from "../auth/session";
 import { findBoard } from "../db/boards";
-import { deleteMemberRow, findMembership, getMemberRole, insertMember, updateMemberRoleRow } from "../db/members";
-import { findUserByEmail } from "../db/users";
-import { fail } from "../lib/errors";
-import type { Fail } from "../lib/errors";
+import {
+  deleteMemberRow,
+  findMembershipRow,
+  getMemberRole,
+  insertMember,
+  listMemberRows,
+  updateMemberRoleRow,
+} from "../db/members";
+import { getSidebarPosition } from "../db/userPreferences";
+import { fail, type Fail } from "../lib/errors";
 
 export async function addMemberByEmail(
   actorId: string,
@@ -15,12 +23,16 @@ export async function addMemberByEmail(
   if (!(await findBoard(boardId))) return fail("not_found");
   if (!can(await getMemberRole(boardId, actorId), "member:manage")) return fail("forbidden");
   if (!isInvitableRole(role)) return fail("validation_error");
-  const user = await findUserByEmail(email);
-  if (!user) return fail("not_found");
-  if ((await getMemberRole(boardId, user.id)) !== null) return fail("already_member");
+  const idUser = await lookupIdUserByEmail(email.trim().toLowerCase());
+  if (!idUser) return fail("not_found");
+  if ((await getMemberRole(boardId, idUser.id)) !== null) return fail("already_member");
   const createdAt = Date.now();
-  await insertMember(boardId, user.id, role, createdAt);
-  return { ok: true, member: { boardId, userId: user.id, role, createdAt, user } };
+  await insertMember(boardId, idUser.id, role, createdAt);
+  const sidebarPosition = await getSidebarPosition(idUser.id);
+  return {
+    ok: true,
+    member: { boardId, userId: idUser.id, role, createdAt, user: toPublicUser(idUser, sidebarPosition) },
+  };
 }
 
 export async function changeMemberRole(
@@ -33,11 +45,17 @@ export async function changeMemberRole(
   if (!board) return fail("not_found");
   if (!can(await getMemberRole(boardId, actorId), "member:manage")) return fail("forbidden");
   if (!isInvitableRole(role)) return fail("validation_error");
-  const membership = await findMembership(boardId, userId);
-  if (!membership) return fail("not_found");
+  const row = await findMembershipRow(boardId, userId);
+  if (!row) return fail("not_found");
   if (board.ownerId === userId) return fail("conflict");
+  const idUser = await fetchIdUser(userId);
+  if (!idUser) return fail("not_found");
   await updateMemberRoleRow(boardId, userId, role);
-  return { ok: true, member: { ...membership, role } };
+  const sidebarPosition = await getSidebarPosition(userId);
+  return {
+    ok: true,
+    member: { ...row, role, user: toPublicUser(idUser, sidebarPosition) },
+  };
 }
 
 export async function removeMember(actorId: string, boardId: string, userId: string): Promise<{ ok: true } | Fail> {
@@ -49,4 +67,19 @@ export async function removeMember(actorId: string, boardId: string, userId: str
   if (board.ownerId === userId) return fail("conflict");
   await deleteMemberRow(boardId, userId);
   return { ok: true };
+}
+
+export async function listMembers(boardId: string): Promise<MemberSummary[]> {
+  const rows = await listMemberRows(boardId);
+  const users = await fetchIdUsersBatch(rows.map((r) => r.userId));
+  return rows.map((row) => {
+    const u = users.get(row.userId);
+    return {
+      userId: row.userId,
+      role: row.role,
+      name: u?.name ?? "Unknown user",
+      email: u?.email ?? "",
+      avatarUrl: u?.avatarUrl ?? null,
+    };
+  });
 }

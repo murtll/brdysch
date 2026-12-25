@@ -1,14 +1,10 @@
 import { buildApp } from "./app";
-import { startSessionSweeper } from "./auth/session";
 import { config } from "./lib/config";
-import { logMailMode } from "./lib/mailer";
 import { closeRedis } from "./lib/redis";
 import { closeIo, createIo } from "./realtime/io";
 import { closePresence } from "./realtime/presence";
 
 const app = await buildApp();
-logMailMode();
-startSessionSweeper();
 createIo(app);
 
 try {

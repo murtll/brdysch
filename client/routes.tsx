@@ -1,22 +1,24 @@
-import type { ReactNode } from "react";
-import { Navigate, Route, Routes, useLocation } from "react-router-dom";
+import { useEffect, type ReactNode } from "react";
+import { Navigate, Route, Routes } from "react-router-dom";
 import { FullPageSpinner } from "@/components/Spinner";
-import { AccountPage } from "@/pages/AccountPage";
 import { BoardPage } from "@/pages/BoardPage";
 import { BoardsPage } from "@/pages/BoardsPage";
 import { InvitePage } from "@/pages/InvitePage";
-import { LoginPage } from "@/pages/LoginPage";
-import { RegisterPage } from "@/pages/RegisterPage";
 import { useAuthStore } from "@/store/authStore";
 
 function RequireAuth({ children }: { children: ReactNode }) {
   const status = useAuthStore((s) => s.status);
-  const location = useLocation();
+  const idUrl = useAuthStore((s) => s.idUrl);
+
+  useEffect(() => {
+    if (status === "anonymous" && idUrl) {
+      window.location.assign(`${idUrl}/login?next=${encodeURIComponent(window.location.href)}`);
+    }
+  }, [status, idUrl]);
 
   if (status === "unknown") return <FullPageSpinner label="Checking your session" />;
   if (status === "anonymous") {
-    const next = encodeURIComponent(`${location.pathname}${location.search}`);
-    return <Navigate to={`/login?next=${next}`} replace />;
+    return <FullPageSpinner label="Redirecting to Brdysch ID" />;
   }
   return <>{children}</>;
 }
@@ -24,8 +26,6 @@ function RequireAuth({ children }: { children: ReactNode }) {
 export function AppRoutes() {
   return (
     <Routes>
-      <Route path="/login" element={<LoginPage />} />
-      <Route path="/register" element={<RegisterPage />} />
       <Route path="/invite/:token" element={<InvitePage />} />
       <Route path="/" element={<Navigate to="/boards" replace />} />
       <Route
@@ -33,14 +33,6 @@ export function AppRoutes() {
         element={
           <RequireAuth>
             <BoardsPage />
-          </RequireAuth>
-        }
-      />
-      <Route
-        path="/account"
-        element={
-          <RequireAuth>
-            <AccountPage />
           </RequireAuth>
         }
       />
