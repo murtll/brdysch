@@ -1,11 +1,9 @@
-import { screenToWorld, type Vec2 } from "@shared/canvas";
 import { isElementLocked } from "@shared/elements";
 import { can } from "@shared/permissions";
 import { readRichText, toggleWholeTextStyle, type TextStyle } from "@shared/richtext";
 import { useEffect } from "react";
 import { useBoardStore } from "@/store/boardStore";
 import { useUiStore } from "@/store/uiStore";
-import { surfaceOrigin, useViewportStore, viewportCenter } from "@/store/viewportStore";
 
 function isTypingTarget(target: EventTarget | null): boolean {
   if (!(target instanceof HTMLElement)) return false;
@@ -14,24 +12,12 @@ function isTypingTarget(target: EventTarget | null): boolean {
   return tag === "INPUT" || tag === "TEXTAREA" || tag === "SELECT";
 }
 
-/** Client coords → world coords, discounting the chrome offset of the canvas surface. */
-function worldAtPointer(clientX: number, clientY: number): Vec2 {
-  const origin = surfaceOrigin();
-  return screenToWorld(useViewportStore.getState(), clientX - origin.x, clientY - origin.y);
-}
-
 /**
  * Board keyboard shortcuts (§9). Inert while an input/textarea/select has focus.
- * Zoom keys `+`/`-`/`0` and Space-pan belong to the canvas viewport controls.
+ * Zoom keys `+`/`-`/`0` and Space-pan belong to the canvas viewport controls; paste lives in `useBoardPaste`.
  */
 export function useKeyboardShortcuts(): void {
   useEffect(() => {
-    let pointer: Vec2 | null = null;
-
-    const onPointerMove = (event: PointerEvent) => {
-      pointer = worldAtPointer(event.clientX, event.clientY);
-    };
-
     const onKeyDown = (event: KeyboardEvent) => {
       if (event.defaultPrevented || isTypingTarget(event.target)) return;
       const board = useBoardStore.getState();
@@ -50,16 +36,6 @@ export function useKeyboardShortcuts(): void {
           case "c":
             board.copySelected();
             return;
-          case "v": {
-            event.preventDefault();
-            if (pointer) {
-              board.pasteAt(pointer);
-            } else {
-              const center = viewportCenter();
-              board.pasteAt(screenToWorld(useViewportStore.getState(), center.x, center.y));
-            }
-            return;
-          }
           case "d":
             event.preventDefault();
             board.duplicateSelected();
@@ -153,10 +129,8 @@ export function useKeyboardShortcuts(): void {
       }
     };
 
-    window.addEventListener("pointermove", onPointerMove, { passive: true });
     window.addEventListener("keydown", onKeyDown);
     return () => {
-      window.removeEventListener("pointermove", onPointerMove);
       window.removeEventListener("keydown", onKeyDown);
     };
   }, []);

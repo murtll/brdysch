@@ -5,7 +5,7 @@ Miro-style infinite board, TypeScript end-to-end, self-hosted single process. Sh
 ## What it does
 
 - **Infinite canvas** — pan/zoom 10 %–400 % (wheel, ctrl+wheel, `+`/`-`/`0`, Fit), 8 px snap with `Alt` override, marquee/shift select, multi-move, 8-handle resize, z-order, copy/paste/duplicate.
-- **Elements** — sticky, text, rect/ellipse/triangle/diamond, arrow, freehand, image, audio, video.
+- **Elements** — sticky, text, rect/ellipse/triangle/diamond, arrow, freehand, image, audio, video. Paste a screenshot or copied image straight from the system clipboard (Ctrl/Cmd+V) and it uploads and lands centred under the cursor.
 - **Audio/video** — upload (≤200 MB) or record in-browser (mic / webcam). Native controls; starting one media element pauses the rest.
 - **Interactive widgets** — multiple-choice quiz, flashcards, spinning wheel, matching pairs, word scramble, fill the gaps, countdown timer. Widgets are live as soon as they are placed (no Start button); every participant, teachers included, uses the same inline view, while reset/edits are teacher-only and state changes run server-side.
 - **Board management** — board settings (bottom of the left toolbar) and the kebab menu on each `/boards` card offer Duplicate (creates `<Board name> Copy <n>` with copied elements and uploads, shows a toast linking to the copy) and Delete (confirmation; the board is soft-deleted via `boards.deleted_at` and disappears from lists and access without losing its rows or files). The New board dialog can also create a board and open an import immediately.

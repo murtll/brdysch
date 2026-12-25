@@ -11,6 +11,7 @@ import { ShareDialog } from "@/chrome/ShareDialog";
 import { Toolbar } from "@/chrome/Toolbar";
 import { TopBar } from "@/chrome/TopBar";
 import { ZoomControls } from "@/chrome/ZoomControls";
+import { useBoardPaste } from "@/hooks/useBoardPaste";
 import { useKeyboardShortcuts } from "@/hooks/useKeyboardShortcuts";
 import { ImportDialog } from "@/import/ImportDialog";
 import { MediaDialog } from "@/media/MediaDialog";
@@ -37,6 +38,7 @@ export function BoardPage() {
 
   useBoardSocket(boardId.length > 0 ? boardId : null);
   useKeyboardShortcuts();
+  useBoardPaste();
 
   useEffect(() => {
     fitted.current = false;

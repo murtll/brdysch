@@ -20,6 +20,16 @@ export interface MediaUploadMeta {
   onProgress?: (fraction: number, loaded: number, total: number) => void;
 }
 
+export function uploadErrorMessage(error: unknown): string {
+  if (error instanceof MediaUploadError) {
+    if (error.code === "upload_too_large") return "File is larger than 200 MB";
+    if (error.code === "unsupported_media_type") return "That file type is not supported";
+    return error.message;
+  }
+  if (error instanceof Error && error.message.length > 0) return error.message;
+  return "Upload failed";
+}
+
 export async function uploadMedia(boardId: Id, blob: Blob, meta: MediaUploadMeta): Promise<Upload> {
   if (blob.size > MAX_UPLOAD_BYTES) {
     throw new MediaUploadError("upload_too_large", "File is larger than 200 MB");

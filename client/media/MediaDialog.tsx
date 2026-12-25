@@ -5,7 +5,7 @@ import { MAX_UPLOAD_BYTES } from "@shared/constants";
 import { can } from "@shared/permissions";
 import type { Id, Upload, UploadKind } from "@shared/types";
 import { formatDuration } from "@shared/widgets";
-import { MediaUploadError, measureImageSize, measureMediaDuration, uploadMedia } from "@/media/uploadMedia";
+import { measureImageSize, measureMediaDuration, uploadErrorMessage, uploadMedia } from "@/media/uploadMedia";
 import { useMediaRecorder } from "@/media/useMediaRecorder";
 import { useBoardStore } from "@/store/boardStore";
 import { useUiStore } from "@/store/uiStore";
@@ -32,16 +32,6 @@ const KIND_LABEL: Record<UploadKind, string> = {
 function titleFor(kind: UploadKind, mode: "upload" | "record"): string {
   if (mode === "record") return kind === "audio" ? "Record audio" : "Record webcam";
   return `Add ${KIND_LABEL[kind]}`;
-}
-
-function uploadErrorMessage(error: unknown): string {
-  if (error instanceof MediaUploadError) {
-    if (error.code === "upload_too_large") return "File is larger than 200 MB";
-    if (error.code === "unsupported_media_type") return "That file type is not supported";
-    return error.message;
-  }
-  if (error instanceof Error && error.message.length > 0) return error.message;
-  return "Upload failed";
 }
 
 function recordingFilename(kind: "audio" | "video", mimeType: string): string {
