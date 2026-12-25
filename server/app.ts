@@ -12,7 +12,7 @@ import { applyMigrations } from "./db/index";
 import { CLIENT_DIST_DIR, config, isProduction } from "./lib/config";
 import { ApiError } from "./lib/errors";
 import { ensureBucket } from "./lib/objectStore";
-import { accountRoutes, avatarAssetRoutes } from "./routes/account";
+import { accountRoutes, avatarAssetRoutes, internalAccountRoutes } from "./routes/account";
 import { authRoutes } from "./routes/auth";
 import { boardRoutes } from "./routes/boards";
 import { inviteRoutes } from "./routes/invites";
@@ -24,6 +24,7 @@ const JSON_BODY_LIMIT = 16 * 1024 * 1024;
 
 /** D15: SameSite=Lax cookie plus an Origin/Host check and JSON-only bodies — no CSRF tokens. */
 function csrfGuard(request: FastifyRequest): void {
+  if (request.url.startsWith("/internal/")) return;
   if (request.method === "GET" || request.method === "HEAD" || request.method === "OPTIONS") return;
 
   const origin = request.headers.origin;
@@ -97,7 +98,8 @@ export async function buildApp(): Promise<FastifyInstance> {
       request.url.startsWith("/api") ||
       request.url.startsWith("/uploads") ||
       request.url.startsWith("/avatars") ||
-      request.url.startsWith("/socket.io");
+      request.url.startsWith("/socket.io") ||
+      request.url.startsWith("/internal");
     if (wantsDocument && !reserved && indexHtml !== null) {
       return reply.type("text/html; charset=utf-8").send(indexHtml);
     }
@@ -121,6 +123,7 @@ export async function buildApp(): Promise<FastifyInstance> {
 
   await app.register(uploadAssetRoutes);
   await app.register(avatarAssetRoutes);
+  await app.register(internalAccountRoutes);
 
   return app;
 }

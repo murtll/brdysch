@@ -6,15 +6,11 @@ const TABLE_NAMES = [
   "board_members",
   "boards",
   "elements",
-  "email_change_codes",
-  "email_verification_codes",
   "invites",
   "kysely_migration",
   "kysely_migration_lock",
-  "sessions",
   "uploads",
-  "user_identities",
-  "users",
+  "user_preferences",
   "widget_responses",
 ];
 
@@ -52,6 +48,7 @@ describe("migrations", () => {
       "0004_user_sidebar_position",
       "0005_theme_and_board_background",
       "0006_element_groups",
+      "0007_external_id_auth",
     ]);
   });
 
@@ -66,13 +63,6 @@ describe("migrations", () => {
 
 describe("rev helpers", () => {
   async function createBoard(id: string): Promise<void> {
-    await store.query("INSERT INTO users (id, email, name, password_hash, created_at) VALUES ($1, $2, $3, $4, $5)", [
-      `user-${id}`,
-      `${id}@example.com`,
-      id,
-      "hash",
-      1,
-    ]);
     await store.query(
       "INSERT INTO boards (id, title, owner_id, rev, created_at, updated_at) VALUES ($1, $2, $3, 0, $4, $5)",
       [id, id, `user-${id}`, 1, 1],

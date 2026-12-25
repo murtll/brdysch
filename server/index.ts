@@ -1,12 +1,8 @@
 import { buildApp } from "./app";
-import { startSessionSweeper } from "./auth/session";
 import { config } from "./lib/config";
-import { logMailMode } from "./lib/mailer";
 import { createIo, registerBoardSocket } from "./realtime/io";
 
 const app = await buildApp();
-logMailMode();
-startSessionSweeper();
 const io = createIo(app);
 registerBoardSocket(io);
 

@@ -46,22 +46,8 @@ services:
     environment:
       DATABASE_URL: postgres://postgres:postgres@db:5432/brdysch
       PORT: 3000
-      COOKIE_SECURE: "false"
-      S3_ENDPOINT: http://rustfs:9000
-      S3_REGION: us-east-1
-      S3_BUCKET: brdysch-uploads
-      S3_ACCESS_KEY: ${S3_ACCESS_KEY:-rustfsadmin}
-      S3_SECRET_KEY: ${S3_SECRET_KEY:-rustfsadmin}
-      S3_FORCE_PATH_STYLE: "true"
-      SMTP_HOST: ${SMTP_HOST:-}
-      SMTP_PORT: ${SMTP_PORT:-587}
-      SMTP_SECURE: ${SMTP_SECURE:-false}
-      SMTP_USER: ${SMTP_USER:-}
-      SMTP_PASS: ${SMTP_PASS:-}
-      SMTP_FROM: ${SMTP_FROM:-Brdysch <no-reply@brdysch.local>}
-      GOOGLE_CLIENT_ID: ${GOOGLE_CLIENT_ID:-}
-      GOOGLE_CLIENT_SECRET: ${GOOGLE_CLIENT_SECRET:-}
-      GOOGLE_REDIRECT_URI: ${GOOGLE_REDIRECT_URI:-}
+      ID_SERVICE_URL: ${ID_SERVICE_URL:-http://host.docker.internal:3002}
+      ID_PUBLIC_URL: ${ID_PUBLIC_URL:-http://localhost:5175}
     expose:
       - "3000"
 

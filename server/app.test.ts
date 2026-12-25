@@ -16,14 +16,73 @@ const ioBridge = vi.hoisted(() => ({
 
 vi.mock("./realtime/io", () => ioBridge);
 
-// Email is external: capture what would be sent so tests can read the confirmation code.
-const mailer = vi.hoisted(() => ({
-  sendMail: vi.fn<(message: { to: string; subject: string; text: string }) => Promise<void>>(async () => undefined),
+const idMock = vi.hoisted(() => {
+  const byToken = new Map<
+    string,
+    { id: string; email: string; name: string; avatarUrl: string | null; theme: "light" | "dark"; createdAt: number; renewNext?: boolean }
+  >();
+  const byId = new Map<
+    string,
+    { id: string; email: string; name: string; avatarUrl: string | null; theme: "light" | "dark"; createdAt: number; renewNext?: boolean }
+  >();
+  let seq = 0;
+  return {
+    byToken,
+    byId,
+    create(email: string, name: string) {
+      seq++;
+      const id = `u-app-${seq}`;
+      const token = `tok-app-${seq}`;
+      const user = { id, email: email.toLowerCase(), name, avatarUrl: null, theme: "light" as const, createdAt: Date.now() };
+      byToken.set(token, user);
+      byId.set(id, user);
+      return { cookie: `sid=${token}`, id, token };
+    },
+  };
+});
+
+vi.mock("./auth/idClient", () => ({
+  resolveIdSession: async (cookieHeader: string | undefined) => {
+    const match = cookieHeader ? /sid=([^;]+)/.exec(cookieHeader) : null;
+    const token = match?.[1];
+    if (!token) return null;
+    const user = idMock.byToken.get(token);
+    if (!user) return null;
+    if (user.renewNext) {
+      user.renewNext = false;
+      return { user, setCookie: `sid=${token}; Path=/; Max-Age=2592000; HttpOnly; SameSite=Lax` };
+    }
+    return { user };
+  },
+  logoutIdSession: async (cookieHeader: string | undefined) => {
+    const match = cookieHeader ? /sid=([^;]+)/.exec(cookieHeader) : null;
+    if (match?.[1]) idMock.byToken.delete(match[1]);
+    return "sid=; Path=/; Expires=Thu, 01 Jan 1970 00:00:00 GMT; Max-Age=0; HttpOnly; SameSite=Lax";
+  },
+  fetchIdUser: async (userId: string) => idMock.byId.get(userId) ?? null,
+  fetchIdUsersBatch: async (ids: readonly string[]) => {
+    const map = new Map();
+    for (const id of ids) {
+      const u = idMock.byId.get(id);
+      if (u) map.set(id, u);
+    }
+    return map;
+  },
+  lookupIdUserByEmail: async (email: string) => {
+    const norm = email.trim().toLowerCase();
+    for (const u of idMock.byId.values()) {
+      if (u.email === norm) return u;
+    }
+    return null;
+  },
+  updateIdTheme: async (userId: string, theme: "light" | "dark") => {
+    const u = idMock.byId.get(userId);
+    if (!u) throw new Error("not found");
+    u.theme = theme;
+    return u;
+  },
+  openIdAvatar: async () => null,
 }));
-
-vi.mock("./lib/mailer", () => mailer);
-
-type InjectResponse = Awaited<ReturnType<FastifyInstance["inject"]>>;
 
 const PNG_1PX = Buffer.from(
   "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg==",
@@ -43,41 +102,9 @@ const state: { ownerCookie: string; ownerId: string; viewerCookie: string; viewe
   boardId: "",
 };
 
-function sidCookie(response: InjectResponse): string {
-  const header = response.headers["set-cookie"];
-  const values = Array.isArray(header) ? header : [header];
-  const cookie = values.find((value) => typeof value === "string" && value.startsWith("sid="));
-  if (typeof cookie !== "string") throw new Error("expected a sid cookie");
-  return cookie.split(";")[0] ?? "";
-}
-
-function lastCodeFor(email: string): string {
-  const message = [...mailer.sendMail.mock.calls].reverse().find(([sent]) => sent.to === email)?.[0];
-  if (!message) throw new Error(`no confirmation mail sent to ${email}`);
-  const match = /\b(\d{6})\b/.exec(message.text);
-  if (!match?.[1]) throw new Error("confirmation mail has no code");
-  return match[1];
-}
-
-async function verifyLastCode(email: string): Promise<InjectResponse> {
-  return app.inject({
-    method: "POST",
-    url: "/api/auth/verify-email",
-    payload: { email, code: lastCodeFor(email) },
-  });
-}
-
-async function register(email: string, name: string, password: string): Promise<{ cookie: string; id: string }> {
-  const response = await app.inject({
-    method: "POST",
-    url: "/api/auth/register",
-    payload: { email, name, password },
-  });
-  expect(response.statusCode).toBe(201);
-  const verified = await verifyLastCode(email);
-  expect(verified.statusCode).toBe(200);
-  const body = verified.json() as { user: { id: string } };
-  return { cookie: sidCookie(verified), id: body.user.id };
+async function register(email: string, name: string, _password: string): Promise<{ cookie: string; id: string }> {
+  const created = idMock.create(email, name);
+  return { cookie: created.cookie, id: created.id };
 }
 
 function multipartBody(
@@ -125,145 +152,13 @@ describe("server app", () => {
     expect(response.json()).toEqual({ ok: true });
   });
 
-  it("registers a user, requires the emailed code, then issues a session cookie", async () => {
-    mailer.sendMail.mockClear();
-    const response = await app.inject({
-      method: "POST",
-      url: "/api/auth/register",
-      payload: { email: "Teacher@Example.com", name: "Ms. Rivera", password: "teach1234" },
-    });
-    expect(response.statusCode).toBe(201);
-    const body = response.json() as { user: { email: string; name: string }; verificationRequired: boolean };
-    expect(body.user.email).toBe("teacher@example.com");
-    expect(body.user.name).toBe("Ms. Rivera");
-    expect(body.verificationRequired).toBe(true);
-    // No session until the address is confirmed.
-    expect(response.headers["set-cookie"]).toBeUndefined();
-    expect(mailer.sendMail).toHaveBeenCalledTimes(1);
-
-    const blocked = await app.inject({
-      method: "POST",
-      url: "/api/auth/login",
-      payload: { email: "teacher@example.com", password: "teach1234" },
-    });
-    expect(blocked.statusCode).toBe(403);
-    expect(blocked.json()).toMatchObject({ error: { code: "email_not_verified" } });
-    expect(blocked.headers["set-cookie"]).toBeUndefined();
-
-    const code = lastCodeFor("teacher@example.com");
-    // The plaintext code is never stored, only its hash.
-    const stored = await store.query<{ code_hash: string }>("SELECT code_hash FROM email_verification_codes");
-    expect(stored).toHaveLength(1);
-    expect(stored[0]?.code_hash).not.toContain(code);
-    expect(stored[0]?.code_hash).toMatch(/^[0-9a-f]{64}$/);
-
-    const wrong = await app.inject({
-      method: "POST",
-      url: "/api/auth/verify-email",
-      payload: { email: "teacher@example.com", code: code === "000000" ? "111111" : "000000" },
-    });
-    expect(wrong.statusCode).toBe(400);
-    expect(wrong.json()).toMatchObject({ error: { code: "verification_invalid" } });
-
-    const verified = await app.inject({
-      method: "POST",
-      url: "/api/auth/verify-email",
-      payload: { email: "teacher@example.com", code },
-    });
-    expect(verified.statusCode).toBe(200);
-    const rawCookie = String(verified.headers["set-cookie"]);
-    expect(rawCookie).toContain("sid=");
-    expect(rawCookie).toContain("HttpOnly");
-    expect(rawCookie).toContain("SameSite=Lax");
-
-    state.ownerCookie = sidCookie(verified);
-    state.ownerId = (verified.json() as { user: { id: string } }).user.id;
-
-    const afterVerify = await app.inject({
-      method: "POST",
-      url: "/api/auth/login",
-      payload: { email: "teacher@example.com", password: "teach1234" },
-    });
-    expect(afterVerify.statusCode).toBe(200);
-    expect(sidCookie(afterVerify)).toContain("sid=");
-  });
-
-  it("rejects an expired code and a code after too many wrong attempts", async () => {
-    const email = "codes@example.com";
-    const registered = await app.inject({
-      method: "POST",
-      url: "/api/auth/register",
-      payload: { email, name: "Code Tester", password: "teach1234" },
-    });
-    expect(registered.statusCode).toBe(201);
-    const code = lastCodeFor(email);
-
-    await store.query("UPDATE email_verification_codes SET expires_at = $1", [Date.now() - 1]);
-    const expired = await app.inject({
-      method: "POST",
-      url: "/api/auth/verify-email",
-      payload: { email, code },
-    });
-    expect(expired.statusCode).toBe(410);
-    expect(expired.json()).toMatchObject({ error: { code: "verification_expired" } });
-
-    // Request a fresh code (bypassing the resend cooldown by backdating the last send).
-    await store.query("UPDATE email_verification_codes SET sent_at = $1", [Date.now() - 2 * 60 * 1000]);
-    mailer.sendMail.mockClear();
-    const resent = await app.inject({ method: "POST", url: "/api/auth/resend-verification", payload: { email } });
-    expect(resent.statusCode).toBe(204);
-    expect(mailer.sendMail).toHaveBeenCalledTimes(1);
-    const fresh = lastCodeFor(email);
-
-    const wrongCode = fresh === "000000" ? "111111" : "000000";
-    for (let attempt = 0; attempt < 6; attempt += 1) {
-      await app.inject({ method: "POST", url: "/api/auth/verify-email", payload: { email, code: wrongCode } });
-    }
-    const exhausted = await app.inject({
-      method: "POST",
-      url: "/api/auth/verify-email",
-      payload: { email, code: fresh },
-    });
-    expect(exhausted.statusCode).toBe(400);
-    expect(exhausted.json()).toMatchObject({ error: { code: "verification_invalid" } });
-  });
-
-  it("resend is a silent no-op for unknown and verified accounts", async () => {
-    mailer.sendMail.mockClear();
-    const unknown = await app.inject({
-      method: "POST",
-      url: "/api/auth/resend-verification",
-      payload: { email: "nobody-here@example.com" },
-    });
-    expect(unknown.statusCode).toBe(204);
-
-    const verified = await app.inject({
-      method: "POST",
-      url: "/api/auth/resend-verification",
-      payload: { email: "teacher@example.com" },
-    });
-    expect(verified.statusCode).toBe(204);
-    expect(mailer.sendMail).not.toHaveBeenCalled();
-  });
-
-  it("rejects a duplicate email with email_taken", async () => {
-    const response = await app.inject({
-      method: "POST",
-      url: "/api/auth/register",
-      payload: { email: "teacher@example.com", name: "Someone Else", password: "teach1234" },
-    });
-    expect(response.statusCode).toBe(409);
-    expect(response.json()).toMatchObject({ error: { code: "email_taken" } });
-  });
-
-  it("rejects a wrong password with invalid_credentials", async () => {
-    const response = await app.inject({
-      method: "POST",
-      url: "/api/auth/login",
-      payload: { email: "teacher@example.com", password: "wrong-password" },
-    });
-    expect(response.statusCode).toBe(401);
-    expect(response.json()).toMatchObject({ error: { code: "invalid_credentials" } });
+  it("resolves the session from brdysch-id for /auth/me", async () => {
+    const owner = await register("teacher@example.com", "Ms. Rivera", "teach1234");
+    state.ownerCookie = owner.cookie;
+    state.ownerId = owner.id;
+    const cfg = await app.inject({ method: "GET", url: "/api/config" });
+    expect(cfg.statusCode).toBe(200);
+    expect(typeof cfg.json().idUrl).toBe("string");
   });
 
   it("guards /auth/me behind the session cookie", async () => {
@@ -280,38 +175,18 @@ describe("server app", () => {
     expect((authenticated.json() as { user: { email: string } }).user.email).toBe("teacher@example.com");
   });
 
-  it("re-sends the session cookie when the sliding renewal extends the row", async () => {
+  it("forwards Set-Cookie when brdysch-id renews a sliding session", async () => {
     const session = await register("slide-test@example.com", "Sliding Tester", "teach1234");
     const token = session.cookie.split("=")[1] ?? "";
-
-    // Fresh session (30 days left): no renewal, no Set-Cookie on a plain read.
     const fresh = await app.inject({ method: "GET", url: "/api/auth/me", headers: { cookie: session.cookie } });
     expect(fresh.statusCode).toBe(200);
     expect(fresh.headers["set-cookie"]).toBeUndefined();
 
-    // Move the row inside the 15-day renewal window; the next request must slide both row and cookie.
-    const soon = Date.now() + 5 * 24 * 60 * 60 * 1000;
-    await store.query("UPDATE sessions SET expires_at = $1 WHERE token_hash = $2", [
-      soon,
-      (await import("./auth/session")).hashToken(token),
-    ]);
+    idMock.byToken.get(token)!.renewNext = true;
     const renewed = await app.inject({ method: "GET", url: "/api/boards", headers: { cookie: session.cookie } });
     expect(renewed.statusCode).toBe(200);
     const setCookie = String(renewed.headers["set-cookie"] ?? "");
     expect(setCookie).toContain(`sid=${token}`);
-    expect(setCookie).toContain(`Max-Age=${30 * 24 * 60 * 60}`);
-    expect(setCookie.toLowerCase()).toContain("httponly");
-    expect(setCookie.toLowerCase()).toContain("samesite=lax");
-
-    // The row was extended too, so the next request within the window does not re-send again.
-    const row = await store.query<{ expires_at: string | number }>(
-      "SELECT expires_at FROM sessions WHERE token_hash = $1",
-      [(await import("./auth/session")).hashToken(token)],
-    );
-    expect(Number(row[0]?.expires_at)).toBeGreaterThan(soon + 20 * 24 * 60 * 60 * 1000);
-    const again = await app.inject({ method: "GET", url: "/api/auth/me", headers: { cookie: session.cookie } });
-    expect(again.statusCode).toBe(200);
-    expect(again.headers["set-cookie"]).toBeUndefined();
   });
 
   it("revokes the session and clears the cookie on logout, and is idempotent", async () => {
@@ -724,25 +599,6 @@ describe("server app", () => {
     expect(anonymousHead.statusCode).toBe(401);
   });
 
-  it("rate limits failed logins by socket address even when X-Forwarded-For rotates", async () => {
-    const statuses: number[] = [];
-    let last: unknown = null;
-    for (let attempt = 0; attempt < 11; attempt += 1) {
-      const response = await app.inject({
-        method: "POST",
-        url: "/api/auth/login",
-        headers: { "x-forwarded-for": `203.0.113.${attempt}` },
-        payload: { email: "bruteforce@example.com", password: "wrong-password" },
-      });
-      statuses.push(response.statusCode);
-      last = response.json();
-    }
-
-    expect(statuses.slice(0, 10)).toEqual(Array.from({ length: 10 }, () => 401));
-    expect(statuses[10]).toBe(429);
-    expect(last).toMatchObject({ error: { code: "too_many_attempts" } });
-  });
-
   it("accepts a shape with fill or stroke switched off and stores the flags", async () => {
     const response = await app.inject({
       method: "POST",
@@ -977,9 +833,6 @@ describe("server app", () => {
 
   it("rejects malformed route payloads with validation_error via TypeBox schemas", async () => {
     const cases: { url: string; payload: unknown; cookie: string }[] = [
-      { url: "/api/auth/login", payload: { email: "a@b.c" }, cookie: "" },
-      { url: "/api/auth/register", payload: { email: "a@b.c", name: "X" }, cookie: "" },
-      { url: "/api/auth/verify-email", payload: { email: "a@b.c" }, cookie: "" },
       { url: "/api/boards", payload: { title: "" }, cookie: state.ownerCookie },
       { url: "/api/boards", payload: {}, cookie: state.ownerCookie },
       { url: "/api/boards", payload: { title: 123 }, cookie: state.ownerCookie },

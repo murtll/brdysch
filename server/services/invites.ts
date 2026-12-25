@@ -2,6 +2,7 @@ import { createHash, randomBytes } from "node:crypto";
 import { inviteMaxUses, isInviteUsable, isValidInviteToken } from "../../shared/invite";
 import { can, isInvitableRole } from "../../shared/permissions";
 import type { Board, Invite, InvitePreview, InviteRole, Role } from "../../shared/types";
+import { fetchIdUser, lookupIdUserByEmail } from "../auth/idClient";
 import { findBoard } from "../db/boards";
 import { withTransaction } from "../db/index";
 import {
@@ -13,16 +14,13 @@ import {
   revokeInviteRow,
 } from "../db/invites";
 import { getMemberRole, insertMember } from "../db/members";
-import { findUserByEmail, findUserById, normalizeEmail } from "../db/users";
-import { fail } from "../lib/errors";
-import type { Fail } from "../lib/errors";
+import { fail, type Fail } from "../lib/errors";
 import { newId } from "../lib/ids";
 
 function hashInviteToken(token: string): string {
   return createHash("sha256").update(token).digest("hex");
 }
 
-/** Token → usable invite + board, or the matching §7 error code. */
 async function loadUsableInvite(token: string): Promise<{ ok: true; invite: Invite; board: Board } | Fail> {
   if (!isValidInviteToken(token)) return fail("invite_invalid");
   const invite = await findInviteByTokenHash(hashInviteToken(token));
@@ -45,10 +43,10 @@ export async function createInvite(
   if (!can(await getMemberRole(boardId, actorId), "invite:manage")) return fail("forbidden");
   if (!isInvitableRole(input.role)) return fail("validation_error");
 
-  const email = input.email === undefined || input.email === null ? null : normalizeEmail(input.email);
+  const email = input.email === undefined || input.email === null ? null : input.email.trim().toLowerCase();
   if (email !== null) {
     if (email === "") return fail("validation_error");
-    if (!(await findUserByEmail(email))) return fail("not_found");
+    if (!(await lookupIdUserByEmail(email))) return fail("not_found");
   }
 
   const hours = input.expiresInHours ?? null;
@@ -91,12 +89,13 @@ export async function previewInvite(token: string): Promise<{ ok: true; preview:
   const loaded = await loadUsableInvite(token);
   if (!loaded.ok) return loaded;
   const { invite, board } = loaded;
+  const owner = await fetchIdUser(board.ownerId).catch(() => null);
   return {
     ok: true,
     preview: {
       boardId: board.id,
       boardTitle: board.title,
-      inviterName: (await findUserById(board.ownerId))?.name ?? "Board teacher",
+      inviterName: owner?.name ?? "Board teacher",
       role: invite.role,
       email: invite.email,
       expiresAt: invite.expiresAt,
@@ -110,7 +109,7 @@ export async function acceptInvite(userId: string, token: string): Promise<{ ok:
   const { invite, board } = loaded;
 
   if (invite.email !== null) {
-    const user = await findUserByEmail(invite.email);
+    const user = await lookupIdUserByEmail(invite.email);
     if (!user || user.id !== userId) return fail("email_mismatch");
   }
   if ((await getMemberRole(board.id, userId)) !== null) return fail("already_member");

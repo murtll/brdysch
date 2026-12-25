@@ -1,13 +1,11 @@
 import { createHash, randomBytes } from "node:crypto";
 import { WHEEL_DURATION_MS } from "../shared/constants";
 import type { Element } from "../shared/types";
-import { hashPassword } from "../server/auth/password";
 import { insertBoard } from "../server/db/boards";
 import { insertElementRow } from "../server/db/elements";
 import { applyMigrations, closeDb, query, withTransaction } from "../server/db/index";
 import { insertInvite } from "../server/db/invites";
 import { insertMember } from "../server/db/members";
-import { insertUser } from "../server/db/users";
 import { config } from "../server/lib/config";
 import { boardObjectPrefix, deleteObjectsByPrefix } from "../server/lib/objectStore";
 
@@ -232,25 +230,11 @@ await applyMigrations();
 await withTransaction(async (client) => {
   await query("DELETE FROM uploads WHERE user_id = ANY($1::text[])", [[TEACHER.id, STUDENT.id, STUDENT2.id]], client);
   await query("DELETE FROM boards WHERE id = $1", [BOARD_ID], client);
-  await query("DELETE FROM users WHERE email = ANY($1::text[])", [[TEACHER.email, STUDENT.email, STUDENT2.email]], client);
 });
 // Best-effort: drop the seed board's media from object storage; seeding still works without RustFS running.
 await deleteObjectsByPrefix(boardObjectPrefix(BOARD_ID)).catch(() => undefined);
 
 await withTransaction(async (client) => {
-  for (const account of [TEACHER, STUDENT, STUDENT2]) {
-    await insertUser(
-      {
-        id: account.id,
-        email: account.email,
-        name: account.name,
-        passwordHash: hashPassword(account.password),
-        createdAt: NOW,
-        emailVerified: true,
-      },
-      client,
-    );
-  }
   await insertBoard({ id: BOARD_ID, title: "Present Simple — Unit 3", ownerId: TEACHER.id, createdAt: NOW }, client);
   await insertMember(BOARD_ID, TEACHER.id, "teacher", NOW, client);
   await insertMember(BOARD_ID, STUDENT.id, "student", NOW + 1, client);

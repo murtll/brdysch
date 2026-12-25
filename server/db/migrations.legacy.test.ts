@@ -54,6 +54,7 @@ describe("legacy database upgrade", () => {
       "0004_user_sidebar_position",
       "0005_theme_and_board_background",
       "0006_element_groups",
+      "0007_external_id_auth",
     ]);
   });
 

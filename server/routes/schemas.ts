@@ -69,3 +69,5 @@ export const BoardBackgroundBody = Type.Object({
 });
 export const WidgetResponseBody = Type.Object({ kind: Type.String({ minLength: 1 }) });
 export const ElementsBatchBody = Type.Object({ elements: Type.Array(Type.Unknown(), { minItems: 1 }) });
+
+export const UserIdParams = Type.Object({ userId: Type.String({ minLength: 1 }) });

@@ -58,20 +58,6 @@ beforeAll(async () => {
   widgets = await import("./widgets");
 
   const now = Date.now();
-  await store.query("INSERT INTO users (id, email, name, password_hash, created_at) VALUES ($1, $2, $3, $4, $5)", [
-    TEACHER,
-    "teacher@example.com",
-    "Ms. Rivera",
-    "seed",
-    now,
-  ]);
-  await store.query("INSERT INTO users (id, email, name, password_hash, created_at) VALUES ($1, $2, $3, $4, $5)", [
-    STUDENT,
-    "student@example.com",
-    "Alex Chen",
-    "seed",
-    now,
-  ]);
   await store.query(
     "INSERT INTO boards (id, title, owner_id, rev, created_at, updated_at) VALUES ($1, $2, $3, $4, $5, $6)",
     [BOARD, "Present Simple", TEACHER, 0, now, now],

@@ -1,27 +1,12 @@
 // Typed view of the SQL schema for Kysely. Columns mirror server/db/migrations/*.sql; BIGINT columns
 // are declared as number | string because they may arrive either way from pg (row mappers use Number()).
 
-import type { BoardBackground, ElementKind, InviteRole, Role, SidebarPosition, Theme, UploadKind } from "../../shared/types";
+import type { BoardBackground, ElementKind, InviteRole, Role, SidebarPosition, UploadKind } from "../../shared/types";
 
-export interface UsersTable {
-  id: string;
-  email: string;
-  name: string;
-  password_hash: string;
-  email_verified_at: number | string | null;
-  avatar_key: string | null;
-  avatar_updated_at: number | string | null;
-  sidebar_position: SidebarPosition;
-  theme: Theme;
-  created_at: number | string;
-}
-
-export interface SessionsTable {
-  token_hash: string;
+export interface UserPreferencesTable {
   user_id: string;
-  created_at: number | string;
-  expires_at: number | string;
-  user_agent: string | null;
+  sidebar_position: SidebarPosition;
+  updated_at: number | string;
 }
 
 export interface BoardsTable {
@@ -136,17 +121,11 @@ export interface KyselyMigrationLockTable {
 }
 
 export interface Database {
-  users: UsersTable;
-  sessions: SessionsTable;
+  user_preferences: UserPreferencesTable;
   boards: BoardsTable;
   board_members: BoardMembersTable;
   invites: InvitesTable;
   elements: ElementsTable;
   uploads: UploadsTable;
   widget_responses: WidgetResponsesTable;
-  email_change_codes: EmailChangeCodesTable;
-  email_verification_codes: EmailVerificationCodesTable;
-  user_identities: UserIdentitiesTable;
-  kysely_migration: KyselyMigrationTable;
-  kysely_migration_lock: KyselyMigrationLockTable;
 }

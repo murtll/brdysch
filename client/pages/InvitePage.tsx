@@ -12,6 +12,7 @@ import type { InvitePreview } from "@shared/types";
 export function InvitePage() {
   const { token = "" } = useParams<{ token: string }>();
   const authStatus = useAuthStore((s) => s.status);
+  const idUrl = useAuthStore((s) => s.idUrl);
   const navigate = useNavigate();
   const [preview, setPreview] = useState<InvitePreview | null>(null);
   const [state, setState] = useState<"loading" | "ready" | "invalid">("loading");
@@ -75,7 +76,7 @@ export function InvitePage() {
     }
   };
 
-  const next = encodeURIComponent(`/invite/${token}`);
+  const next = encodeURIComponent(window.location.href);
 
   return (
     <main className="relative flex min-h-full items-center justify-center bg-surface-sunken px-4 py-10">
@@ -130,15 +131,15 @@ export function InvitePage() {
           </Button>
         ) : (
           <div className="mt-5 flex flex-col gap-2">
-            <Link
-              to={`/login?next=${next}`}
+            <a
+              href={`${idUrl}/login?next=${next}`}
               className="inline-flex h-9 items-center justify-center rounded-sm bg-accent px-4 text-sm font-medium text-white hover:bg-accent-hover"
             >
               Sign in to accept
-            </Link>
-            <Link to={`/register?next=${next}`} className="text-center text-[13px] font-medium text-accent hover:underline">
+            </a>
+            <a href={`${idUrl}/register?next=${next}`} className="text-center text-[13px] font-medium text-accent hover:underline">
               Create an account
-            </Link>
+            </a>
           </div>
         )}
 

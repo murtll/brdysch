@@ -23,8 +23,8 @@ server:
     tag: ""
     pullPolicy: IfNotPresent
   # Session cookie is Secure by default (NODE_ENV=production); set false only for plain HTTP.
-  cookieSecure: true
-  sessionTtlDays: 30
+  idServiceUrl: http://brdysch-id-server.brdysch-id.svc.cluster.local:3000
+  idPublicUrl: https://id.brdysch.online
   # Extra env vars (for example object storage settings from the S3 branch).
   extraEnv: []
   # extraEnv:
