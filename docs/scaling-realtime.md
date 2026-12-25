@@ -1,14 +1,20 @@
 # Scaling the realtime hot path
 
-Status: proposals for the next stages. Stage 0 (this branch) is implemented; Stage 1 (load test)
-and Stage 2 (Redis adapter) are design-only until measurements justify them.
+Status: Stage 0 (broadcast/query hot path) and Stage 2 (multi-replica over Redis) are implemented;
+Stage 1 (load test) and Stage 3 (in-memory board state) remain design-only until measurements justify
+them. Stage 2 lives in `server/realtime/io.ts` (Redis adapter + cross-node role/revocation events),
+`server/realtime/presence.ts` (`RedisPresenceRegistry`, one hash per board per node with a heartbeat
+TTL), `server/lib/redis.ts` (clients), `server/lib/rateLimit.ts` (Redis sliding window with an
+in-memory fallback) and `deploy/helm/brdysch` (2 replicas, `RollingUpdate`, websocket-only client).
 
 ## Where we are
 
-One server process owns all Socket.IO rooms and `PresenceRegistry`. PostgreSQL is the source of
-truth: `elements` rows with `version` (per element, LWW) and `rev` (per board, monotonic, drives
-resync). The server is stateless apart from in-process rooms/presence/rate limiter, which is why
-`deploy/helm/brdysch/values.yaml` pins `server.replicas: 1`.
+Server processes keep no durable state: PostgreSQL is the source of truth (`elements` rows with
+`version` per element (LWW) and `rev` per board, monotonic, drives resync), uploads live in object
+storage, and Socket.IO rooms/broadcasts, presence and the auth rate limiter are shared through Redis
+(Valkey) when `REDIS_URL` is set. Without `REDIS_URL` the server still runs as one process with the
+in-memory adapter and rate limiter. The chart defaults to 2 replicas with a `RollingUpdate` strategy;
+keep it at 1 when `server.redis.url` is empty.
 
 Stage 0 (done, `perf/hot-path-broadcasts-and-queries`):
 

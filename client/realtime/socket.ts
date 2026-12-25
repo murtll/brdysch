@@ -5,6 +5,8 @@ import { createControlQueue } from "@/realtime/controlQueue";
 
 export const socket: Socket<ServerToClientEvents, ClientToServerEvents> = io({
   path: "/socket.io",
+  // WebSocket only: polling would need sticky sessions across server replicas (the app is online-only).
+  transports: ["websocket"],
   autoConnect: false,
   withCredentials: true,
   reconnection: true,

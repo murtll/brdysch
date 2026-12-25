@@ -27,7 +27,7 @@ import { isInteractiveWidgetAction } from "../../shared/widgets";
 import { createElementAsUser, deleteElementAsUser, updateElementAsUser } from "../services/elements";
 import { applyWidgetControl, getWidgetResponses, submitWidgetResponse } from "../services/widgets";
 import { isStrokeDash } from "../../shared/stroke";
-import { PresenceRegistry, presence as presenceSingleton } from "./presence";
+import { presence as presenceSingleton, type PresenceStore } from "./presence";
 
 export function boardRoom(boardId: Id): string {
   return `board:${boardId}`;
@@ -60,7 +60,7 @@ export interface Deps {
   widgetControl: typeof applyWidgetControl;
   widgetRespond: typeof submitWidgetResponse;
   widgetResponses: typeof getWidgetResponses;
-  presence: PresenceRegistry;
+  presence: PresenceStore;
 }
 
 export const defaultDeps: Deps = {
@@ -148,7 +148,7 @@ async function leaveBoard(sock: SocketLike, deps: Deps): Promise<void> {
   const boardId = sock.data.boardId;
   if (boardId === undefined) return;
   const role = sock.data.role;
-  deps.presence.remove(sock.id);
+  await deps.presence.remove(sock.id);
   // Clear any in-flight stroke so it does not stay frozen on peers after the drawer leaves.
   sock.to(boardRoom(boardId)).emit("presence.draw", { connectionId: sock.id, userId: sock.data.user.id, preview: null });
   sock.to(boardRoom(boardId)).emit("presence.leave", { connectionId: sock.id });
@@ -218,14 +218,14 @@ async function handleJoin(sock: SocketLike, deps: Deps, rawPayload: unknown, raw
   // Peers already know about a connection that never left the room, and re-adding it would reset
   // its cursor and selection.
   if (!alreadyInRoom) {
-    const self = deps.presence.add({
+    const self = await deps.presence.add({
       connectionId: sock.id,
       userId: sock.data.user.id,
       boardId,
       name: sock.data.user.name,
       avatarUrl: sock.data.user.avatarUrl,
     });
-    for (const peer of deps.presence.list(boardId)) {
+    for (const peer of await deps.presence.list(boardId)) {
       if (peer.connectionId === sock.id) continue;
       sock.emit("presence.join", {
         connectionId: peer.connectionId,
@@ -505,16 +505,36 @@ async function handleWidgetRespond(
 
 export type AttachHandlers = (sock: SocketLike, deps?: Deps) => void;
 
+// In-flight async handler work per process. Shutdown drains it before Redis clients are closed,
+// otherwise a disconnect-triggered presence removal/broadcast hits a closed connection.
+const inFlight = new Set<Promise<void>>();
+
+function track(task: Promise<unknown>): Promise<void> {
+  const settled = task.then(
+    () => undefined,
+    () => undefined,
+  );
+  inFlight.add(settled);
+  void settled.then(() => inFlight.delete(settled));
+  // Returned so callers (and tests awaiting a handler) can wait for it; it never rejects.
+  return settled;
+}
+
+/** Resolves once every socket handler started so far (including newly spawned ones) has settled. */
+export async function drainSocketHandlers(): Promise<void> {
+  while (inFlight.size > 0) await Promise.allSettled([...inFlight]);
+}
+
 export const attachHandlers: AttachHandlers = (sock, deps = defaultDeps) => {
-  sock.on("board.join", (payload, ack) => handleJoin(sock, deps, payload, ack));
-  sock.on("board.leave", () => void leaveBoard(sock, deps));
-  sock.on("element.create", (payload, ack) => handleCreate(sock, deps, payload, ack));
-  sock.on("element.update", (payload, ack) => handleUpdate(sock, deps, payload, ack));
-  sock.on("element.delete", (payload, ack) => handleDelete(sock, deps, payload, ack));
+  sock.on("board.join", (payload, ack) => track(handleJoin(sock, deps, payload, ack)));
+  sock.on("board.leave", () => track(leaveBoard(sock, deps)));
+  sock.on("element.create", (payload, ack) => track(handleCreate(sock, deps, payload, ack)));
+  sock.on("element.update", (payload, ack) => track(handleUpdate(sock, deps, payload, ack)));
+  sock.on("element.delete", (payload, ack) => track(handleDelete(sock, deps, payload, ack)));
   sock.on("cursor.move", (payload) => relayCursor(sock, deps, payload));
   sock.on("draw.preview", (payload) => relayDrawPreview(sock, payload));
   sock.on("selection.set", (payload) => relaySelection(sock, deps, payload));
-  sock.on("widget.control", (payload, ack) => handleWidgetControl(sock, deps, payload, ack));
-  sock.on("widget.respond", (payload, ack) => handleWidgetRespond(sock, deps, payload, ack));
-  sock.on("disconnect", () => void leaveBoard(sock, deps));
+  sock.on("widget.control", (payload, ack) => track(handleWidgetControl(sock, deps, payload, ack)));
+  sock.on("widget.respond", (payload, ack) => track(handleWidgetRespond(sock, deps, payload, ack)));
+  sock.on("disconnect", () => track(leaveBoard(sock, deps)));
 };

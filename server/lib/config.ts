@@ -38,6 +38,14 @@ export const config = {
     /** Queries slower than this are logged by the Kysely logger (ms). */
     slowQueryMs: readInt("DATABASE_SLOW_QUERY_MS", 200),
   },
+  /** Redis for the Socket.IO adapter, cross-node presence and rate limits; empty = single process. */
+  redis: {
+    url: process.env.REDIS_URL?.trim() || "",
+    /** Separate password for URLs without credentials (infra passes REDIS_PASSWORD from a Secret). */
+    password: process.env.REDIS_PASSWORD ?? "",
+    /** Key namespace; test runs get a random suffix so parallel/restarted runs never share counters. */
+    keyPrefix: `${process.env.REDIS_KEY_PREFIX?.trim() || "brdysch"}${nodeEnv === "test" ? `:test:${Math.random().toString(36).slice(2, 10)}` : ""}`,
+  },
   /** S3-compatible object storage (RustFS by default) for uploaded media. */
   s3: {
     endpoint: process.env.S3_ENDPOINT?.trim() || "http://localhost:9000",

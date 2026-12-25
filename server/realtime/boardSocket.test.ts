@@ -193,7 +193,7 @@ afterAll(async () => {
 
 beforeEach(async () => {
   sockets.clear();
-  presence.clear();
+  await presence.clear();
   // Every test starts from an empty board so revs and snapshots are deterministic.
   await store.query("DELETE FROM widget_responses");
   await store.query("DELETE FROM elements");
@@ -1055,8 +1055,8 @@ describe("board rejoin", () => {
 
     await joinSocket(studentSock);
 
-    expect(presence.forUserId(STUDENT.id)).toHaveLength(1);
-    expect(presence.list(BOARD).map((entry) => entry.connectionId)).toEqual([teacherSock.id, studentSock.id]);
+    expect(await presence.forUserId(STUDENT.id)).toHaveLength(1);
+    expect((await presence.list(BOARD)).map((entry) => entry.connectionId)).toEqual([teacherSock.id, studentSock.id]);
     expect(teacherSock.payloads("presence.join")).toHaveLength(announcements);
     expect(studentSock.payloads("presence.join", "emitted")).toHaveLength(1);
   });
@@ -1074,7 +1074,7 @@ describe("presence", () => {
     ]);
     expect(student2Sock.payloads("presence.cursor")).toEqual([]);
     expect(student2Sock.payloads("presence.cursor", "emitted")).toEqual([]);
-    expect(presence.get(student2Sock.id)).toMatchObject({ x: 120, y: -48 });
+    expect(await presence.get(student2Sock.id)).toMatchObject({ x: 120, y: -48 });
   });
 
   it("relays a live drawing preview to peers and clears it when the drawer leaves", async () => {
@@ -1124,15 +1124,15 @@ describe("presence", () => {
     expect(studentSock.payloads("presence.selection")).toEqual([
       { connectionId: student2Sock.id, userId: STUDENT2.id, elementIds: ["el-a", "el-b"] },
     ]);
-    expect(presence.get(student2Sock.id)?.elementIds).toEqual(["el-a", "el-b"]);
+    expect((await presence.get(student2Sock.id))?.elementIds).toEqual(["el-a", "el-b"]);
   });
 
   it("drops awareness events from a socket that never joined", async () => {
     await joinSocket(studentSock);
     await student2Sock.send("cursor.move", { x: 1, y: 2 });
     expect(studentSock.payloads("presence.cursor")).toEqual([]);
-    expect(presence.get(student2Sock.id)).toBeUndefined();
-    expect(presence.list(BOARD).map((entry) => entry.connectionId)).toEqual([studentSock.id]);
+    expect(await presence.get(student2Sock.id)).toBeUndefined();
+    expect((await presence.list(BOARD)).map((entry) => entry.connectionId)).toEqual([studentSock.id]);
   });
 
   it("announces existing peers to the joiner and the joiner to the room", async () => {
@@ -1146,7 +1146,7 @@ describe("presence", () => {
     expect(teacherSock.payloads("presence.join")).toEqual([
       { connectionId: studentSock.id, userId: STUDENT.id, name: STUDENT.name, avatarUrl: null, color: expect.any(String) },
     ]);
-    expect(presence.list(BOARD).map((entry) => entry.connectionId)).toEqual([teacherSock.id, studentSock.id]);
+    expect((await presence.list(BOARD)).map((entry) => entry.connectionId)).toEqual([teacherSock.id, studentSock.id]);
   });
 
   it("removes presence and tells the room on board.leave", async () => {
@@ -1156,7 +1156,7 @@ describe("presence", () => {
     await student2Sock.send("board.leave", {});
 
     expect(studentSock.payloads("presence.leave")).toEqual([{ connectionId: student2Sock.id }]);
-    expect(presence.get(student2Sock.id)).toBeUndefined();
+    expect(await presence.get(student2Sock.id)).toBeUndefined();
     expect(student2Sock.rooms.size).toBe(0);
     expect(student2Sock.data.boardId).toBeUndefined();
   });
@@ -1168,7 +1168,7 @@ describe("presence", () => {
     await student2Sock.send("disconnect", "transport close");
 
     expect(studentSock.payloads("presence.leave")).toEqual([{ connectionId: student2Sock.id }]);
-    expect(presence.get(student2Sock.id)).toBeUndefined();
+    expect(await presence.get(student2Sock.id)).toBeUndefined();
   });
 
   it("keeps one presence entry per connection for the same user", async () => {
@@ -1177,10 +1177,10 @@ describe("presence", () => {
     await joinSocket(tabOne);
     await joinSocket(tabTwo);
 
-    expect(presence.forUserId(STUDENT.id).map((entry) => entry.connectionId)).toEqual(["conn-student-1", "conn-student-2"]);
+    expect((await presence.forUserId(STUDENT.id)).map((entry) => entry.connectionId)).toEqual(["conn-student-1", "conn-student-2"]);
 
     await tabOne.send("disconnect", "transport close");
-    expect(presence.forUserId(STUDENT.id).map((entry) => entry.connectionId)).toEqual(["conn-student-2"]);
+    expect((await presence.forUserId(STUDENT.id)).map((entry) => entry.connectionId)).toEqual(["conn-student-2"]);
   });
 });
 

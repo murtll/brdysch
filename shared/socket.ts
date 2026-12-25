@@ -115,4 +115,6 @@ export interface SocketData {
 
 export interface InterServerEvents {
   ping: () => void;
+  "board:role_changed": (payload: { boardId: Id; userId: Id; role: Role }) => void;
+  "board:access_revoked": (payload: { boardId: Id; userId: Id }) => void;
 }

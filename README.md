@@ -218,7 +218,7 @@ Not hardened for hostile internet exposure as-is: no TLS termination (put it beh
 
 - No undo/redo, no comments, no rotation, no grouping, no board export.
 - Last-write-wins, not CRDT: simultaneous edits of the same element resolve to the later write.
-- Single process only: in-memory presence and rate limiter; horizontal scaling needs a shared store and a socket adapter.
+- Horizontal scaling: set `REDIS_URL` (Redis/Valkey) to enable the Socket.IO Redis adapter plus Redis-backed presence and rate limiting; without it rooms/presence/rate limits are per process.
 - Email is used only for confirmation codes; invites are still links, nothing else is sent by mail.
 - Google login: add `user_identities(user_id, provider, subject)` and one callback route; sessions are already provider-agnostic.
 

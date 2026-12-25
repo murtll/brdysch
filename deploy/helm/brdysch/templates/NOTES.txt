@@ -1,8 +1,13 @@
 brdysch is deployed at {{ if .Values.ingress.enabled }}https://{{ .Values.ingress.host }}{{ else }}<cluster-internal service>{{ end }}
 
-Server: {{ include "brdysch.serverName" . }}:3000 (1 replica; uploads are stored in S3-compatible object storage)
+Server: {{ include "brdysch.serverName" . }}:3000 ({{ .Values.server.replicas }} replicas; uploads in S3, realtime bus in Redis)
 Client: {{ include "brdysch.clientName" . }}:80
 
 {{ if and (not .Values.database.existingSecret) (not .Values.database.url) (not .Values.database.password) (not .Values.database.passwordSecret) }}
 WARNING: no database password configured; DATABASE_URL is being built without credentials.
+{{ end }}
+{{ if and (gt (int .Values.server.replicas) 1) (not (include "brdysch.redisUrl" .)) }}
+WARNING: server.replicas > 1 without server.redis.url: Socket.IO rooms, presence and the auth
+rate limiter are per pod, so clients on different replicas will not see each other. Set
+server.redis.url or keep a single replica.
 {{ end }}

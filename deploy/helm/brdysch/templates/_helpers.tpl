@@ -73,3 +73,16 @@ from earlier env entries, so the password never appears in the Pod spec.
 {{- end -}}
 {{- $url -}}
 {{- end }}
+
+{{/* Redis is configured either via server.redis.url or through server.extraEnv (REDIS_URL). */}}
+{{- define "brdysch.redisUrl" -}}
+{{- if .Values.server.redis.url -}}
+true
+{{- else -}}
+{{- range .Values.server.extraEnv -}}
+{{- if eq .name "REDIS_URL" -}}
+true
+{{- end -}}
+{{- end -}}
+{{- end -}}
+{{- end }}

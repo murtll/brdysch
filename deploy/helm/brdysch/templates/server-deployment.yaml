@@ -6,11 +6,17 @@ metadata:
     {{- include "brdysch.labels" . | nindent 4 }}
     app.kubernetes.io/component: server
 spec:
-  # Realtime state (Socket.IO rooms, presence, auth rate limiter) lives in process memory,
-  # so the server runs as a single replica; Recreate avoids two pods overlapping during a rollout.
+  # Stateless replicas: Socket.IO rooms and broadcasts go through the Redis adapter, presence and
+  # the auth rate limiter live in Redis, and the session/board state is in Postgres.
   replicas: {{ .Values.server.replicas }}
   strategy:
-    type: Recreate
+    type: RollingUpdate
+    rollingUpdate:
+      maxUnavailable: 0
+      maxSurge: 1
+  # Old pods receive SIGTERM and close sockets quickly; clients reconnect to another replica with
+  # `sinceRev` and get a delta. Keep this short so rollouts never stall on a stuck connection.
+  minReadySeconds: {{ .Values.server.minReadySeconds }}
   selector:
     matchLabels:
       {{- include "brdysch.selectorLabels" . | nindent 6 }}
@@ -30,6 +36,8 @@ spec:
         {{- end }}
       {{- end }}
     spec:
+      # Time for closeIo/closePresence/drain before the kubelet sends SIGKILL.
+      terminationGracePeriodSeconds: {{ .Values.server.terminationGracePeriodSeconds }}
       serviceAccountName: {{ include "brdysch.serviceAccountName" . }}
       {{- with .Values.imagePullSecrets }}
       imagePullSecrets:
@@ -57,6 +65,20 @@ spec:
               value: {{ .Values.server.sessionTtlDays | quote }}
             - name: TSX_DISABLE_CACHE
               value: "1"
+            {{- if .Values.server.redis.url }}
+            - name: REDIS_URL
+              value: {{ .Values.server.redis.url | quote }}
+            {{- if .Values.server.redis.passwordSecret }}
+            - name: REDIS_PASSWORD
+              valueFrom:
+                secretKeyRef:
+                  name: {{ .Values.server.redis.passwordSecret }}
+                  key: {{ .Values.server.redis.passwordKey }}
+            {{- else if .Values.server.redis.password }}
+            - name: REDIS_PASSWORD
+              value: {{ .Values.server.redis.password | quote }}
+            {{- end }}
+            {{- end }}
             {{- if .Values.database.existingSecret }}
             - name: DATABASE_URL
               valueFrom:
@@ -86,6 +108,11 @@ spec:
           envFrom:
             {{- toYaml . | nindent 12 }}
           {{- end }}
+          lifecycle:
+            preStop:
+              # Small pause so the Service stops routing to this pod before SIGTERM closes sockets.
+              exec:
+                command: ["sleep", "{{ .Values.server.preStopSleepSeconds }}"]
           livenessProbe:
             httpGet:
               path: /api/health
@@ -97,8 +124,8 @@ spec:
             httpGet:
               path: /api/health
               port: http
-            initialDelaySeconds: 5
-            periodSeconds: 10
+            initialDelaySeconds: 3
+            periodSeconds: 5
             timeoutSeconds: 3
           resources:
             {{- toYaml .Values.server.resources | nindent 12 }}

@@ -13,9 +13,23 @@ serviceAccount:
   annotations: {}
 
 server:
-  # One replica on purpose: Socket.IO rooms, presence and the auth rate limiter are in-process.
-  # Uploads are stored in S3-compatible object storage (RustFS), so the server is stateless.
-  replicas: 1
+  # Replicas share Socket.IO rooms/broadcasts through the Redis adapter and keep presence and the
+  # auth rate limiter in Redis (server.redis below). Set REDIS_URL to enable it; without Redis the
+  # server still works but each replica has private rooms/presence, so keep replicas at 1 there.
+  replicas: 2
+  # RollingUpdate with maxUnavailable: 0 keeps full capacity during releases; one surge pod at a time.
+  minReadySeconds: 0
+  # Graceful shutdown budget: closeIo + drain + HTTP close happen well within this.
+  terminationGracePeriodSeconds: 30
+  # preStop delay (seconds) before SIGTERM so the Service stops routing to the pod first.
+  preStopSleepSeconds: 5
+  # Redis/Valkey connection for the Socket.IO adapter, presence and rate limits.
+  # URL without credentials + password from a Secret (infra passes REDIS_URL + REDIS_PASSWORD).
+  redis:
+    url: ""
+    password: ""
+    passwordSecret: ""
+    passwordKey: password
   image:
     repository: ghcr.io/murtll/brdysch-server
     # Empty = use the chart's appVersion, i.e. the release tag the chart was published with

@@ -56,8 +56,21 @@ Set `server.cookieSecure=false` only when running without TLS.
 ## Uploads and scaling
 
 Uploads are stored in S3-compatible object storage (see `server.extraEnv` for `S3_*`), so the server
-needs no persistent volume. It still keeps Socket.IO rooms, presence and the auth rate limiter in
-process memory, so it runs as a single replica with the `Recreate` strategy.
+needs no persistent volume. Several replicas share state through Redis/Valkey:
+
+- `server.redis.url` (+ `REDIS_URL`) enables the Socket.IO Redis adapter, so rooms and broadcasts
+  span every replica, and moves presence and auth rate limiting to Redis.
+- `server.redis.passwordSecret` / `server.redis.password` are exposed as `REDIS_PASSWORD` (for
+  `REDIS_URL` values without credentials). Alternatively pass both through `server.extraEnv`
+  (`REDIS_URL` + a secret-backed `REDIS_PASSWORD`); the chart detects `REDIS_URL` in `extraEnv` too.
+- `server.replicas` defaults to 2, with a `RollingUpdate` strategy (`maxUnavailable: 0`,
+  `maxSurge: 1`), a `preStop` delay and a graceful shutdown that closes sockets so clients
+  reconnect to another replica and resync via `sinceRev`.
+- The client connects with WebSocket only (`transports: ["websocket"]`), so no sticky sessions are
+  needed at the ingress.
+
+Without Redis the in-memory fallback still works, but rooms, presence and rate limits are then
+private to each replica — keep `server.replicas: 1` in that case.
 
 ## Object storage
 
