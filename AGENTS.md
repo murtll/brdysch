@@ -2,6 +2,10 @@
 
 Conventions and traps for anyone (human or agent) changing Brdysch. Read `architecture.md` for the full design; this file is the working rulebook.
 
+## Branches
+
+- **Each agent session (feature, fix) works in its own git branch**, created from the current `main`, unless the user explicitly says otherwise. Do not commit directly to `main`; leave the branch ready for review/merge.
+
 ## Commands
 
 ```bash
