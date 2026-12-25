@@ -74,7 +74,7 @@ import { AlphaSlider } from "@/components/AlphaSlider";
 import { ColorSwatch } from "@/components/ColorSwatch";
 import { Button } from "@/components/Button";
 import { Field, Input, Select, TextArea } from "@/components/Field";
-import { emitWidgetControl } from "@/realtime/socket";
+import { emitWidgetControlLive } from "@/realtime/socket";
 import { selectSelectedElements, useBoardStore } from "@/store/boardStore";
 import { useColorHistory } from "@/store/colorHistory";
 import { useUiStore } from "@/store/uiStore";
@@ -273,25 +273,47 @@ interface DraftInputProps {
   value: string;
   disabled: boolean;
   placeholder?: string;
-  onCommit: (value: string) => void;
+  /** Commit keystrokes live so the board updates while typing, not only on blur. */
+  live?: boolean;
+  onCommit: (value: string, live?: boolean) => void;
 }
 
-function DraftInput({ value, disabled, placeholder, onCommit }: DraftInputProps) {
+function DraftInput({ value, disabled, placeholder, live = false, onCommit }: DraftInputProps) {
   const [draft, setDraft] = useState(value);
-  useEffect(() => setDraft(value), [value]);
+  const draftRef = useRef(value);
+  const valueRef = useRef(value);
+  const focusedRef = useRef(false);
+  const commitRef = useRef(onCommit);
+  commitRef.current = onCommit;
+  valueRef.current = value;
+  // Server/store echoes must not overwrite what the user is still typing.
+  useEffect(() => {
+    if (focusedRef.current) return;
+    draftRef.current = value;
+    setDraft(value);
+  }, [value]);
   return (
     <Input
       value={draft}
       disabled={disabled}
       placeholder={placeholder}
-      onChange={(event) => setDraft(event.target.value)}
+      onFocus={() => {
+        focusedRef.current = true;
+      }}
+      onChange={(event) => {
+        const next = event.target.value;
+        draftRef.current = next;
+        setDraft(next);
+        if (live) commitRef.current(next, true);
+      }}
       onBlur={() => {
-        if (draft !== value) onCommit(draft);
+        focusedRef.current = false;
+        if (draftRef.current !== valueRef.current) commitRef.current(draftRef.current);
       }}
       onKeyDown={(event) => {
         if (event.key === "Enter") {
           event.preventDefault();
-          if (draft !== value) onCommit(draft);
+          if (draftRef.current !== valueRef.current) commitRef.current(draftRef.current);
         }
       }}
     />
@@ -359,28 +381,29 @@ interface NumberFieldProps {
   min: number;
   max: number;
   disabled: boolean;
-  /** Commit every valid keystroke so the board updates while typing, not only on blur. */
-  live?: boolean;
-  onCommit: (value: number) => void;
+  /** `live` marks an intermediate change; the final value is committed non-live on blur. */
+  onCommit: (value: number, live?: boolean) => void;
 }
 
-function NumberField({ label, value, min, max, disabled, live = false, onCommit }: NumberFieldProps) {
+function NumberField({ label, value, min, max, disabled, onCommit }: NumberFieldProps) {
   const [draft, setDraft] = useState(String(Math.round(value)));
   const focused = useRef(false);
-  // Live commits echo back through `value`; skip that echo while the user is typing mid-number.
+  // Remember the last value sent so the echo and blur never send the same number twice.
+  const lastSent = useRef(Math.round(value));
   useEffect(() => {
-    if (!focused.current) setDraft(String(Math.round(value)));
+    if (focused.current) return;
+    lastSent.current = Math.round(value);
+    setDraft(String(Math.round(value)));
   }, [value]);
 
-  const commit = () => {
-    const parsed = Number(draft);
-    if (draft.trim() === "" || !Number.isFinite(parsed)) {
-      setDraft(String(Math.round(value)));
-      return;
-    }
+  const commit = (raw: string, live: boolean): number | null => {
+    const parsed = Number(raw);
+    if (raw.trim() === "" || !Number.isFinite(parsed)) return null;
     const clamped = Math.min(max, Math.max(min, parsed));
-    setDraft(String(clamped));
-    if (clamped !== value) onCommit(clamped);
+    if (clamped === lastSent.current) return clamped;
+    lastSent.current = clamped;
+    onCommit(clamped, live);
+    return clamped;
   };
 
   return (
@@ -397,20 +420,19 @@ function NumberField({ label, value, min, max, disabled, live = false, onCommit 
         onChange={(event) => {
           const next = event.target.value;
           setDraft(next);
-          if (!live) return;
-          const parsed = Number(next);
-          if (next.trim() === "" || !Number.isFinite(parsed)) return;
-          const clamped = Math.min(max, Math.max(min, parsed));
-          if (clamped !== value) onCommit(clamped);
+          // Spinner arrows and keystrokes both land here: settings apply to the board right away.
+          commit(next, true);
         }}
         onBlur={() => {
           focused.current = false;
-          commit();
+          const clamped = commit(draft, false);
+          if (clamped === null) setDraft(String(Math.round(value)));
+          else setDraft(String(clamped));
         }}
         onKeyDown={(event) => {
           if (event.key === "Enter") {
             event.preventDefault();
-            commit();
+            event.currentTarget.blur();
           }
         }}
       />
@@ -632,7 +654,7 @@ function TextEditor({ element, disabled, patch }: EditorProps<TextElement>) {
           min={12}
           max={96}
           disabled={disabled}
-          onCommit={(fontSize) => patch({ data: { fontSize } })}
+          onCommit={(fontSize, live) => patch({ data: { fontSize } }, live)}
         />
         <Segmented
           label="Align"
@@ -648,7 +670,7 @@ function TextEditor({ element, disabled, patch }: EditorProps<TextElement>) {
             min={40}
             max={100000}
             disabled={disabled}
-            onCommit={(w) => patch({ w })}
+            onCommit={(w, live) => patch({ w }, live)}
           />
           <p className="mt-1 text-[11px] text-ink-faint">
             Set a width to wrap text here; height stays automatic.
@@ -720,8 +742,7 @@ function ShapeEditor({ element, disabled, patch }: EditorProps<ShapeElement>) {
           min={0}
           max={8}
           disabled={disabled}
-          live
-          onCommit={(strokeWidth) => patch({ data: { strokeWidth } }, true)}
+          onCommit={(strokeWidth, live) => patch({ data: { strokeWidth } }, live)}
         />
         {element.data.shape === "rect" ? (
           <NumberField
@@ -730,8 +751,7 @@ function ShapeEditor({ element, disabled, patch }: EditorProps<ShapeElement>) {
             min={0}
             max={200}
             disabled={disabled}
-            live
-            onCommit={(radius) => patch({ data: { radius } }, true)}
+            onCommit={(radius, live) => patch({ data: { radius } }, live)}
           />
         ) : null}
         <Segmented
@@ -764,8 +784,7 @@ function ArrowEditor({ element, disabled, patch }: EditorProps<ArrowElement>) {
           min={1}
           max={8}
           disabled={disabled}
-          live
-          onCommit={(strokeWidth) => patch({ data: { strokeWidth } }, true)}
+          onCommit={(strokeWidth, live) => patch({ data: { strokeWidth } }, live)}
         />
         <Segmented
           label="Arrow type"
@@ -804,8 +823,7 @@ function FreehandEditor({ element, disabled, patch }: EditorProps<FreehandElemen
           min={1}
           max={12}
           disabled={disabled}
-          live
-          onCommit={(strokeWidth) => patch({ data: { strokeWidth } }, true)}
+          onCommit={(strokeWidth, live) => patch({ data: { strokeWidth } }, live)}
         />
         <Segmented
           label="Stroke style"
@@ -822,10 +840,10 @@ function FreehandEditor({ element, disabled, patch }: EditorProps<FreehandElemen
 function GeometryFields({ element, disabled, patch }: EditorProps<Element>) {
   return (
     <div className="grid grid-cols-2 gap-2">
-      <NumberField label="X" value={element.x} min={-100000} max={100000} disabled={disabled} onCommit={(x) => patch({ x })} />
-      <NumberField label="Y" value={element.y} min={-100000} max={100000} disabled={disabled} onCommit={(y) => patch({ y })} />
-      <NumberField label="Width" value={element.w} min={1} max={100000} disabled={disabled} onCommit={(w) => patch({ w })} />
-      <NumberField label="Height" value={element.h} min={1} max={100000} disabled={disabled} onCommit={(h) => patch({ h })} />
+      <NumberField label="X" value={element.x} min={-100000} max={100000} disabled={disabled} onCommit={(x, live) => patch({ x }, live)} />
+      <NumberField label="Y" value={element.y} min={-100000} max={100000} disabled={disabled} onCommit={(y, live) => patch({ y }, live)} />
+      <NumberField label="Width" value={element.w} min={1} max={100000} disabled={disabled} onCommit={(w, live) => patch({ w }, live)} />
+      <NumberField label="Height" value={element.h} min={1} max={100000} disabled={disabled} onCommit={(h, live) => patch({ h }, live)} />
     </div>
   );
 }
@@ -847,7 +865,8 @@ function ImageEditor({ element, disabled, patch }: EditorProps<ImageElement>) {
         value={element.data.alt}
         disabled={disabled}
         placeholder="Describe the image"
-        onCommit={(alt) => patch({ data: { alt } })}
+        live
+        onCommit={(alt, live) => patch({ data: { alt } }, live)}
       />
       <Section>Geometry</Section>
       <GeometryFields element={element} disabled={disabled} patch={patch} />
@@ -868,7 +887,8 @@ function MediaEditor({ element, disabled, patch }: EditorProps<AudioElement | Vi
         value={element.data.title}
         disabled={disabled}
         placeholder="Clip title"
-        onCommit={(title) => patch({ data: { title } })}
+        live
+        onCommit={(title, live) => patch({ data: { title } }, live)}
       />
       <div className="mt-3">
         <Field label="Duration">
@@ -955,7 +975,7 @@ function QuizEditor({
 
   const commit = (next: QuizQuestion[]) => {
     setQuestions(next);
-    void emitWidgetControl(element.id, { type: "quiz.setQuestions", questions: next });
+    void emitWidgetControlLive(element.id, { type: "quiz.setQuestions", questions: next });
   };
   const replace = (index: number, question: QuizQuestion) =>
     questions.map((item, position) => (position === index ? question : item));
@@ -966,7 +986,8 @@ function QuizEditor({
       <DraftInput
         value={element.data.title}
         disabled={disabled}
-        onCommit={(title) => patch({ data: { title } })}
+        live
+        onCommit={(title, live) => patch({ data: { title } }, live)}
       />
       <Section>Questions</Section>
       <div className="flex flex-col gap-2">
@@ -995,7 +1016,7 @@ function QuizEditor({
               <DraftInput
                 value={question.prompt}
                 disabled={controlDisabled}
-                placeholder="Question prompt"
+placeholder="Question prompt"
                 onCommit={(prompt) => commit(replace(index, { ...question, prompt }))}
               />
             </div>
@@ -1084,7 +1105,7 @@ function FlashcardsEditor({
 
   const commit = (next: Flashcard[]) => {
     setCards(next);
-    void emitWidgetControl(element.id, { type: "flashcards.setCards", cards: next });
+    void emitWidgetControlLive(element.id, { type: "flashcards.setCards", cards: next });
   };
   const replace = (index: number, card: Flashcard) =>
     cards.map((item, position) => (position === index ? card : item));
@@ -1095,7 +1116,8 @@ function FlashcardsEditor({
       <DraftInput
         value={element.data.title}
         disabled={disabled}
-        onCommit={(title) => patch({ data: { title } })}
+        live
+        onCommit={(title, live) => patch({ data: { title } }, live)}
       />
       <Section>Cards</Section>
       <div className="flex flex-col gap-2">
@@ -1124,13 +1146,13 @@ function FlashcardsEditor({
               <DraftInput
                 value={card.front}
                 disabled={controlDisabled}
-                placeholder="Front"
+placeholder="Front"
                 onCommit={(front) => commit(replace(index, { ...card, front }))}
               />
               <DraftInput
                 value={card.back}
                 disabled={controlDisabled}
-                placeholder="Back"
+placeholder="Back"
                 onCommit={(back) => commit(replace(index, { ...card, back }))}
               />
             </div>
@@ -1178,7 +1200,7 @@ function WheelEditor({
 
   const commit = (next: string[]) => {
     setSegments(next);
-    void emitWidgetControl(element.id, { type: "wheel.setSegments", segments: next });
+    void emitWidgetControlLive(element.id, { type: "wheel.setSegments", segments: next });
   };
 
   return (
@@ -1187,7 +1209,8 @@ function WheelEditor({
       <DraftInput
         value={element.data.title}
         disabled={disabled}
-        onCommit={(title) => patch({ data: { title } })}
+        live
+        onCommit={(title, live) => patch({ data: { title } }, live)}
       />
       <Section>Segments</Section>
       <div className="flex flex-col gap-1">
@@ -1196,7 +1219,7 @@ function WheelEditor({
             <DraftInput
               value={segment}
               disabled={controlDisabled}
-              placeholder={`Segment ${index + 1}`}
+placeholder={`Segment ${index + 1}`}
               onCommit={(text) =>
                 commit(segments.map((item, position) => (position === index ? text : item)))
               }
@@ -1235,7 +1258,7 @@ function MatchingEditor({
 
   const commit = (next: MatchPair[]) => {
     setPairs(next);
-    void emitWidgetControl(element.id, { type: "matching.setPairs", pairs: next });
+    void emitWidgetControlLive(element.id, { type: "matching.setPairs", pairs: next });
   };
   const replace = (index: number, pair: MatchPair) =>
     pairs.map((item, position) => (position === index ? pair : item));
@@ -1246,7 +1269,8 @@ function MatchingEditor({
       <DraftInput
         value={element.data.title}
         disabled={disabled}
-        onCommit={(title) => patch({ data: { title } })}
+        live
+        onCommit={(title, live) => patch({ data: { title } }, live)}
       />
       <Section>Pairs</Section>
       <div className="flex flex-col gap-2">
@@ -1268,13 +1292,13 @@ function MatchingEditor({
               <DraftInput
                 value={pair.left}
                 disabled={controlDisabled}
-                placeholder="Left"
+placeholder="Left"
                 onCommit={(left) => commit(replace(index, { ...pair, left }))}
               />
               <DraftInput
                 value={pair.right}
                 disabled={controlDisabled}
-                placeholder="Right"
+placeholder="Right"
                 onCommit={(right) => commit(replace(index, { ...pair, right }))}
               />
             </div>
@@ -1305,7 +1329,7 @@ function ScrambleEditor({
 
   const commit = (next: ScrambleItem[]) => {
     setItems(next);
-    void emitWidgetControl(element.id, { type: "scramble.setItems", items: next });
+    void emitWidgetControlLive(element.id, { type: "scramble.setItems", items: next });
   };
   const replace = (index: number, item: ScrambleItem) =>
     items.map((entry, position) => (position === index ? item : entry));
@@ -1316,7 +1340,8 @@ function ScrambleEditor({
       <DraftInput
         value={element.data.title}
         disabled={disabled}
-        onCommit={(title) => patch({ data: { title } })}
+        live
+        onCommit={(title, live) => patch({ data: { title } }, live)}
       />
       <Section>Items</Section>
       <div className="flex flex-col gap-2">
@@ -1338,13 +1363,13 @@ function ScrambleEditor({
               <DraftInput
                 value={item.prompt}
                 disabled={controlDisabled}
-                placeholder="Words to unscramble (also the answer)"
+placeholder="Words to unscramble (also the answer)"
                 onCommit={(prompt) => commit(replace(index, { ...item, prompt }))}
               />
               <DraftInput
                 value={item.answer}
                 disabled={controlDisabled}
-                placeholder="Answer (defaults to the unscrambled prompt)"
+placeholder="Answer (defaults to the unscrambled prompt)"
                 onCommit={(answer) => commit(replace(index, { ...item, answer }))}
               />
             </div>
@@ -1378,7 +1403,7 @@ function FillGapsEditor({
 
   const commit = (next: string) => {
     setTemplate(next);
-    void emitWidgetControl(element.id, { type: "fill-gaps.setTemplate", template: next });
+    void emitWidgetControlLive(element.id, { type: "fill-gaps.setTemplate", template: next });
   };
 
   return (
@@ -1387,7 +1412,8 @@ function FillGapsEditor({
       <DraftInput
         value={element.data.title}
         disabled={disabled}
-        onCommit={(title) => patch({ data: { title } })}
+        live
+        onCommit={(title, live) => patch({ data: { title } }, live)}
       />
       <Section>Template</Section>
       <TextArea
@@ -1412,7 +1438,7 @@ function FillGapsEditor({
           max={MAX_FILL_GAPS_ATTEMPTS}
           disabled={controlDisabled}
           onCommit={(maxAttempts) =>
-            void emitWidgetControl(element.id, { type: "fill-gaps.setMaxAttempts", maxAttempts })
+            void emitWidgetControlLive(element.id, { type: "fill-gaps.setMaxAttempts", maxAttempts })
           }
         />
       </div>
@@ -1434,7 +1460,8 @@ function TimerEditor({
       <DraftInput
         value={element.data.title}
         disabled={disabled}
-        onCommit={(title) => patch({ data: { title } })}
+        live
+        onCommit={(title, live) => patch({ data: { title } }, live)}
       />
       <div className="mt-3">
         <Segmented
@@ -1443,7 +1470,7 @@ function TimerEditor({
           options={TIMER_MODE_OPTIONS}
           disabled={controlDisabled}
           onChange={(next: TimerMode) =>
-            void emitWidgetControl(element.id, { type: "timer.setMode", mode: next })
+            void emitWidgetControlLive(element.id, { type: "timer.setMode", mode: next })
           }
         />
       </div>
@@ -1456,7 +1483,7 @@ function TimerEditor({
             max={3600}
             disabled={controlDisabled}
             onCommit={(durationSec) =>
-              void emitWidgetControl(element.id, { type: "timer.setDuration", durationSec })
+              void emitWidgetControlLive(element.id, { type: "timer.setDuration", durationSec })
             }
           />
         </div>

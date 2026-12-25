@@ -502,7 +502,7 @@ Guard: `/boards` and `/b/:boardId` need `authStore.status === 'authenticated'`; 
 
 - **Top bar (48 px)**: back link, inline title (teacher only, Enter commits via `PATCH`), avatar stack + participant count, "Share" (teacher), connection pill (`Online`/`Reconnecting…`).
 - **Left toolbar (48 px)**: `MousePointer2` select, `Hand` pan, `StickyNote` sticky, `Type` text, `Square` shape (popover `Square`/`Circle`/`Triangle`/`Diamond`), `ArrowUpRight` arrow, `Pencil` freehand, `Image` image upload, `Music` audio menu (Upload file / Record audio), `Video` video menu (Upload file / Record webcam), `Puzzle` widget picker. Each has `title` + `aria-label`; active tool highlighted.
-- **Right inspector (280 px, collapsible)**: hidden when nothing is selected; single selection → kind fields (§13.2); multi-selection → "N elements" + delete/duplicate/front/back only.
+- **Right inspector (280 px, collapsible)**: hidden when nothing is selected; single selection → kind fields (§13.2); multi-selection → "N elements" + delete/duplicate/front/back only. **Settings apply live**: number fields (including spinner arrows), text fields, selects and swatches patch on every change; widget settings use the coalescing `emitWidgetControlLive` queue. Blur/Enter are only a final flush, never the first commit.
 - **Bottom-left zoom controls**: `−`, `100%`, `+`, `Maximize` (fit all).
 - **Bottom-right**: presence avatars (5 + overflow) → ParticipantsPanel.
 - **Overlays**: ShareDialog, ParticipantsPanel, WidgetPicker, MediaDialog, toasts top-centre.

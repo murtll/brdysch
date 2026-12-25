@@ -1,6 +1,7 @@
 import type { ClientToServerEvents, DrawPreviewPayload, MutAck, ServerToClientEvents } from "@shared/socket";
 import type { Element, ElementPatch, Id, WidgetAction, WidgetResponsePayload } from "@shared/types";
 import { io, type Socket } from "socket.io-client";
+import { createControlQueue } from "@/realtime/controlQueue";
 
 export const socket: Socket<ServerToClientEvents, ClientToServerEvents> = io({
   path: "/socket.io",
@@ -38,6 +39,9 @@ export function emitElementDelete(id: Id): Promise<MutAck> {
 export function emitWidgetControl(elementId: Id, action: WidgetAction): Promise<MutAck> {
   return call((ack) => socket.emit("widget.control", { elementId, action }, ack));
 }
+
+/** Live settings edits: coalesced per element so every change reaches the server without pile-ups. */
+export const emitWidgetControlLive = createControlQueue(emitWidgetControl);
 
 export function emitWidgetRespond(elementId: Id, response: WidgetResponsePayload): Promise<MutAck> {
   return call((ack) => socket.emit("widget.respond", { elementId, response }, ack));

@@ -320,6 +320,8 @@ export function FillGapsWidget({ element }: { element: FillGapsElement }) {
                   const locked = isFillGapsBlankLocked(result, maxAttempts);
                   const canType = editable && !locked;
                   const left = result === undefined ? maxAttempts : Math.max(0, maxAttempts - fillGapsCheckAttempts(result));
+                  const history = result === undefined ? [] : fillGapsCheckHistory(result, entries[blankId]);
+                  const recentHistory = history.slice(-maxAttempts);
                   return (
                     <span key={blankId} className="inline-flex items-center gap-0.5 align-baseline">
                       <input
@@ -362,18 +364,13 @@ export function FillGapsWidget({ element }: { element: FillGapsElement }) {
                           className="mx-1 inline-flex h-5 w-1 shrink-0 flex-col gap-px overflow-hidden rounded-full align-middle"
                         >
                           {Array.from({ length: maxAttempts }, (_, slot) => {
-                            // Spent wrong tries turn red from the bottom up; unused ones stay neutral;
-                            // a solved blank paints the whole meter green.
-                            const spent = maxAttempts - left;
-                            const wrongSlot = slot < spent && result?.correct !== true;
-                            return (
-                              <span
-                                key={slot}
-                                className={`block min-h-0 flex-1 rounded-full ${
-                                  result?.correct ? "bg-success" : wrongSlot ? "bg-danger" : "bg-line"
-                                }`}
-                              />
-                            );
+                            // One segment per attempt, oldest at the bottom: wrong tries stay red, the
+                            // successful try turns green, and unused attempts stay neutral. Slice from
+                            // the end so lowering the limit keeps the most recent tries visible.
+                            const attempt = recentHistory[slot];
+                            const tone =
+                              attempt === undefined ? "bg-line" : attempt.correct ? "bg-success" : "bg-danger";
+                            return <span key={slot} className={`block min-h-0 flex-1 rounded-full ${tone}`} />;
                           }).reverse()}
                         </span>
                       ) : null}
