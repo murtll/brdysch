@@ -2,10 +2,15 @@ import { screenToWorld, type Vec2 } from "@shared/canvas";
 import { can } from "@shared/permissions";
 import { useEffect } from "react";
 import { errorText } from "@/api/client";
-import { getClipboard } from "@/lib/clipboard";
+import {
+  getClipboard,
+  recordPastedImageFiles,
+  shouldPasteBoardElements,
+  writeElementsToClipboardData,
+} from "@/lib/clipboard";
 import { clipboardImageFiles, pasteImagesIntoBoard } from "@/media/pasteImage";
 import { measureImageSize, uploadMedia } from "@/media/uploadMedia";
-import { useBoardStore } from "@/store/boardStore";
+import { selectSelectedElements, useBoardStore } from "@/store/boardStore";
 import { useUiStore } from "@/store/uiStore";
 import { useUploadPlaceholderStore } from "@/store/uploadPlaceholderStore";
 import { surfaceOrigin, useViewportStore, viewportCenter, viewportSize } from "@/store/viewportStore";
@@ -21,10 +26,17 @@ function hasOpenDialog(): boolean {
   return document.querySelector('[aria-modal="true"]') !== null;
 }
 
+function canHandleBoardClipboard(target: EventTarget | null): boolean {
+  if (isTypingTarget(target) || isTypingTarget(document.activeElement) || hasOpenDialog()) return false;
+  const ui = useUiStore.getState();
+  return ui.mediaDialog === null && ui.importFormat === null && !ui.shareDialogOpen && !ui.widgetPickerOpen;
+}
+
 /**
- * Board paste handling: clipboard images show an immediate sized placeholder with upload progress
- * centred under the cursor, then resolve into the image element; otherwise the element clipboard
- * pastes at the same point. Text paste into fields is left native.
+ * Board copy/paste handling: copying board elements clears any OS clipboard image so subsequent
+ * paste lands the copied elements; clipboard images show an immediate sized placeholder with upload
+ * progress centred under the cursor, then resolve into the image element. Text copy/paste into
+ * fields is left native.
  */
 export function useBoardPaste(): void {
   useEffect(() => {
@@ -51,15 +63,34 @@ export function useBoardPaste(): void {
       return screenToWorld(viewport, center.x, center.y);
     };
 
+    const onBeforeCopy = (event: Event) => {
+      if (!canHandleBoardClipboard(event.target)) return;
+      const board = useBoardStore.getState();
+      if (board.status !== "ready" || board.boardId === null) return;
+      if (selectSelectedElements(board).length > 0) event.preventDefault();
+    };
+
+    const onCopy = (event: ClipboardEvent) => {
+      if (!canHandleBoardClipboard(event.target)) return;
+      const board = useBoardStore.getState();
+      if (board.status !== "ready" || board.boardId === null) return;
+      const selected = selectSelectedElements(board);
+      if (selected.length === 0) return;
+
+      board.copySelected();
+      if (event.clipboardData) {
+        event.preventDefault();
+        writeElementsToClipboardData(event.clipboardData, selected);
+      }
+    };
+
     const onPaste = (event: ClipboardEvent) => {
-      if (isTypingTarget(event.target) || isTypingTarget(document.activeElement) || hasOpenDialog()) return;
-      const ui = useUiStore.getState();
-      if (ui.mediaDialog !== null || ui.importFormat !== null || ui.shareDialogOpen || ui.widgetPickerOpen) return;
+      if (!canHandleBoardClipboard(event.target)) return;
       const board = useBoardStore.getState();
       if (board.status !== "ready" || board.boardId === null) return;
 
       const files = clipboardImageFiles(event.clipboardData);
-      if (files.length > 0) {
+      if (files.length > 0 && !shouldPasteBoardElements(files)) {
         event.preventDefault();
         const allowed =
           board.connection === "online" && can(board.role, "upload:create") && can(board.role, "element:create");
@@ -69,6 +100,7 @@ export function useBoardPaste(): void {
             .pushToast(board.connection === "online" ? errorText("forbidden") : "Reconnect to the board before pasting.", "error");
           return;
         }
+        recordPastedImageFiles(files);
         const boardId = board.boardId;
         const world = pasteWorld();
         const previewUrls = new Map<string, string>();
@@ -135,10 +167,14 @@ export function useBoardPaste(): void {
 
     window.addEventListener("pointermove", onPointerMove, { passive: true });
     window.addEventListener("pointerdown", onPointerMove, { passive: true });
+    window.addEventListener("beforecopy", onBeforeCopy);
+    window.addEventListener("copy", onCopy);
     window.addEventListener("paste", onPaste);
     return () => {
       window.removeEventListener("pointermove", onPointerMove);
       window.removeEventListener("pointerdown", onPointerMove);
+      window.removeEventListener("beforecopy", onBeforeCopy);
+      window.removeEventListener("copy", onCopy);
       window.removeEventListener("paste", onPaste);
     };
   }, []);

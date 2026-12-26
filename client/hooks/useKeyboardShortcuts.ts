@@ -2,7 +2,8 @@ import { isElementLocked } from "@shared/elements";
 import { can } from "@shared/permissions";
 import { readRichText, toggleWholeTextStyle, type TextStyle } from "@shared/richtext";
 import { useEffect } from "react";
-import { useBoardStore } from "@/store/boardStore";
+import { syncElementsToOsClipboard } from "@/lib/clipboard";
+import { selectSelectedElements, useBoardStore } from "@/store/boardStore";
 import { useUiStore } from "@/store/uiStore";
 
 function isTypingTarget(target: EventTarget | null): boolean {
@@ -14,7 +15,7 @@ function isTypingTarget(target: EventTarget | null): boolean {
 
 /**
  * Board keyboard shortcuts (§9). Inert while an input/textarea/select has focus.
- * Zoom keys `+`/`-`/`0` and Space-pan belong to the canvas viewport controls; paste lives in `useBoardPaste`.
+ * Zoom keys `+`/`-`/`0` and Space-pan belong to the canvas viewport controls; copy/paste OS sync lives in `useBoardPaste`.
  */
 export function useKeyboardShortcuts(): void {
   useEffect(() => {
@@ -46,9 +47,18 @@ export function useKeyboardShortcuts(): void {
 
       if (mod) {
         switch (event.key.toLowerCase()) {
-          case "c":
+          case "c": {
+            if (document.querySelector('[aria-modal="true"]') !== null) return;
+            if (ui.mediaDialog !== null || ui.importFormat !== null || ui.shareDialogOpen || ui.widgetPickerOpen) {
+              return;
+            }
+            if (board.status !== "ready" || board.boardId === null) return;
+            const selected = selectSelectedElements(board);
+            if (selected.length === 0) return;
             board.copySelected();
+            void syncElementsToOsClipboard(selected);
             return;
+          }
           case "d":
             event.preventDefault();
             board.duplicateSelected();
