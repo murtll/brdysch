@@ -2,14 +2,17 @@ import { useEffect, useRef, useState } from "react";
 import { X } from "lucide-react";
 import { screenToWorld, type Vec2 } from "@shared/canvas";
 import { MAX_UPLOAD_BYTES } from "@shared/constants";
+import { DEFAULT_SIZE } from "@shared/elements";
 import { can } from "@shared/permissions";
 import type { Id, Upload, UploadKind } from "@shared/types";
 import { formatDuration } from "@shared/widgets";
 import { isUploadCancelledError } from "@/api/uploads";
+import { pastedImageSize } from "@/media/pasteImage";
 import { measureImageSize, measureMediaDuration, uploadErrorMessage, uploadMedia } from "@/media/uploadMedia";
 import { useMediaRecorder } from "@/media/useMediaRecorder";
 import { useBoardStore } from "@/store/boardStore";
 import { useUiStore } from "@/store/uiStore";
+import { useUploadPlaceholderStore } from "@/store/uploadPlaceholderStore";
 import { useViewportStore, viewportCenter } from "@/store/viewportStore";
 
 const ACCEPT: Record<UploadKind, string> = {
@@ -177,9 +180,61 @@ function MediaDialogPanel({
       pushToast(message, "error");
       return;
     }
+    setErrorText(null);
+    if (kind === "image" && !replaceId) {
+      setBusy(true);
+      const measured = await measureImageSize(file);
+      const naturalW = measured.w > 0 ? measured.w : DEFAULT_SIZE.image.w;
+      const naturalH = measured.h > 0 ? measured.h : DEFAULT_SIZE.image.h;
+      const box = pastedImageSize(naturalW, naturalH);
+      const center = centreWorldPoint();
+      const x = center.x - box.w / 2;
+      const y = center.y - box.h / 2;
+      const placeholderId = `upload-${crypto.randomUUID()}`;
+      const previewUrl = typeof URL.createObjectURL === "function" ? URL.createObjectURL(file) : undefined;
+      useUploadPlaceholderStore.getState().add({
+        id: placeholderId,
+        x,
+        y,
+        w: box.w,
+        h: box.h,
+        progress: 0,
+        label: file.name || "Image",
+        previewUrl,
+      });
+      close();
+      try {
+        const upload = await uploadMedia(boardId, file, {
+          kind: "image",
+          filename: file.name,
+          onProgress: (fraction) => useUploadPlaceholderStore.getState().setProgress(placeholderId, fraction),
+        });
+        const store = useBoardStore.getState();
+        if (store.boardId === boardId && store.status === "ready") {
+          const id = await store.createElementViaApi(
+            "image",
+            { x, y },
+            {
+              uploadId: upload.id,
+              url: upload.url,
+              naturalW,
+              naturalH,
+              alt: upload.originalName,
+            },
+            { w: box.w, h: box.h },
+          );
+          if (id !== "") store.setSelection([id]);
+        }
+      } catch (error) {
+        pushToast(uploadErrorMessage(error), "error");
+      } finally {
+        useUploadPlaceholderStore.getState().remove(placeholderId);
+        if (previewUrl) URL.revokeObjectURL(previewUrl);
+      }
+      return;
+    }
     const controller = new AbortController();
     abortRef.current = controller;
-    setErrorText(null);
     setBusy(true);
     setProgress(null);
     const onProgress = (fraction: number) => setProgress(fraction);

@@ -4,7 +4,7 @@ import { can } from "../../shared/permissions";
 import type { Element, ElementKind, ElementPatch } from "../../shared/types";
 import { isColor } from "../../shared/color";
 import { isFontFamilyId } from "../../shared/fonts";
-import { isHexColor, normalizeMarks } from "../../shared/richtext";
+import { isHexColor, normalizeLists, normalizeMarks } from "../../shared/richtext";
 import { isStrokeDash } from "../../shared/stroke";
 import { isWidgetKind, validateWidgetData } from "../../shared/widgets";
 import { redactElementForRole as redactForRole } from "./elementView";
@@ -82,41 +82,71 @@ function validateElementData(kind: ElementKind, data: Record<string, unknown>): 
   if (problem !== null) throw new ApiError("validation_error", `invalid ${kind} data: ${problem}`);
 }
 
-/** Text-bearing elements carry runs as `marks`; ranges are clamped, colours must be hex. */
+/** Text-bearing elements carry runs as `marks` and list items as `lists`; ranges are clamped, colours must be hex. */
 function validateTextData(kind: ElementKind, data: Record<string, unknown>): void {
-  if (kind !== "sticky" && kind !== "text") return;
-  if (typeof data["text"] !== "string") throw new ApiError("validation_error", "text must be a string");
+  if (kind !== "sticky" && kind !== "text" && kind !== "shape") return;
+  if (kind === "shape") {
+    if (data["text"] !== undefined && typeof data["text"] !== "string") {
+      throw new ApiError("validation_error", "text must be a string");
+    }
+  } else if (typeof data["text"] !== "string") {
+    throw new ApiError("validation_error", "text must be a string");
+  }
+  const textValue = typeof data["text"] === "string" ? data["text"] : "";
   if (data["fontFamily"] !== undefined && !isFontFamilyId(data["fontFamily"])) {
     throw new ApiError("validation_error", "fontFamily must be a known font family");
   }
-  const textPropsValid = (): void => {
-    if (kind !== "text") return;
-    if (data["nowrap"] !== undefined && typeof data["nowrap"] !== "boolean") {
-      throw new ApiError("validation_error", "nowrap must be a boolean");
-    }
-    const lineHeight = data["lineHeight"];
-    if (
-      lineHeight !== undefined &&
-      (typeof lineHeight !== "number" || !Number.isFinite(lineHeight) || lineHeight < 1 || lineHeight > 4)
-    ) {
-      throw new ApiError("validation_error", "lineHeight must be between 1 and 4");
-    }
-  };
-  if (data["marks"] === undefined) {
-    textPropsValid();
-    return;
+  const fontSize = data["fontSize"];
+  if (
+    fontSize !== undefined &&
+    (typeof fontSize !== "number" || !Number.isFinite(fontSize) || fontSize <= 0 || fontSize > 400)
+  ) {
+    throw new ApiError("validation_error", "fontSize must be between 1 and 400");
   }
-  if (!Array.isArray(data["marks"])) throw new ApiError("validation_error", "marks must be an array");
-  const raw = data["marks"] as unknown[];
-  if (raw.length > 500) throw new ApiError("validation_error", "too many marks");
-  for (const entry of raw) {
-    if (typeof entry !== "object" || entry === null) throw new ApiError("validation_error", "mark must be an object");
-    const color = (entry as Record<string, unknown>)["color"];
-    if (color !== undefined && (typeof color !== "string" || !isHexColor(color))) {
-      throw new ApiError("validation_error", "mark colour must be a hex colour");
-    }
+  const lineHeight = data["lineHeight"];
+  if (
+    lineHeight !== undefined &&
+    (typeof lineHeight !== "number" || !Number.isFinite(lineHeight) || lineHeight < 1 || lineHeight > 4)
+  ) {
+    throw new ApiError("validation_error", "lineHeight must be between 1 and 4");
   }
-  data["marks"] = normalizeMarks(data["text"] as string, raw);
+  const align = data["align"];
+  if (align !== undefined && align !== "left" && align !== "center" && align !== "right") {
+    throw new ApiError("validation_error", "align must be left, center or right");
+  }
+  if (kind === "text" && data["nowrap"] !== undefined && typeof data["nowrap"] !== "boolean") {
+    throw new ApiError("validation_error", "nowrap must be a boolean");
+  }
+  if (data["marks"] !== undefined) {
+    if (!Array.isArray(data["marks"])) throw new ApiError("validation_error", "marks must be an array");
+    const raw = data["marks"] as unknown[];
+    if (raw.length > 500) throw new ApiError("validation_error", "too many marks");
+    for (const entry of raw) {
+      if (typeof entry !== "object" || entry === null) throw new ApiError("validation_error", "mark must be an object");
+      const color = (entry as Record<string, unknown>)["color"];
+      if (color !== undefined && (typeof color !== "string" || !isHexColor(color))) {
+        throw new ApiError("validation_error", "mark colour must be a hex colour");
+      }
+    }
+    data["marks"] = normalizeMarks(textValue, raw);
+  }
+  if (data["lists"] !== undefined) {
+    if (!Array.isArray(data["lists"])) throw new ApiError("validation_error", "lists must be an array");
+    const rawLists = data["lists"] as unknown[];
+    if (rawLists.length > 500) throw new ApiError("validation_error", "too many list items");
+    for (const entry of rawLists) {
+      if (typeof entry !== "object" || entry === null) throw new ApiError("validation_error", "list entry must be an object");
+      const line = (entry as Record<string, unknown>)["line"];
+      const type = (entry as Record<string, unknown>)["type"];
+      if (typeof line !== "number" || !Number.isInteger(line) || line < 0) {
+        throw new ApiError("validation_error", "list line must be a non-negative integer");
+      }
+      if (type !== "bullet" && type !== "ordered") {
+        throw new ApiError("validation_error", "list type must be bullet or ordered");
+      }
+    }
+    data["lists"] = normalizeLists(textValue, rawLists);
+  }
   if (kind === "text" && typeof data["color"] === "string" && !isHexColor(data["color"])) {
     throw new ApiError("validation_error", "colour must be a hex colour");
   }
@@ -129,10 +159,6 @@ function validateTextData(kind: ElementKind, data: Record<string, unknown>): voi
     }
     data["fill"] = data["fill"].toLowerCase();
   }
-  if (data["fontFamily"] !== undefined && !isFontFamilyId(data["fontFamily"])) {
-    throw new ApiError("validation_error", "fontFamily must be a known font family");
-  }
-  textPropsValid();
 }
 
 /** Shape, arrow and freehand colours travel as hex strings, alpha included. */

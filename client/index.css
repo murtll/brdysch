@@ -364,3 +364,29 @@
     animation: matching-wrong-flash 500ms ease-in-out 2;
   }
 }
+
+.rt-content ul {
+  list-style-type: disc;
+  list-style-position: outside;
+  padding-left: 1.5em;
+  margin: 0;
+}
+
+.rt-content ol {
+  list-style-type: decimal;
+  list-style-position: outside;
+  padding-left: 1.5em;
+  margin: 0;
+}
+
+.rt-content li {
+  margin: 0;
+}
+
+.rt-content[data-align="center"] ul,
+.rt-content[data-align="center"] ol,
+.rt-content[data-align="right"] ul,
+.rt-content[data-align="right"] ol {
+  list-style-position: inside;
+  padding-left: 0;
+}

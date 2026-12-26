@@ -9,7 +9,7 @@ export function doubleClickAction(
   element: Pick<Element, "id" | "kind" | "groupId">,
   focusedId: Id | null,
 ): DoubleClickAction {
-  const focusable = element.kind === "sticky" || element.kind === "text";
+  const focusable = element.kind === "sticky" || element.kind === "text" || element.kind === "shape";
   // A grouped member that is not the focused one takes the first double-click as focus only.
   if (element.groupId !== undefined && focusedId !== element.id) return "focus";
   return focusable ? "edit" : "none";

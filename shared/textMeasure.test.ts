@@ -41,3 +41,13 @@ describe("fitTextBox", () => {
     expect(size.h).toBe(Math.ceil(lines * 10 * 1.35));
   });
 });
+
+  it("adds list indentation width when lines are formatted as a list", () => {
+    const plain = fitTextBox({ text: "abcdefghij", fontSize: 10, w: 40, h: 24 }, measure, { w: 40, h: 24 });
+    const listed = fitTextBox(
+      { text: "abcdefghij", fontSize: 10, lists: [{ line: 0, type: "bullet" }], w: 40, h: 24 },
+      measure,
+      { w: 40, h: 24 },
+    );
+    expect(listed.w).toBeGreaterThan(plain.w);
+  });

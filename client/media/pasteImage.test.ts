@@ -161,4 +161,50 @@ describe("pasteImagesIntoBoard", () => {
     expect(ids).toEqual(["el-ok"]);
     expect(errors).toEqual(["Upload failed. Check your connection."]);
   });
+
+  it("spawns sized placeholders before upload resolves, reports progress, and clears placeholders on completion or failure", async () => {
+    const events: string[] = [];
+    let resolveUpload!: (v: { id: string; url: string }) => void;
+
+    const promise = pasteImagesIntoBoard({
+      boardId: "b1",
+      files: [imageFile("shot.png"), imageFile("fail.png")],
+      world: { x: 500, y: 400 },
+      measure: async () => ({ w: 400, h: 200 }),
+      onPlaceholderStart: (ph) => {
+        events.push(`start:${ph.label}:${ph.w}x${ph.h}@${ph.x},${ph.y}`);
+      },
+      onPlaceholderProgress: (_id, fraction) => {
+        events.push(`progress:${Math.round(fraction * 100)}`);
+      },
+      onPlaceholderEnd: (id) => {
+        events.push(`end:${id.startsWith("upload-")}`);
+      },
+      upload: async (_boardId, file, _filename, onProgress) => {
+        events.push(`upload:${file.name}`);
+        if (file.name === "shot.png") {
+          return await new Promise((resolve) => {
+            resolveUpload = resolve;
+          });
+        }
+        onProgress?.(0.5);
+        throw new Error("Network error");
+      },
+      create: (img) => `el-${img.uploadId}`,
+      onError: (msg) => events.push(`error:${msg}`),
+    });
+
+    // Both placeholders appear immediately after measure, before upload finishes.
+    await new Promise((r) => setTimeout(r, 0));
+    expect(events[0]).toBe("start:shot.png:400x200@300,300");
+    expect(events[1]).toBe("start:fail.png:400x200@324,324");
+    expect(events[2]).toBe("upload:shot.png");
+
+    resolveUpload({ id: "u1", url: "/uploads/u1.png" });
+    const ids = await promise;
+    expect(ids).toEqual(["el-u1"]);
+    expect(events).toContain("end:true");
+    expect(events).toContain("progress:50");
+    expect(events).toContain("error:Network error");
+  });
 });

@@ -97,7 +97,7 @@ function renderBody(element: Element, hideText: boolean): ReactElement {
     case "text":
       return <TextView element={element} hideText={hideText} />;
     case "shape":
-      return <ShapeView element={element} />;
+      return <ShapeView element={element} hideText={hideText} />;
     case "arrow":
       return <ArrowView element={element} />;
     case "freehand":

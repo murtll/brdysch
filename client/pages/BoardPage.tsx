@@ -10,6 +10,7 @@ import { PresenceAvatars, PresenceLayer } from "@/chrome/PresenceLayer";
 import { ShareDialog } from "@/chrome/ShareDialog";
 import { Toolbar } from "@/chrome/Toolbar";
 import { TopBar } from "@/chrome/TopBar";
+import { UndoRedoControls } from "@/chrome/UndoRedoControls";
 import { ZoomControls } from "@/chrome/ZoomControls";
 import { useBoardPaste } from "@/hooks/useBoardPaste";
 import { useKeyboardShortcuts } from "@/hooks/useKeyboardShortcuts";
@@ -131,7 +132,8 @@ export function BoardPage() {
             <BoardCanvas />
             <PresenceLayer />
             <div className="pointer-events-none absolute inset-x-0 bottom-4 flex items-end justify-between px-4">
-              <div className="pointer-events-auto">
+              <div className="pointer-events-auto flex items-center gap-2">
+                <UndoRedoControls />
                 <ZoomControls />
               </div>
               <div className="pointer-events-auto">

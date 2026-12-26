@@ -1,13 +1,23 @@
-// Browser text measurement and auto-fit for text elements: height always tracks the rendered line
-// count; width tracks the longest line while the element is auto-width (nowrap absent/true).
-// A manual width sets `nowrap: false`, pinning the width and letting text wrap inside it.
+// Browser text measurement and auto-fit for text elements and shape text containers:
+// for text, height always tracks line count and width tracks longest line while auto-width;
+// for shapes with text, text wraps inside the shape's bounds and expands height when needed.
 
 import { MIN_SIZE } from "@shared/elements";
 import { fontFamilyStack } from "@shared/fonts";
-import { fitTextBox, type TextMeasure } from "@shared/textMeasure";
-import type { Element, ElementPatch, TextElement } from "@shared/types";
+import { fitTextBox, shapeMinTextHeight, type TextMeasure } from "@shared/textMeasure";
+import type { Element, ElementPatch, ShapeElement, TextElement } from "@shared/types";
 
-const TEXT_FIELDS = ["text", "marks", "fontSize", "lineHeight", "fontFamily", "nowrap"] as const;
+const TEXT_FIELDS = ["text", "marks", "lists", "fontSize", "lineHeight", "fontFamily", "nowrap"] as const;
+const SHAPE_TEXT_FIELDS = [
+  "text",
+  "marks",
+  "lists",
+  "fontSize",
+  "lineHeight",
+  "fontFamily",
+  "shape",
+  "strokeWidth",
+] as const;
 
 let cachedContext: CanvasRenderingContext2D | null | undefined;
 
@@ -25,10 +35,10 @@ export function canvasTextMeasure(): TextMeasure | undefined {
   };
 }
 
-function touchesText(patch: ElementPatch): boolean {
+function touchesFields(patch: ElementPatch, fields: readonly string[]): boolean {
   if (patch.data === undefined) return false;
   const data = patch.data as Record<string, unknown>;
-  return TEXT_FIELDS.some((key) => key in data);
+  return fields.some((key) => key in data);
 }
 
 function widthSetByHand(element: Element, patch: ElementPatch): boolean {
@@ -36,24 +46,53 @@ function widthSetByHand(element: Element, patch: ElementPatch): boolean {
 }
 
 /**
- * Adds the `w`/`h` a text element needs after `patch`. Height always refits; width refits only
- * while the box is auto-width. A manual width change pins the width (`nowrap: false`) so the
- * text wraps inside it instead of stretching the box again.
+ * Adds the `w`/`h` a text element needs after `patch`, or expands a shape's height when its
+ * wrapped text exceeds the current bounds.
  */
 export function withAutoTextSize(
   element: Element,
   patch: ElementPatch,
   measure: TextMeasure | undefined = canvasTextMeasure(),
 ): ElementPatch {
-  if (element.kind !== "text" || measure === undefined) return patch;
+  if (measure === undefined) return patch;
+
+  if (element.kind === "shape") {
+    const manualWidth = widthSetByHand(element, patch);
+    if (!touchesFields(patch, SHAPE_TEXT_FIELDS) && !manualWidth && patch.h === undefined) return patch;
+    const data = { ...(element.data as ShapeElement["data"]), ...(patch.data as Record<string, unknown>) };
+    const text = typeof data.text === "string" ? data.text : "";
+    if (text.length === 0) return patch;
+    const w = patch.w ?? element.w;
+    const h = patch.h ?? element.h;
+    const neededH = shapeMinTextHeight(
+      {
+        shape: data.shape,
+        w,
+        h,
+        strokeWidth: data.strokeWidth,
+        text,
+        marks: data.marks,
+        lists: data.lists,
+        fontSize: data.fontSize,
+        lineHeight: data.lineHeight,
+        fontFamily: data.fontFamily,
+      },
+      measure,
+    );
+    if (neededH > h) return { ...patch, h: neededH };
+    return patch;
+  }
+
+  if (element.kind !== "text") return patch;
   const manualWidth = widthSetByHand(element, patch);
-  if (!touchesText(patch) && !manualWidth) return patch;
+  if (!touchesFields(patch, TEXT_FIELDS) && !manualWidth) return patch;
   const data = { ...(element.data as TextElement["data"]), ...(patch.data as Record<string, unknown>) };
   const nowrap = manualWidth ? false : data.nowrap !== false;
   const size = fitTextBox(
     {
       text: typeof data.text === "string" ? data.text : "",
       marks: data.marks,
+      lists: data.lists,
       fontSize: data.fontSize,
       lineHeight: data.lineHeight,
       fontFamily: data.fontFamily,

@@ -3,35 +3,58 @@ import { cssColor } from "@shared/color";
 import { STICKY_COLORS } from "@shared/constants";
 import { fontFamilyStack, type FontFamilyId } from "@shared/fonts";
 import {
-  parseRuns,
+  groupRichTextBlocks,
   readRichText,
   serializeEditable,
   type EditableNode,
   type EditableTextStyle,
   type RichTextValue,
+  type TextListType,
+  type TextRun,
   type TextStyle,
 } from "@shared/richtext";
 import { isElementLocked } from "@shared/elements";
 import { can } from "@shared/permissions";
-import type { StickyElement, TextElement } from "@shared/types";
+import { shapeTextBox } from "@shared/textMeasure";
+import type { ShapeElement, StickyElement, TextElement } from "@shared/types";
 import { useBoardStore } from "@/store/boardStore";
 import { TextFormatToolbar } from "./TextFormatToolbar";
 
-/** Reads the element's text + marks into a plain-text root of inline-connected <span> runs. */
-function runsToChildren(value: RichTextValue): ReactNode[] {
-  return parseRuns(value.text, value.marks).map((run, index) => {
+function runsToNodes(runs: readonly TextRun[]): ReactNode {
+  if (runs.length === 0) return <br />;
+  return runs.map((run, index) => {
     const style: CSSProperties = {
       fontWeight: run.bold ? 700 : undefined,
       fontStyle: run.italic ? "italic" : undefined,
-      textDecoration: [run.underline ? "underline" : "", run.strike ? "line-through" : ""]
-        .filter((part) => part.length > 0)
-        .join(" ") || undefined,
+      textDecoration:
+        [run.underline ? "underline" : "", run.strike ? "line-through" : ""]
+          .filter((part) => part.length > 0)
+          .join(" ") || undefined,
       color: run.color ?? undefined,
     };
     return (
       <span key={index} data-run style={style}>
         {run.text}
       </span>
+    );
+  });
+}
+
+/** Reads the element's text + marks + lists into block/list DOM nodes so per-line list commands work natively. */
+function runsToChildren(value: RichTextValue): ReactNode[] {
+  if (value.text.length === 0 && (!value.lists || value.lists.length === 0)) return [];
+  const blocks = groupRichTextBlocks(value);
+  return blocks.map((block, index) => {
+    if (block.kind === "line") {
+      return <div key={index}>{runsToNodes(block.line.runs)}</div>;
+    }
+    const Tag = block.kind === "ordered" ? "ol" : "ul";
+    return (
+      <Tag key={index}>
+        {block.lines.map((line) => (
+          <li key={line.lineIndex}>{runsToNodes(line.runs)}</li>
+        ))}
+      </Tag>
     );
   });
 }
@@ -76,7 +99,7 @@ function domToEditable(node: Node, root: HTMLElement, baseColor: string): Editab
   return [{ type: "element", tag, children }];
 }
 
-/** Reads the contentEditable root into text + marks; `<div>`/`<br>` line breaks survive as `\n`. */
+/** Reads the contentEditable root into text + marks + lists; `<div>`/`<br>`/`<li>` keep line breaks. */
 function readDom(root: HTMLElement): RichTextValue {
   const baseColor = window.getComputedStyle(root).color;
   const nodes: EditableNode[] = [];
@@ -104,7 +127,25 @@ function hasExplicitSelection(root: HTMLElement): boolean {
   return !range.collapsed && root.contains(range.commonAncestorContainer);
 }
 
-export function TextEditor({ element }: { element: StickyElement | TextElement }) {
+function isEditableTextElement(
+  el: { kind: string } | undefined,
+): el is StickyElement | TextElement | ShapeElement {
+  return el !== undefined && (el.kind === "sticky" || el.kind === "text" || el.kind === "shape");
+}
+
+function sameRichText(
+  current: StickyElement | TextElement | ShapeElement | undefined,
+  next: RichTextValue,
+): boolean {
+  if (!current) return false;
+  return (
+    (current.data.text ?? "") === next.text &&
+    JSON.stringify(current.data.marks ?? []) === JSON.stringify(next.marks) &&
+    JSON.stringify(current.data.lists ?? []) === JSON.stringify(next.lists ?? [])
+  );
+}
+
+export function TextEditor({ element }: { element: StickyElement | TextElement | ShapeElement }) {
   const initial = readRichText(element.data);
   // Built once: re-renders (e.g. opening the palette) must not overwrite the DOM the user edited.
   const initialChildren = useRef(runsToChildren(initial)).current;
@@ -112,17 +153,28 @@ export function TextEditor({ element }: { element: StickyElement | TextElement }
   const valueRef = useRef<RichTextValue>(initial);
   const closingRef = useRef(false);
   const [activeStyles, setActiveStyles] = useState<Partial<Record<TextStyle, boolean>>>({});
+  const [activeLists, setActiveLists] = useState<{ bullet?: boolean; ordered?: boolean }>({});
 
   const refreshActiveStyles = useCallback(() => {
     const root = rootRef.current;
     if (!root || typeof document.queryCommandState !== "function") return;
     const selection = window.getSelection();
     if (!selection || selection.rangeCount === 0 || !root.contains(selection.anchorNode)) return;
+    const anchorEl =
+      selection.anchorNode instanceof HTMLElement
+        ? selection.anchorNode
+        : selection.anchorNode?.parentElement ?? null;
+    const nearestList = anchorEl?.closest("ul, ol");
+    const inRootList = nearestList !== null && nearestList !== undefined && root.contains(nearestList);
     setActiveStyles({
       bold: document.queryCommandState("bold"),
       italic: document.queryCommandState("italic"),
       underline: document.queryCommandState("underline"),
       strike: document.queryCommandState("strikeThrough"),
+    });
+    setActiveLists({
+      bullet: (inRootList && nearestList.tagName === "UL") || document.queryCommandState("insertUnorderedList"),
+      ordered: (inRootList && nearestList.tagName === "OL") || document.queryCommandState("insertOrderedList"),
     });
   }, []);
 
@@ -140,15 +192,14 @@ export function TextEditor({ element }: { element: StickyElement | TextElement }
     if (!canEdit()) return;
     const value = valueRef.current;
     const current = editorStore().elements[element.id];
-    if (current && (current.kind === "sticky" || current.kind === "text")) {
-      if (
-        current.data.text === value.text &&
-        JSON.stringify(current.data.marks ?? []) === JSON.stringify(value.marks)
-      ) {
-        return;
-      }
+    if (isEditableTextElement(current) && sameRichText(current, value)) {
+      return;
     }
-    editorStore().patchElement(element.id, { data: { text: value.text, marks: value.marks } }, { live: true });
+    editorStore().patchElement(
+      element.id,
+      { data: { text: value.text, marks: value.marks, lists: value.lists ?? [] } },
+      { live: true },
+    );
   };
 
   const readRoot = (): RichTextValue => {
@@ -180,14 +231,9 @@ export function TextEditor({ element }: { element: StickyElement | TextElement }
     const value = valueRef.current;
     const store = editorStore();
     const current = store.elements[element.id];
-    const currentText = current && (current.kind === "sticky" || current.kind === "text") ? current.data.text : null;
-    const currentMarks =
-      current && (current.kind === "sticky" || current.kind === "text") ? JSON.stringify(current.data.marks ?? []) : null;
-    if (element.kind === "sticky" && value.text.trim().length === 0) {
-      store.setSelection([element.id]);
-      store.deleteSelected();
-    } else if (currentText === null || currentText !== value.text || currentMarks !== JSON.stringify(value.marks)) {
-      if (canEdit()) store.patchElement(element.id, { data: { text: value.text, marks: value.marks } });
+    const unchanged = isEditableTextElement(current) && sameRichText(current, value);
+    if (!unchanged && canEdit()) {
+      store.patchElement(element.id, { data: { text: value.text, marks: value.marks, lists: value.lists ?? [] } });
     }
     store.setEditing(null);
   };
@@ -212,15 +258,12 @@ export function TextEditor({ element }: { element: StickyElement | TextElement }
     return () => {
       if (!closingRef.current && canEdit()) {
         const current = useBoardStore.getState().elements[element.id];
-        if (current && (current.kind === "sticky" || current.kind === "text")) {
-          const changed =
-            current.data.text !== valueRef.current.text ||
-            JSON.stringify(current.data.marks ?? []) !== JSON.stringify(valueRef.current.marks);
-          if (changed) {
-            useBoardStore
-              .getState()
-              .patchElement(element.id, { data: { text: valueRef.current.text, marks: valueRef.current.marks } }, { live: true });
-          }
+        if (isEditableTextElement(current) && !sameRichText(current, valueRef.current)) {
+          useBoardStore.getState().patchElement(
+            element.id,
+            { data: { text: valueRef.current.text, marks: valueRef.current.marks, lists: valueRef.current.lists ?? [] } },
+            { live: true },
+          );
         }
       }
     };
@@ -250,8 +293,17 @@ export function TextEditor({ element }: { element: StickyElement | TextElement }
     exec("foreColor", cssColor(color, color) ?? color);
   };
 
-  const applyFont = (fontFamily: FontFamilyId) => {
-    if (canEdit()) editorStore().patchElement(element.id, { data: { fontFamily } });
+  const applyList = (type: TextListType) => {
+    const root = rootRef.current;
+    if (!root) return;
+    root.focus();
+    document.execCommand(type === "ordered" ? "insertOrderedList" : "insertUnorderedList", false);
+    commitChange();
+    refreshActiveStyles();
+  };
+
+  const applyPatchData = (data: Record<string, unknown>) => {
+    if (canEdit()) editorStore().patchElement(element.id, { data });
     rootRef.current?.focus();
     refreshActiveStyles();
   };
@@ -264,11 +316,21 @@ export function TextEditor({ element }: { element: StickyElement | TextElement }
         : STICKY_COLORS[element.data.color],
       color: element.data.textColor ?? "#111827",
       padding: 12,
-      fontSize: 16,
-      lineHeight: "22px",
+      fontSize: element.data.fontSize ?? 16,
+      lineHeight: element.data.lineHeight ?? 1.375,
+      textAlign: element.data.align ?? "left",
       fontFamily: fontFamilyStack(element.data.fontFamily),
       borderRadius: 4,
       boxShadow: "0 4px 6px -1px rgb(0 0 0 / 0.1), 0 2px 4px -2px rgb(0 0 0 / 0.1)",
+    };
+  } else if (element.kind === "shape") {
+    style = {
+      background: "transparent",
+      color: cssColor(element.data.textColor ?? "#111827", "#111827"),
+      fontSize: element.data.fontSize ?? 16,
+      lineHeight: element.data.lineHeight ?? 1.35,
+      fontFamily: fontFamilyStack(element.data.fontFamily),
+      textAlign: element.data.align ?? "center",
     };
   } else {
     style = {
@@ -281,61 +343,108 @@ export function TextEditor({ element }: { element: StickyElement | TextElement }
     };
   }
 
-  const baseColor = element.kind === "sticky" ? (element.data.textColor ?? "#111827") : element.data.color;
+  const baseColor =
+    element.kind === "text" ? element.data.color : (element.data.textColor ?? "#111827");
+  const currentFontSize =
+    element.kind === "text" ? element.data.fontSize : (element.data.fontSize ?? 16);
+  const currentAlign =
+    element.kind === "shape"
+      ? (element.data.align ?? "center")
+      : element.kind === "sticky"
+        ? (element.data.align ?? "left")
+        : element.data.align;
+  const currentLineHeight =
+    element.kind === "sticky" ? (element.data.lineHeight ?? 1.375) : (element.data.lineHeight ?? 1.35);
+
+  const shapePadding =
+    element.kind === "shape"
+      ? shapeTextBox(element.data.shape, element.w, element.h, element.data.strokeWidth)
+      : null;
+
+  const editableNode = (
+    <div
+      ref={rootRef}
+      contentEditable
+      suppressContentEditableWarning
+      role="textbox"
+      aria-multiline="true"
+      spellCheck
+      data-align={currentAlign}
+      onInput={commitChange}
+      onBlur={() => {
+        const next = readRoot();
+        valueRef.current = next;
+        syncLive();
+        close();
+      }}
+      onKeyDown={(event) => {
+        event.stopPropagation();
+        if (event.key === "Escape") {
+          event.preventDefault();
+          close();
+          return;
+        }
+        const mod = event.metaKey || event.ctrlKey;
+        if (!mod || event.altKey) return;
+        const key = event.key.toLowerCase();
+        if (key === "b" || key === "i" || key === "u") {
+          event.preventDefault();
+          applyStyle(key === "b" ? "bold" : key === "i" ? "italic" : "underline");
+        }
+      }}
+      className={
+        element.kind === "text" && element.data.nowrap !== false
+          ? "rt-content h-full w-full resize-none overflow-visible whitespace-pre bg-transparent outline-none"
+          : element.kind === "shape"
+            ? "rt-content max-h-full w-full resize-none overflow-hidden whitespace-pre-wrap break-words bg-transparent outline-none [overflow-wrap:anywhere]"
+            : "rt-content h-full w-full resize-none overflow-hidden whitespace-pre-wrap break-words bg-transparent outline-none [overflow-wrap:anywhere]"
+      }
+      style={style}
+    >
+      {initialChildren}
+    </div>
+  );
 
   return (
     <div
       className="absolute"
       style={{ left: element.x, top: element.y, width: element.w, height: element.h }}
-      onPointerDown={(event) => event.stopPropagation()}
+      onPointerDown={(event) => {
+        event.stopPropagation();
+        if (element.kind === "shape" && event.target !== rootRef.current) {
+          rootRef.current?.focus();
+        }
+      }}
       onDoubleClick={(event) => event.stopPropagation()}
     >
-      <div
-        ref={rootRef}
-        contentEditable
-        suppressContentEditableWarning
-        role="textbox"
-        aria-multiline="true"
-        spellCheck
-        onInput={commitChange}
-        onBlur={() => {
-          const next = readRoot();
-          valueRef.current = next;
-          syncLive();
-          close();
-        }}
-        onKeyDown={(event) => {
-          event.stopPropagation();
-          if (event.key === "Escape") {
-            event.preventDefault();
-            close();
-            return;
-          }
-          const mod = event.metaKey || event.ctrlKey;
-          if (!mod || event.altKey) return;
-          const key = event.key.toLowerCase();
-          if (key === "b" || key === "i" || key === "u") {
-            event.preventDefault();
-            applyStyle(key === "b" ? "bold" : key === "i" ? "italic" : "underline");
-          }
-        }}
-        className={
-          element.kind === "text" && element.data.nowrap !== false
-            ? "h-full w-full resize-none overflow-visible whitespace-pre bg-transparent outline-none"
-            : "h-full w-full resize-none overflow-hidden whitespace-pre-wrap break-words bg-transparent outline-none [overflow-wrap:anywhere]"
-        }
-        style={style}
-      >
-        {initialChildren}
-      </div>
+      {shapePadding ? (
+        <div
+          className="flex h-full w-full flex-col justify-center overflow-hidden"
+          style={{
+            padding: `${shapePadding.padTop}px ${shapePadding.padRight}px ${shapePadding.padBottom}px ${shapePadding.padLeft}px`,
+          }}
+        >
+          {editableNode}
+        </div>
+      ) : (
+        editableNode
+      )}
       <TextFormatToolbar
         className="absolute -top-9 left-0 z-10"
         activeStyles={activeStyles}
+        activeLists={activeLists}
         color={baseColor}
         onStyle={applyStyle}
         onColor={(color) => applyColor(color)}
         fontFamily={element.data.fontFamily}
-        onFont={applyFont}
+        onFont={(fontFamily: FontFamilyId) => applyPatchData({ fontFamily })}
+        fontSize={currentFontSize}
+        onFontSize={(fontSize) => applyPatchData({ fontSize })}
+        align={currentAlign}
+        onAlign={(align) => applyPatchData({ align })}
+        lineHeight={currentLineHeight}
+        onLineHeight={(lineHeight) => applyPatchData({ lineHeight })}
+        onList={applyList}
       />
     </div>
   );
