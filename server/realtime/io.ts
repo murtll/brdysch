@@ -30,6 +30,7 @@ export interface Realtime {
   notifyBoardRenamed(boardId: Id, title: string, rev: number): void;
   notifyBoardBackground(boardId: Id, board: Board): void;
   notifyElementsCreated(boardId: Id, elements: Element[], rev: number): void;
+  notifyElementUpdated(boardId: Id, element: Element, rev: number): void;
   notifyRoleChanged(boardId: Id, userId: Id, role: Role): Promise<void>;
   notifyAccessRevoked(boardId: Id, userId: Id): Promise<void>;
   close(): Promise<void>;
@@ -172,6 +173,11 @@ export function createRealtime(app: FastifyInstance): Realtime {
         }
       }
     },
+    notifyElementUpdated(boardId, element, rev) {
+      for (const role of ["teacher", "student"] as const) {
+        io.to(roleRoom(boardId, role)).emit("element.updated", { element: redactElementForRole(element, role), rev });
+      }
+    },
     async notifyRoleChanged(boardId, userId, role) {
       // Apply here first so the caller's own node is never dependent on a Redis round trip.
       await applyRoleChangeLocally(io, boardId, userId, role);
@@ -225,6 +231,10 @@ export function notifyBoardBackground(boardId: Id, board: Board): void {
 
 export function notifyElementsCreated(boardId: Id, elements: Element[], rev: number): void {
   current?.notifyElementsCreated(boardId, elements, rev);
+}
+
+export function notifyElementUpdated(boardId: Id, element: Element, rev: number): void {
+  current?.notifyElementUpdated(boardId, element, rev);
 }
 
 export function notifyRoleChanged(boardId: Id, userId: Id, role: Role): Promise<void> {

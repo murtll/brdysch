@@ -14,6 +14,7 @@ import {
   revokeInviteRow,
 } from "../db/invites";
 import { getMemberRole, insertMember } from "../db/members";
+import { syncBoardMembersToCards } from "../lib/cardsClient";
 import { fail, type Fail } from "../lib/errors";
 import { newId } from "../lib/ids";
 
@@ -119,5 +120,6 @@ export async function acceptInvite(userId: string, token: string): Promise<{ ok:
     await insertMember(board.id, userId, invite.role, now, client);
     await consumeInviteUse(invite.id, client);
   });
+  void syncBoardMembersToCards(board.id);
   return { ok: true, board, role: invite.role };
 }

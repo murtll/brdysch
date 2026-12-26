@@ -12,6 +12,7 @@ import {
   updateMemberRoleRow,
 } from "../db/members";
 import { getSidebarPosition } from "../db/userPreferences";
+import { syncBoardMembersToCards } from "../lib/cardsClient";
 import { fail, type Fail } from "../lib/errors";
 
 export async function addMemberByEmail(
@@ -28,6 +29,7 @@ export async function addMemberByEmail(
   if ((await getMemberRole(boardId, idUser.id)) !== null) return fail("already_member");
   const createdAt = Date.now();
   await insertMember(boardId, idUser.id, role, createdAt);
+  void syncBoardMembersToCards(boardId);
   const sidebarPosition = await getSidebarPosition(idUser.id);
   return {
     ok: true,
@@ -51,6 +53,7 @@ export async function changeMemberRole(
   const idUser = await fetchIdUser(userId);
   if (!idUser) return fail("not_found");
   await updateMemberRoleRow(boardId, userId, role);
+  void syncBoardMembersToCards(boardId);
   const sidebarPosition = await getSidebarPosition(userId);
   return {
     ok: true,
@@ -66,6 +69,7 @@ export async function removeMember(actorId: string, boardId: string, userId: str
   if (role === null) return fail("not_found");
   if (board.ownerId === userId) return fail("conflict");
   await deleteMemberRow(boardId, userId);
+  void syncBoardMembersToCards(boardId);
   return { ok: true };
 }
 

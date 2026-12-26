@@ -19,6 +19,8 @@ import {
   updateElementWithRev,
 } from "../db/elements";
 import type { Role as MemberRole } from "../../shared/types";
+import { notifyCardsWidgetDeleted } from "../lib/cardsClient";
+import { notifyElementUpdated } from "../realtime/io";
 import { ApiError, fail } from "../lib/errors";
 import type { Fail } from "../lib/errors";
 
@@ -45,6 +47,7 @@ const ELEMENT_KINDS: Record<ElementKind, true> = {
   scramble: true,
   "fill-gaps": true,
   timer: true,
+  vocab: true,
 };
 
 const PATCH_KEYS: Record<string, true> = { x: true, y: true, w: true, h: true, z: true, data: true, groupId: true };
@@ -581,6 +584,7 @@ export async function deleteElementAsUser(input: {
 
   const rev = await deleteElementWithRev({ id: current.id, boardId: input.boardId, now: Date.now() });
   if (rev === null) return fail("not_found");
+  if (current.kind === "vocab") void notifyCardsWidgetDeleted(input.boardId, current.id);
   return { ok: true, id: current.id, rev };
 }
 
@@ -596,4 +600,26 @@ export async function listElementsForUser(
     rev: access.board.rev,
     elements: (await listLiveElements(boardId)).map((element) => redactForRole(element, access.role)),
   };
+}
+
+export async function bumpVocabSyncRev(boardId: string, elementId: string, title?: string): Promise<void> {
+  for (let attempt = 0; attempt < 3; attempt += 1) {
+    const current = await findElement(elementId);
+    if (!current || current.boardId !== boardId || current.deleted || current.kind !== "vocab") return;
+    const now = Date.now();
+    const next: Element = {
+      ...current,
+      data: {
+        title: title !== undefined ? title : current.data.title,
+        syncRev: (current.data.syncRev ?? 0) + 1,
+      },
+      version: current.version + 1,
+      updatedAt: now,
+    };
+    const rev = await updateElementWithRev(next, current.version);
+    if (rev !== null) {
+      notifyElementUpdated(boardId, { ...next, rev }, rev);
+      return;
+    }
+  }
 }

@@ -4,6 +4,7 @@
 
 import {
   ArrowLeftRight,
+  BookOpen,
   ChevronLeft,
   ChevronRight,
   CircleDot,
@@ -34,6 +35,7 @@ export const WIDGET_KIND_META: { [K in WidgetKind]: { label: string; icon: Lucid
   scramble: { label: "Scramble", icon: ArrowLeftRight },
   "fill-gaps": { label: "Fill the gaps", icon: FileText },
   timer: { label: "Timer", icon: Timer },
+  vocab: { label: "Vocabulary", icon: BookOpen },
 };
 
 /** User-facing text for a rejected widget control ack; callers supply their own generic fallback. */
@@ -83,6 +85,7 @@ const RESET_ACTIONS: Record<WidgetKind, WidgetAction> = {
   scramble: { type: "scramble.reset" },
   "fill-gaps": { type: "fill-gaps.reset" },
   timer: { type: "timer.reset" },
+  vocab: { type: "vocab.reset" },
 };
 
 /** The one Reset control every widget has; kinds never spell it out themselves. */
@@ -128,6 +131,7 @@ function kindControls(element: WidgetElement): ControlSpec[] {
       return [{ action: { type: "scramble.next" }, label: "Next item", icon: SkipForward, disabled: !running }];
     }
     case "fill-gaps":
+    case "vocab":
       return [];
     case "timer": {
       const { running } = element.data;

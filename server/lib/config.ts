@@ -46,6 +46,8 @@ export const config = {
   idPublicUrl:
     process.env.ID_PUBLIC_URL?.trim().replace(/\/+$/, "") ||
     (nodeEnv === "production" ? "https://id.brdysch.online" : "http://localhost:5175"),
+  cardsServiceUrl: process.env.CARDS_SERVICE_URL?.trim().replace(/\/+$/, "") || "",
+  internalServiceToken: process.env.INTERNAL_SERVICE_TOKEN?.trim() || "",
   nodeEnv,
 } as const;
 

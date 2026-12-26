@@ -18,6 +18,7 @@ import type {
   ScrambleData,
   ScrambleItem,
   TimerData,
+  VocabData,
   WheelData,
   WidgetAction,
   WidgetAggregate,
@@ -34,6 +35,7 @@ export interface WidgetDataMap {
   scramble: ScrambleData;
   "fill-gaps": FillGapsData;
   timer: TimerData;
+  vocab: VocabData;
 }
 export type WidgetData = WidgetDataMap[WidgetKind];
 
@@ -103,6 +105,7 @@ const WIDGET_DEFAULTS: { [K in WidgetKind]: () => WidgetDataMap[K] } = {
     endsAt: null,
     remainingMs: 300_000,
   }),
+  vocab: () => ({ title: "Vocabulary", syncRev: 0 }),
 };
 
 export function isWidgetKind(kind: string): kind is WidgetKind {
@@ -180,6 +183,8 @@ function applyUnsafe(kind: WidgetKind, data: WidgetData, action: WidgetAction, c
       return fillGapsAction(data as FillGapsData, action, ctx);
     case "timer":
       return timerAction(data as TimerData, action, ctx);
+    case "vocab":
+      return vocabAction(data as VocabData, action);
   }
 }
 
@@ -511,6 +516,20 @@ export type TimerMode = "timer" | "stopwatch";
 
 export function timerModeOf(data: Pick<TimerData, "mode">): TimerMode {
   return data.mode === "stopwatch" ? "stopwatch" : "timer";
+}
+
+function vocabAction(data: VocabData, action: WidgetAction): ActionResult {
+  switch (action.type) {
+    case "vocab.reset":
+      return { data: { ...data, syncRev: data.syncRev + 1 }, sideEffect: null };
+    case "vocab.setTitle": {
+      const title = action.title.trim().slice(0, 120);
+      if (title === "") throw new WidgetActionError("Title cannot be empty");
+      return { data: { ...data, title }, sideEffect: null };
+    }
+    default:
+      throw new WidgetActionError(`Unsupported vocab action "${action.type}"`);
+  }
 }
 
 function timerAction(data: TimerData, action: WidgetAction, ctx: WidgetActionContext): ActionResult {
@@ -943,6 +962,13 @@ function checkTimerData(data: Fields): string | null {
  * Structural check of a widget element's `data` before it is stored or broadcast. Returns the first
  * problem, or null when the payload is usable. Bound to the same limits the action machine enforces.
  */
+function checkVocabData(data: Record<string, unknown>): string | null {
+  if (!isCount(data["syncRev"]) || !Number.isInteger(data["syncRev"]) || data["syncRev"] < 0) {
+    return "syncRev must be a non-negative integer";
+  }
+  return null;
+}
+
 export function validateWidgetData(kind: WidgetKind, data: unknown): string | null {
   if (!isFields(data)) return "data must be an object";
   if (typeof data["title"] !== "string") return "title must be a string";
@@ -961,6 +987,8 @@ export function validateWidgetData(kind: WidgetKind, data: unknown): string | nu
       return checkFillGapsData(data);
     case "timer":
       return checkTimerData(data);
+    case "vocab":
+      return checkVocabData(data);
   }
 }
 
