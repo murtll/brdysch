@@ -4,8 +4,16 @@ import { screenToWorld, worldToScreen, type Rect, type Vec2, type Viewport } fro
 import { CURSOR_THROTTLE_MS } from "@shared/constants";
 import { isElementLocked } from "@shared/elements";
 import { can } from "@shared/permissions";
-import { hasWholeTextStyle, readRichText, stripColorMarks, toggleWholeTextStyle, type TextStyle } from "@shared/richtext";
-import type { Element, StickyElement, TextElement } from "@shared/types";
+import {
+  hasWholeTextList,
+  hasWholeTextStyle,
+  readRichText,
+  stripColorMarks,
+  toggleWholeTextList,
+  toggleWholeTextStyle,
+  type TextStyle,
+} from "@shared/richtext";
+import type { Element, ShapeElement, StickyElement, TextElement } from "@shared/types";
 import { ElementView } from "@/elements/ElementView";
 import { TextEditor } from "@/elements/TextEditor";
 import { TextFormatToolbar } from "@/elements/TextFormatToolbar";
@@ -21,7 +29,8 @@ import { GuidesOverlay } from "./GuidesOverlay";
 import { MarqueeRect } from "./MarqueeRect";
 import { doubleClickAction } from "./groupFocus";
 import { stackWithOverlays } from "./overlayOrder";
-import { SelectionFrame } from "./SelectionOverlay";
+import { SelectionFrame, SelectionHandles } from "./SelectionOverlay";
+import { UploadPlaceholders } from "./UploadPlaceholders";
 import { usePointerInteraction } from "./usePointerInteraction";
 import { useViewportControls } from "./useViewportControls";
 
@@ -30,7 +39,7 @@ function screenRect(rect: Rect, viewport: Viewport): Rect {
   return { x: origin.x, y: origin.y, w: rect.w * viewport.k, h: rect.h * viewport.k };
 }
 
-function SelectedTextToolbar({ element }: { element: StickyElement | TextElement }) {
+function SelectedTextToolbar({ element }: { element: StickyElement | TextElement | ShapeElement }) {
   const dragging = useGestureStore((s) => s.rects !== null);
   const patchElement = useBoardStore((s) => s.patchElement);
   if (dragging) return null;
@@ -42,7 +51,19 @@ function SelectedTextToolbar({ element }: { element: StickyElement | TextElement
     underline: hasWholeTextStyle(rich, "underline"),
     strike: hasWholeTextStyle(rich, "strike"),
   };
-  const baseColor = element.kind === "sticky" ? (element.data.textColor ?? "#111827") : element.data.color;
+  const activeLists = {
+    bullet: hasWholeTextList(rich, "bullet"),
+    ordered: hasWholeTextList(rich, "ordered"),
+  };
+  const baseColor = element.kind === "text" ? element.data.color : (element.data.textColor ?? "#111827");
+  const fontSize = element.kind === "text" ? element.data.fontSize : (element.data.fontSize ?? 16);
+  const align =
+    element.kind === "shape"
+      ? (element.data.align ?? "center")
+      : element.kind === "sticky"
+        ? (element.data.align ?? "left")
+        : element.data.align;
+  const lineHeight = element.kind === "sticky" ? (element.data.lineHeight ?? 1.375) : (element.data.lineHeight ?? 1.35);
 
   return (
     <div
@@ -52,14 +73,27 @@ function SelectedTextToolbar({ element }: { element: StickyElement | TextElement
       <TextFormatToolbar
         className="pointer-events-auto absolute -top-9 left-0 z-10"
         activeStyles={activeStyles}
+        activeLists={activeLists}
         color={baseColor}
+        fontFamily={element.data.fontFamily}
+        onFont={(fontFamily) => patchElement(element.id, { data: { fontFamily } })}
+        fontSize={fontSize}
+        onFontSize={(nextSize) => patchElement(element.id, { data: { fontSize: nextSize } })}
+        align={align}
+        onAlign={(nextAlign) => patchElement(element.id, { data: { align: nextAlign } })}
+        lineHeight={lineHeight}
+        onLineHeight={(nextLineHeight) => patchElement(element.id, { data: { lineHeight: nextLineHeight } })}
+        onList={(listType) => {
+          const next = toggleWholeTextList(rich, listType);
+          patchElement(element.id, { data: { text: next.text, marks: next.marks, lists: next.lists ?? [] } });
+        }}
         onStyle={(style) => {
           const next = toggleWholeTextStyle(rich, style);
           patchElement(element.id, { data: { text: next.text, marks: next.marks } });
         }}
         onColor={(color, commit) => {
           const marks = stripColorMarks(rich);
-          const data = element.kind === "sticky" ? { textColor: color, marks } : { color, marks };
+          const data = element.kind === "text" ? { color, marks } : { textColor: color, marks };
           patchElement(element.id, { data }, commit ? undefined : { live: true });
         }}
       />
@@ -99,6 +133,12 @@ export function BoardCanvas() {
     () => (editingId ? elements.find((element) => element.id === editingId) : undefined),
     [editingId, elements],
   );
+  const singleSelected = useMemo(() => {
+    if (selectedIds.length !== 1) return null;
+    const id = selectedIds[0];
+    if (!id || id === editingId) return null;
+    return elements.find((element) => element.id === id) ?? null;
+  }, [editingId, elements, selectedIds]);
   const selectedText = useMemo(() => {
     if (selectedIds.length !== 1 || role === null || connection !== "online" || !can(role, "element:update")) {
       return null;
@@ -106,7 +146,14 @@ export function BoardCanvas() {
     const id = selectedIds[0];
     if (!id || id === editingId) return null;
     const found = elements.find((element) => element.id === id);
-    if (!found || (found.kind !== "sticky" && found.kind !== "text")) return null;
+    if (
+      !found ||
+      (found.kind !== "sticky" &&
+        found.kind !== "text" &&
+        !(found.kind === "shape" && (found.data.text ?? "").length > 0))
+    ) {
+      return null;
+    }
     if (isElementLocked(found) && !can(role, "element:lock")) return null;
     return found;
   }, [connection, editingId, elements, role, selectedIds]);
@@ -207,7 +254,8 @@ export function BoardCanvas() {
         ? "default"
         : "crosshair";
 
-  const textEditing = editing && (editing.kind === "sticky" || editing.kind === "text") ? editing : null;
+  const textEditing =
+    editing && (editing.kind === "sticky" || editing.kind === "text" || editing.kind === "shape") ? editing : null;
 
   return (
     <div
@@ -243,13 +291,17 @@ export function BoardCanvas() {
               key={`frame-${entry.element.id}`}
               element={entry.element}
               zoom={k}
-              withHandles={selectedIds.length === 1}
+              withHandles={false}
               onStartResize={interaction.startResize}
             />
           ),
         )}
+        {singleSelected ? (
+          <SelectionHandles element={singleSelected} zoom={k} onStartResize={interaction.startResize} />
+        ) : null}
         {selectedText ? <SelectedTextToolbar element={selectedText} /> : null}
         {textEditing ? <TextEditor key={textEditing.id} element={textEditing} /> : null}
+        <UploadPlaceholders />
         <DrawingPreview />
       </div>
 

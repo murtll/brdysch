@@ -7,6 +7,7 @@ import { clipboardImageFiles, pasteImagesIntoBoard } from "@/media/pasteImage";
 import { measureImageSize, uploadMedia } from "@/media/uploadMedia";
 import { useBoardStore } from "@/store/boardStore";
 import { useUiStore } from "@/store/uiStore";
+import { useUploadPlaceholderStore } from "@/store/uploadPlaceholderStore";
 import { surfaceOrigin, useViewportStore, viewportCenter, viewportSize } from "@/store/viewportStore";
 
 function isTypingTarget(target: EventTarget | null): boolean {
@@ -21,8 +22,9 @@ function hasOpenDialog(): boolean {
 }
 
 /**
- * Board paste handling: clipboard images upload and land centred under the cursor; otherwise the
- * in-memory element clipboard pastes at the same point. Text paste into fields is left native.
+ * Board paste handling: clipboard images show an immediate sized placeholder with upload progress
+ * centred under the cursor, then resolve into the image element; otherwise the element clipboard
+ * pastes at the same point. Text paste into fields is left native.
  */
 export function useBoardPaste(): void {
   useEffect(() => {
@@ -69,12 +71,40 @@ export function useBoardPaste(): void {
         }
         const boardId = board.boardId;
         const world = pasteWorld();
+        const previewUrls = new Map<string, string>();
+        const placeholders = useUploadPlaceholderStore.getState();
         void pasteImagesIntoBoard({
           boardId,
           files,
           world,
           measure: measureImageSize,
-          upload: (id, file, filename) => uploadMedia(id, file, { kind: "image", filename }),
+          upload: (id, file, filename, onProgress) =>
+            uploadMedia(id, file, { kind: "image", filename, onProgress }),
+          onPlaceholderStart: (info) => {
+            const previewUrl = typeof URL.createObjectURL === "function" ? URL.createObjectURL(info.file) : undefined;
+            if (previewUrl) previewUrls.set(info.id, previewUrl);
+            placeholders.add({
+              id: info.id,
+              x: info.x,
+              y: info.y,
+              w: info.w,
+              h: info.h,
+              progress: 0,
+              label: info.label,
+              previewUrl,
+            });
+          },
+          onPlaceholderProgress: (id, fraction) => {
+            useUploadPlaceholderStore.getState().setProgress(id, fraction);
+          },
+          onPlaceholderEnd: (id) => {
+            useUploadPlaceholderStore.getState().remove(id);
+            const url = previewUrls.get(id);
+            if (url) {
+              URL.revokeObjectURL(url);
+              previewUrls.delete(id);
+            }
+          },
           create: (image) => {
             const store = useBoardStore.getState();
             if (store.boardId !== boardId || store.status !== "ready") return "";

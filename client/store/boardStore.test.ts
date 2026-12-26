@@ -96,6 +96,7 @@ function textElement(over: Partial<TextElement> = {}): TextElement {
 
 function resetStore(): void {
   useAuthStore.setState({ user: SELF, status: "authenticated" });
+  useBoardStore.getState().clearHistory();
   useBoardStore.setState({
     boardId: "b1",
     board: BOARD,
@@ -577,5 +578,82 @@ describe("boardStore", () => {
     await flushAcks();
     expect(useBoardStore.getState().elements["e1"]?.x).toBe(250);
     expect(useBoardStore.getState().elements["e1"]?.rev).toBe(3);
+  });
+
+  it("undoes and redoes element creation, patch, and deletion (remapping recreated ids)", async () => {
+    const id = useBoardStore.getState().createElementAt("sticky", { x: 10, y: 20 });
+    expect(useBoardStore.getState().canUndo).toBe(true);
+    expect(useBoardStore.getState().canRedo).toBe(false);
+
+    useBoardStore.getState().patchElement(id, { data: { text: "hello", fontSize: 22 } });
+    expect(useBoardStore.getState().elements[id]?.data).toMatchObject({ text: "hello", fontSize: 22 });
+
+    // Undo patch -> reverts text & fontSize
+    useBoardStore.getState().undo();
+    expect(useBoardStore.getState().elements[id]?.data).toMatchObject({ text: "", fontSize: 16 });
+    expect(useBoardStore.getState().canRedo).toBe(true);
+
+    // Undo create -> deletes element
+    useBoardStore.getState().undo();
+    expect(useBoardStore.getState().elements[id]).toBeUndefined();
+    expect(vi.mocked(emitElementDelete)).toHaveBeenCalledWith(id);
+
+    // Redo create -> recreates element with a fresh id
+    useBoardStore.getState().redo();
+    const recreatedIds = Object.keys(useBoardStore.getState().elements);
+    expect(recreatedIds).toHaveLength(1);
+    const newId = recreatedIds[0]!;
+    expect(newId).not.toBe(id);
+
+    // Redo patch -> applies text & fontSize onto the recreated element
+    useBoardStore.getState().redo();
+    expect(useBoardStore.getState().elements[newId]?.data).toMatchObject({ text: "hello", fontSize: 22 });
+    expect(useBoardStore.getState().canRedo).toBe(false);
+  });
+
+  it("coalesces live typing patches into a single undo step once sealed", () => {
+    useBoardStore.setState({
+      elements: { s1: sticky({ id: "s1", data: { text: "", color: "yellow" } }) },
+      selectedIds: ["s1"],
+    });
+
+    useBoardStore.getState().patchElement("s1", { data: { text: "h" } }, { live: true });
+    useBoardStore.getState().patchElement("s1", { data: { text: "hi" } }, { live: true });
+    useBoardStore.getState().patchElement("s1", { data: { text: "hit" } }, { live: true });
+    useBoardStore.getState().setEditing(null);
+
+    useBoardStore.getState().undo();
+    expect((useBoardStore.getState().elements["s1"] as StickyElement).data.text).toBe("");
+    expect(useBoardStore.getState().canUndo).toBe(false);
+
+    useBoardStore.getState().redo();
+    expect((useBoardStore.getState().elements["s1"] as StickyElement).data.text).toBe("hit");
+  });
+
+  it("batches multi-element delete and multi-element drag into single undo steps", () => {
+    const a = sticky({ id: "a", x: 0, y: 0 });
+    const b = sticky({ id: "b", x: 100, y: 0 });
+    useBoardStore.setState({ elements: { a, b }, selectedIds: ["a", "b"] });
+
+    useBoardStore.getState().commitGestures([
+      { id: "a", patch: { x: 40, y: 20 }, before: a },
+      { id: "b", patch: { x: 140, y: 20 }, before: b },
+    ]);
+    expect(useBoardStore.getState().elements["a"]?.x).toBe(40);
+    expect(useBoardStore.getState().elements["b"]?.x).toBe(140);
+
+    useBoardStore.getState().deleteSelected();
+    expect(Object.keys(useBoardStore.getState().elements)).toEqual([]);
+
+    // One undo restores both deleted elements
+    useBoardStore.getState().undo();
+    const restored = Object.values(useBoardStore.getState().elements);
+    expect(restored).toHaveLength(2);
+    expect(restored.map((e) => e.x).sort((x, y) => x - y)).toEqual([40, 140]);
+
+    // Next undo reverts the batch drag on both restored elements
+    useBoardStore.getState().undo();
+    const movedBack = Object.values(useBoardStore.getState().elements);
+    expect(movedBack.map((e) => e.x).sort((x, y) => x - y)).toEqual([0, 100]);
   });
 });

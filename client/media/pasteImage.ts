@@ -82,13 +82,28 @@ export interface PastedImageUpload {
   url: string;
 }
 
+export interface ImagePlaceholderInfo {
+  id: Id;
+  x: number;
+  y: number;
+  w: number;
+  h: number;
+  label: string;
+  file: File;
+}
+
 export interface PasteImageInput {
   boardId: Id;
   files: readonly File[];
   /** World point the first image is centred on; additional images cascade down-right. */
   world: Vec2;
   measure(file: File): Promise<{ w: number; h: number }>;
-  upload(boardId: Id, file: File, filename: string): Promise<PastedImageUpload>;
+  upload(
+    boardId: Id,
+    file: File,
+    filename: string,
+    onProgress?: (fraction: number) => void,
+  ): Promise<PastedImageUpload>;
   create(input: {
     x: number;
     y: number;
@@ -100,36 +115,63 @@ export interface PasteImageInput {
     naturalH: number;
     alt: string;
   }): Id | "";
+  onPlaceholderStart?(placeholder: ImagePlaceholderInfo): void;
+  onPlaceholderProgress?(id: Id, fraction: number): void;
+  onPlaceholderEnd?(id: Id): void;
   onError?(message: string): void;
 }
 
-/** Uploads clipboard images in order and returns the ids of the elements that were created. */
+/** Measures all clipboard images, shows placeholders immediately, then uploads each and creates its element. */
 export async function pasteImagesIntoBoard(input: PasteImageInput): Promise<Id[]> {
-  const created: Id[] = [];
-  for (let index = 0; index < input.files.length; index += 1) {
-    const file = input.files[index];
-    if (!file) continue;
-    try {
-      const measured = await input.measure(file);
+  const prepared = await Promise.all(
+    input.files.map(async (file, index) => {
+      const measured = await input.measure(file).catch(() => ({ w: 0, h: 0 }));
       const naturalW = measured.w > 0 ? measured.w : DEFAULT_SIZE.image.w;
       const naturalH = measured.h > 0 ? measured.h : DEFAULT_SIZE.image.h;
-      const upload = await input.upload(input.boardId, file, clipboardImageFilename(file));
       const size = pastedImageSize(naturalW, naturalH);
       const offset = index * PASTE_CASCADE_OFFSET;
-      const id = input.create({
-        x: input.world.x - size.w / 2 + offset,
-        y: input.world.y - size.h / 2 + offset,
+      const x = input.world.x - size.w / 2 + offset;
+      const y = input.world.y - size.h / 2 + offset;
+      const placeholderId = `upload-${index}-${Math.random().toString(36).slice(2, 10)}`;
+      const alt = pastedImageAlt(file);
+      input.onPlaceholderStart?.({
+        id: placeholderId,
+        x,
+        y,
         w: size.w,
         h: size.h,
+        label: alt,
+        file,
+      });
+      return { file, x, y, w: size.w, h: size.h, naturalW, naturalH, alt, placeholderId };
+    }),
+  );
+
+  const created: Id[] = [];
+  for (const item of prepared) {
+    try {
+      const upload = await input.upload(
+        input.boardId,
+        item.file,
+        clipboardImageFilename(item.file),
+        (fraction) => input.onPlaceholderProgress?.(item.placeholderId, fraction),
+      );
+      const id = input.create({
+        x: item.x,
+        y: item.y,
+        w: item.w,
+        h: item.h,
         uploadId: upload.id,
         url: upload.url,
-        naturalW,
-        naturalH,
-        alt: pastedImageAlt(file),
+        naturalW: item.naturalW,
+        naturalH: item.naturalH,
+        alt: item.alt,
       });
       if (id !== "") created.push(id);
     } catch (error) {
       input.onError?.(uploadErrorMessage(error));
+    } finally {
+      input.onPlaceholderEnd?.(item.placeholderId);
     }
   }
   return created;

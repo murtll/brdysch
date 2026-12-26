@@ -22,7 +22,7 @@ import {
 import { DRAG_PATCH_MS, GRID_SIZE } from "@shared/constants";
 import type { DrawPreviewPayload } from "@shared/socket";
 import { DEFAULT_SIZE, MIN_SIZE, isElementLocked } from "@shared/elements";
-import { fitTextBox, type TextMeasure } from "@shared/textMeasure";
+import { fitTextBox, shapeMinTextHeight, type TextMeasure } from "@shared/textMeasure";
 import { canvasTextMeasure } from "@/lib/textSize";
 import { can } from "@shared/permissions";
 import type { Element, ElementPatch, Id, TextElement } from "@shared/types";
@@ -354,10 +354,11 @@ export function usePointerInteraction(
           );
           const store = useBoardStore.getState();
           // Commit to boardStore before clearing gestureStore so elements never flicker back.
-          for (const item of origin) {
+          const commits = origin.flatMap((item) => {
             const patch = patchById.get(item.id);
-            if (patch) store.commitGesture(item.id, patch, item.snapshot);
-          }
+            return patch ? [{ id: item.id, patch, before: item.snapshot }] : [];
+          });
+          store.commitGestures(commits);
           useGestureStore.getState().end();
           useGuidesStore.getState().clear();
           setGestureIds([]);
@@ -619,7 +620,8 @@ export function usePointerInteraction(
       };
       setGestureIds([element.id]);
 
-      const measure: TextMeasure | undefined = element.kind === "text" ? canvasTextMeasure() : undefined;
+      const measure: TextMeasure | undefined =
+        element.kind === "text" || element.kind === "shape" ? canvasTextMeasure() : undefined;
 
       const fitTextHeight = (textElement: TextElement, width: number): number => {
         if (!measure) return textElement.h;
@@ -627,6 +629,7 @@ export function usePointerInteraction(
           {
             text: textElement.data.text,
             marks: textElement.data.marks,
+            lists: textElement.data.lists,
             fontSize: textElement.data.fontSize,
             lineHeight: textElement.data.lineHeight,
             fontFamily: textElement.data.fontFamily,
@@ -667,6 +670,27 @@ export function usePointerInteraction(
             gesture: { id: element.id, x: next.x, y: next.y, w: next.w, h, data: { nowrap: false } },
             patch: textPatch,
           };
+        }
+        if (element.kind === "shape" && measure && (element.data.text ?? "").length > 0) {
+          const minTextH = shapeMinTextHeight(
+            {
+              shape: element.data.shape,
+              w: next.w,
+              h: next.h,
+              strokeWidth: element.data.strokeWidth,
+              text: element.data.text ?? "",
+              marks: element.data.marks,
+              lists: element.data.lists,
+              fontSize: element.data.fontSize,
+              lineHeight: element.data.lineHeight,
+              fontFamily: element.data.fontFamily,
+            },
+            measure,
+          );
+          if (next.h < minTextH) {
+            if (handle.includes("n")) next.y = start.y + start.h - minTextH;
+            next.h = minTextH;
+          }
         }
         const patch: ElementPatch = { x: next.x, y: next.y, w: next.w, h: next.h };
         let scaledPoints: number[] | undefined;

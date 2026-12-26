@@ -1,10 +1,10 @@
 // Shared domain contract. Frozen: parallel slices implement against these types verbatim.
 
 import type { BoardBackground } from "./background";
-import type { TextMark } from "./richtext";
+import type { TextListItem, TextMark } from "./richtext";
 import type { Theme } from "./theme";
 export type { BoardBackground } from "./background";
-export type { TextMark } from "./richtext";
+export type { TextListItem, TextListType, TextMark } from "./richtext";
 export type { BackgroundPattern } from "./background";
 export type { Theme } from "./theme";
 
@@ -167,7 +167,19 @@ export interface ElementBase {
 
 export interface StickyElement extends ElementBase {
   kind: "sticky";
-  data: { text: string; color: StickyColor; /** Hex fill (with alpha); absent falls back to the `color` preset. */ fill?: string; textColor?: string; marks?: TextMark[]; fontFamily?: FontFamilyId };
+  data: {
+    text: string;
+    color: StickyColor;
+    /** Hex fill (with alpha); absent falls back to the `color` preset. */
+    fill?: string;
+    textColor?: string;
+    marks?: TextMark[];
+    lists?: TextListItem[];
+    fontSize?: number;
+    lineHeight?: number;
+    align?: "left" | "center" | "right";
+    fontFamily?: FontFamilyId;
+  };
 }
 export interface TextElement extends ElementBase {
   kind: "text";
@@ -177,6 +189,7 @@ export interface TextElement extends ElementBase {
     align: "left" | "center" | "right";
     color: string;
     marks?: TextMark[];
+    lists?: TextListItem[];
     /** Absent/true: width auto-fits the longest line; false pins a width the text wraps inside (manual resize/import). */
     nowrap?: boolean;
     /** Line height multiple (1..4); absent means the 1.35 default. */
@@ -199,6 +212,14 @@ export interface ShapeElement extends ElementBase {
     strokeDash?: "solid" | "dashed" | "dotted";
     /** Corner radius in px for rectangles; absent means square corners. */
     radius?: number;
+    text?: string;
+    textColor?: string;
+    fontSize?: number;
+    lineHeight?: number;
+    align?: "left" | "center" | "right";
+    marks?: TextMark[];
+    lists?: TextListItem[];
+    fontFamily?: FontFamilyId;
   };
 }
 export interface ArrowElement extends ElementBase {

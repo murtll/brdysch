@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import type { TextMeasure } from "@shared/textMeasure";
-import type { TextElement } from "@shared/types";
+import type { ShapeElement, TextElement } from "@shared/types";
 import { withAutoTextSize } from "./textSize";
 
 const measure: TextMeasure = (text, style) => text.length * style.fontSize * 0.6;
@@ -72,5 +72,50 @@ describe("withAutoTextSize", () => {
     expect(withAutoTextSize(text(), { x: 10 }, measure)).toEqual({ x: 10 });
     const sticky = { ...text(), kind: "sticky" } as unknown as TextElement;
     expect(withAutoTextSize(sticky, { data: { text: "long line" } }, measure)).toEqual({ data: { text: "long line" } });
+  });
+
+  it("expands a shape height when wrapped text exceeds its current bounds", () => {
+    const shape: ShapeElement = {
+      id: "s1",
+      boardId: "b1",
+      kind: "shape",
+      x: 0,
+      y: 0,
+      w: 120,
+      h: 80,
+      z: 1,
+      createdBy: "u1",
+      version: 1,
+      rev: 1,
+      deleted: false,
+      createdAt: 1,
+      updatedAt: 1,
+      data: { shape: "rect", fill: "#ffffff", stroke: "#111827", strokeWidth: 2 },
+    };
+    const longText = "word ".repeat(25).trim();
+    const patch = withAutoTextSize(shape, { data: { text: longText } }, measure);
+    expect(patch.h).toBeGreaterThan(80);
+  });
+
+  it("keeps a shape height unchanged when short text fits inside it", () => {
+    const shape: ShapeElement = {
+      id: "s1",
+      boardId: "b1",
+      kind: "shape",
+      x: 0,
+      y: 0,
+      w: 160,
+      h: 160,
+      z: 1,
+      createdBy: "u1",
+      version: 1,
+      rev: 1,
+      deleted: false,
+      createdAt: 1,
+      updatedAt: 1,
+      data: { shape: "rect", fill: "#ffffff", stroke: "#111827", strokeWidth: 2 },
+    };
+    const patch = withAutoTextSize(shape, { data: { text: "Hello" } }, measure);
+    expect(patch.h).toBeUndefined();
   });
 });

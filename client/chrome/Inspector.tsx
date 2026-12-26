@@ -11,7 +11,16 @@ import {
 import { isElementLocked, lockPatch } from "@shared/elements";
 import { selectionGroupId } from "@shared/groups";
 import { FONT_FAMILIES, type FontFamilyId } from "@shared/fonts";
-import { hasWholeTextStyle, readRichText, stripColorMarks, toggleWholeTextStyle, type TextStyle } from "@shared/richtext";
+import {
+  hasWholeTextList,
+  hasWholeTextStyle,
+  readRichText,
+  stripColorMarks,
+  toggleWholeTextList,
+  toggleWholeTextStyle,
+  type TextListType,
+  type TextStyle,
+} from "@shared/richtext";
 import { can } from "@shared/permissions";
 import type {
   ArrowElement,
@@ -62,6 +71,8 @@ import {
   ChevronUp,
   Copy,
   Group,
+  List,
+  ListOrdered,
   Lock,
   LockOpen,
   Plus,
@@ -380,26 +391,34 @@ interface NumberFieldProps {
   value: number;
   min: number;
   max: number;
+  step?: number;
+  decimals?: number;
   disabled: boolean;
   /** `live` marks an intermediate change; the final value is committed non-live on blur. */
   onCommit: (value: number, live?: boolean) => void;
 }
 
-function NumberField({ label, value, min, max, disabled, onCommit }: NumberFieldProps) {
-  const [draft, setDraft] = useState(String(Math.round(value)));
+function roundDecimals(value: number, decimals: number): number {
+  const factor = 10 ** decimals;
+  return Math.round(value * factor) / factor;
+}
+
+function NumberField({ label, value, min, max, step = 1, decimals = 0, disabled, onCommit }: NumberFieldProps) {
+  const [draft, setDraft] = useState(String(roundDecimals(value, decimals)));
   const focused = useRef(false);
   // Remember the last value sent so the echo and blur never send the same number twice.
-  const lastSent = useRef(Math.round(value));
+  const lastSent = useRef(roundDecimals(value, decimals));
   useEffect(() => {
     if (focused.current) return;
-    lastSent.current = Math.round(value);
-    setDraft(String(Math.round(value)));
-  }, [value]);
+    const rounded = roundDecimals(value, decimals);
+    lastSent.current = rounded;
+    setDraft(String(rounded));
+  }, [value, decimals]);
 
   const commit = (raw: string, live: boolean): number | null => {
     const parsed = Number(raw);
     if (raw.trim() === "" || !Number.isFinite(parsed)) return null;
-    const clamped = Math.min(max, Math.max(min, parsed));
+    const clamped = roundDecimals(Math.min(max, Math.max(min, parsed)), decimals);
     if (clamped === lastSent.current) return clamped;
     lastSent.current = clamped;
     onCommit(clamped, live);
@@ -413,6 +432,7 @@ function NumberField({ label, value, min, max, disabled, onCommit }: NumberField
         value={draft}
         min={min}
         max={max}
+        step={step}
         disabled={disabled}
         onFocus={() => {
           focused.current = true;
@@ -426,7 +446,7 @@ function NumberField({ label, value, min, max, disabled, onCommit }: NumberField
         onBlur={() => {
           focused.current = false;
           const clamped = commit(draft, false);
-          if (clamped === null) setDraft(String(Math.round(value)));
+          if (clamped === null) setDraft(String(roundDecimals(value, decimals)));
           else setDraft(String(clamped));
         }}
         onKeyDown={(event) => {
@@ -515,12 +535,17 @@ const TEXT_STYLE_BUTTONS: { style: TextStyle; label: string; icon: typeof Bold }
   { style: "strike", label: "Strikethrough", icon: Strikethrough },
 ];
 
+const TEXT_LIST_BUTTONS: { type: TextListType; label: string; icon: typeof List }[] = [
+  { type: "bullet", label: "Bulleted list", icon: List },
+  { type: "ordered", label: "Numbered list", icon: ListOrdered },
+];
+
 function WholeTextStyleRow({
   element,
   disabled,
   patch,
 }: {
-  element: StickyElement | TextElement;
+  element: StickyElement | TextElement | ShapeElement;
   disabled: boolean;
   patch: (patch: ElementPatch, live?: boolean) => void;
 }) {
@@ -528,7 +553,7 @@ function WholeTextStyleRow({
   return (
     <div>
       <span className="mb-1.5 block text-[12px] font-medium text-ink-soft">Style</span>
-      <div role="group" aria-label="Text style" className="flex gap-1">
+      <div role="group" aria-label="Text style" className="flex flex-wrap gap-1">
         {TEXT_STYLE_BUTTONS.map(({ style, label, icon: Icon }) => {
           const active = hasWholeTextStyle(rich, style);
           return (
@@ -549,6 +574,33 @@ function WholeTextStyleRow({
                   ? "border-accent bg-accent-soft text-accent-ink"
                   : "border-line bg-surface text-ink-soft hover:bg-surface-muted",
                 (disabled || rich.text.length === 0) && "cursor-not-allowed opacity-50",
+              )}
+            >
+              <Icon size={14} aria-hidden />
+            </button>
+          );
+        })}
+        <span className="mx-0.5 h-7 w-px bg-line" aria-hidden />
+        {TEXT_LIST_BUTTONS.map(({ type, label, icon: Icon }) => {
+          const active = hasWholeTextList(rich, type);
+          return (
+            <button
+              key={type}
+              type="button"
+              title={label}
+              aria-label={label}
+              aria-pressed={active}
+              disabled={disabled}
+              onClick={() => {
+                const next = toggleWholeTextList(rich, type);
+                patch({ data: { text: next.text, marks: next.marks, lists: next.lists ?? [] } });
+              }}
+              className={clsx(
+                "flex h-7 w-7 cursor-pointer items-center justify-center rounded-xs border",
+                active
+                  ? "border-accent bg-accent-soft text-accent-ink"
+                  : "border-line bg-surface text-ink-soft hover:bg-surface-muted",
+                disabled && "cursor-not-allowed opacity-50",
               )}
             >
               <Icon size={14} aria-hidden />
@@ -603,6 +655,31 @@ function StickyEditor({ element, disabled, patch }: EditorProps<StickyElement>) 
           </Select>
         </Field>
         <WholeTextStyleRow element={element} disabled={disabled} patch={patch} />
+        <NumberField
+          label="Font size"
+          value={element.data.fontSize ?? 16}
+          min={8}
+          max={96}
+          disabled={disabled}
+          onCommit={(fontSize, live) => patch({ data: { fontSize } }, live)}
+        />
+        <NumberField
+          label="Line spacing"
+          value={element.data.lineHeight ?? 1.375}
+          min={1}
+          max={4}
+          step={0.05}
+          decimals={2}
+          disabled={disabled}
+          onCommit={(lineHeight, live) => patch({ data: { lineHeight } }, live)}
+        />
+        <Segmented
+          label="Align"
+          value={element.data.align ?? "left"}
+          options={ALIGN_OPTIONS}
+          disabled={disabled}
+          onChange={(align) => patch({ data: { align } })}
+        />
         <div>
           <Section>Text colour</Section>
           <Swatches
@@ -651,10 +728,20 @@ function TextEditor({ element, disabled, patch }: EditorProps<TextElement>) {
         <NumberField
           label="Font size"
           value={element.data.fontSize}
-          min={12}
+          min={8}
           max={96}
           disabled={disabled}
           onCommit={(fontSize, live) => patch({ data: { fontSize } }, live)}
+        />
+        <NumberField
+          label="Line spacing"
+          value={element.data.lineHeight ?? 1.35}
+          min={1}
+          max={4}
+          step={0.05}
+          decimals={2}
+          disabled={disabled}
+          onCommit={(lineHeight, live) => patch({ data: { lineHeight } }, live)}
         />
         <Segmented
           label="Align"
@@ -761,6 +848,69 @@ function ShapeEditor({ element, disabled, patch }: EditorProps<ShapeElement>) {
           disabled={disabled}
           onChange={(strokeDash) => patch({ data: { strokeDash } })}
         />
+        <div>
+          <Section>Text</Section>
+          <DraftTextArea
+            key={element.id}
+            value={element.data.text ?? ""}
+            disabled={disabled}
+            rows={3}
+            placeholder="Double-click shape or start typing…"
+            live
+            onCommit={(text, liveCommit) => patch({ data: { text } }, liveCommit)}
+          />
+        </div>
+        <Field label="Font">
+          <Select
+            value={element.data.fontFamily ?? "sans"}
+            disabled={disabled}
+            onChange={(event) => patch({ data: { fontFamily: event.target.value as FontFamilyId } })}
+          >
+            {FONT_FAMILIES.map((family) => (
+              <option key={family.id} value={family.id}>
+                {family.label}
+              </option>
+            ))}
+          </Select>
+        </Field>
+        <WholeTextStyleRow element={element} disabled={disabled} patch={patch} />
+        <NumberField
+          label="Font size"
+          value={element.data.fontSize ?? 16}
+          min={8}
+          max={96}
+          disabled={disabled}
+          onCommit={(fontSize, live) => patch({ data: { fontSize } }, live)}
+        />
+        <NumberField
+          label="Line spacing"
+          value={element.data.lineHeight ?? 1.35}
+          min={1}
+          max={4}
+          step={0.05}
+          decimals={2}
+          disabled={disabled}
+          onCommit={(lineHeight, live) => patch({ data: { lineHeight } }, live)}
+        />
+        <Segmented
+          label="Align"
+          value={element.data.align ?? "center"}
+          options={ALIGN_OPTIONS}
+          disabled={disabled}
+          onChange={(align) => patch({ data: { align } })}
+        />
+        <div>
+          <Section>Text colour</Section>
+          <Swatches
+            label="Shape text colour"
+            colors={TEXT_COLORS}
+            value={element.data.textColor ?? "#111827"}
+            disabled={disabled}
+            onChange={(textColor) =>
+              patch({ data: { textColor, marks: stripColorMarks(readRichText(element.data)) } })
+            }
+          />
+        </div>
       </div>
     </>
   );
@@ -1616,7 +1766,9 @@ export function Inspector() {
   const canControl = can(role, "widget:control");
   const controlDisabled = !(canControl && online) || blockedForMe;
   const lockSelection = (next: boolean) => {
-    for (const item of lockTargets) patchElement(item.id, lockPatch(next));
+    useBoardStore.getState().withHistoryBatch(() => {
+      for (const item of lockTargets) patchElement(item.id, lockPatch(next));
+    });
   };
 
   return (

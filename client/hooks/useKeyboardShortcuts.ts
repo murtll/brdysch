@@ -31,6 +31,19 @@ export function useKeyboardShortcuts(): void {
         return;
       }
 
+      if (mod && !event.altKey && event.code === "KeyZ") {
+        event.preventDefault();
+        if (event.shiftKey) board.redo();
+        else board.undo();
+        return;
+      }
+
+      if (mod && !event.altKey && !event.shiftKey && event.code === "KeyY") {
+        event.preventDefault();
+        board.redo();
+        return;
+      }
+
       if (mod) {
         switch (event.key.toLowerCase()) {
           case "c":
@@ -54,9 +67,9 @@ export function useKeyboardShortcuts(): void {
             const targets = board.selectedIds
               .map((id) => board.elements[id])
               .filter(
-                (el): el is Extract<typeof el, { kind: "text" | "sticky" }> =>
+                (el): el is Extract<typeof el, { kind: "text" | "sticky" | "shape" }> =>
                   el !== undefined &&
-                  (el.kind === "text" || el.kind === "sticky") &&
+                  (el.kind === "text" || el.kind === "sticky" || el.kind === "shape") &&
                   (!isElementLocked(el) || can(board.role, "element:lock")),
               );
             if (targets.length === 0) return;
@@ -73,6 +86,36 @@ export function useKeyboardShortcuts(): void {
       }
 
       if (event.altKey) return;
+
+      if (
+        board.selectedIds.length === 1 &&
+        board.editingId === null &&
+        board.connection === "online" &&
+        can(board.role, "element:update")
+      ) {
+        const selected = board.elements[board.selectedIds[0] ?? ""];
+        const canEditSelected =
+          selected !== undefined && (!isElementLocked(selected) || can(board.role, "element:lock"));
+        if (canEditSelected && event.key === "Enter" && !event.shiftKey) {
+          if (selected.kind === "shape" || selected.kind === "sticky" || selected.kind === "text") {
+            event.preventDefault();
+            board.setEditing(selected.id);
+            return;
+          }
+        }
+        if (
+          canEditSelected &&
+          selected.kind === "shape" &&
+          event.key.length === 1 &&
+          event.key !== " "
+        ) {
+          event.preventDefault();
+          const currentText = selected.data.text ?? "";
+          board.patchElement(selected.id, { data: { text: currentText + event.key } }, { live: true });
+          board.setEditing(selected.id);
+          return;
+        }
+      }
 
       switch (event.key) {
         case "Escape":

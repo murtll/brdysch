@@ -11,7 +11,9 @@ import { getClipboard, setClipboard } from "@/lib/clipboard";
 import { withAutoTextSize } from "@/lib/textSize";
 import { emitElementCreate, emitElementDelete, emitElementUpdate } from "@/realtime/socket";
 import { useAuthStore } from "@/store/authStore";
+import { diffElementPatch, HistoryManager, isPatchEmpty, type HistoryEntry, type HistoryStep } from "@/store/history";
 import { useUiStore } from "@/store/uiStore";
+import { useUploadPlaceholderStore } from "@/store/uploadPlaceholderStore";
 
 export interface BoardStore {
   boardId: Id | null;
@@ -27,6 +29,8 @@ export interface BoardStore {
   status: "idle" | "loading" | "ready" | "error";
   error: ApiErrorCode | null;
   clockOffsetMs: number;
+  canUndo: boolean;
+  canRedo: boolean;
   serverNow(): number;
   load(boardId: Id): Promise<void>;
   /** Teacher-only canvas style change: optimistic, rolled back with a toast on failure. */
@@ -48,6 +52,8 @@ export interface BoardStore {
   previewPatches(entries: { id: Id; patch: ElementPatch }[]): void;
   /** Commits a drag/resize: emits the final patch and restores the pre-gesture geometry on rejection. */
   commitGesture(id: Id, patch: ElementPatch, before: Element): void;
+  /** Commits multiple drag/resize gestures as one undoable step. */
+  commitGestures(entries: { id: Id; patch: ElementPatch; before: Element }[]): void;
   /** Sends an intermediate drag/resize patch to peers without overwriting the local preview. */
   gestureUpdate(id: Id, patch: ElementPatch): void;
   deleteSelected(): void;
@@ -59,6 +65,10 @@ export interface BoardStore {
   /** Puts the selected top-level elements into one new group; a selection of one group ungroups it. */
   groupSelected(): void;
   ungroupSelected(): void;
+  undo(): void;
+  redo(): void;
+  withHistoryBatch(fn: () => void): void;
+  clearHistory(): void;
   setConnection(c: BoardStore["connection"]): void;
 }
 
@@ -154,6 +164,7 @@ interface PatchQueue {
 }
 
 const patchQueues = new Map<Id, PatchQueue>();
+const history = new HistoryManager();
 
 function mergePatch(base: ElementPatch, next: ElementPatch): ElementPatch {
   return {
@@ -286,6 +297,136 @@ export const useBoardStore = create<BoardStore>((set, get) => {
     });
   };
 
+  const syncHistoryFlags = () => {
+    const canUndo = history.canUndo();
+    const canRedo = history.canRedo();
+    const cur = get();
+    if (cur.canUndo !== canUndo || cur.canRedo !== canRedo) {
+      set({ canUndo, canRedo });
+    }
+  };
+
+  const applyHistoryEntry = (entry: HistoryEntry, direction: "undo" | "redo") => {
+    const state = get();
+    const boardId = state.boardId;
+    const userId = useAuthStore.getState().user?.id ?? null;
+    if (!boardId || !userId || state.connection !== "online") return;
+    const role = state.role;
+    const canLock = can(role, "element:lock");
+    const now = Date.now();
+
+    const elements = { ...state.elements };
+    const toDelete: Element[] = [];
+    const toCreate: Element[] = [];
+    const toUpdate: { id: Id; patch: ElementPatch; snapshot: Element; optimistic: Element }[] = [];
+    const deletedIds = new Set<Id>();
+    const affectedIds: Id[] = [];
+
+    for (const step of entry.steps) {
+      const source = direction === "undo" ? step.after : step.before;
+      const target = direction === "undo" ? step.before : step.after;
+      const liveId = history.resolveId(step.id);
+
+      if (source !== null && target === null) {
+        const current = elements[liveId];
+        if (!current) continue;
+        if (!can(role, "element:delete") || (isElementLocked(current) && !canLock)) continue;
+        delete elements[liveId];
+        deletedIds.add(liveId);
+        toDelete.push(current);
+      } else if (source === null && target !== null) {
+        if (!can(role, "element:create")) continue;
+        const newId = crypto.randomUUID();
+        history.recordAlias(liveId, newId);
+        const cloned = structuredClone(target);
+        const recreated = {
+          ...cloned,
+          id: newId,
+          boardId,
+          createdBy: userId,
+          version: 1,
+          rev: 0,
+          deleted: false,
+          createdAt: now,
+          updatedAt: now,
+          data: { ...(cloned.data as Record<string, unknown>) },
+        } as Element;
+        if (!canLock) delete (recreated.data as Record<string, unknown>)["locked"];
+        elements[newId] = recreated;
+        toCreate.push(recreated);
+        affectedIds.push(newId);
+      } else if (source !== null && target !== null) {
+        const current = elements[liveId];
+        if (!current) continue;
+        if (!can(role, "element:update") || (isElementLocked(current) && !canLock)) continue;
+        const patch = diffElementPatch(current, target);
+        if (isPatchEmpty(patch)) {
+          affectedIds.push(liveId);
+          continue;
+        }
+        const patched = applyPatch(current, patch);
+        elements[liveId] = patched;
+        toUpdate.push({ id: liveId, patch, snapshot: current, optimistic: patched });
+        affectedIds.push(liveId);
+      }
+    }
+
+    const visible = (el: Element) => canLock || !isElementLocked(el);
+    const nextSelected =
+      affectedIds.length > 0
+        ? expandSelection(Object.values(elements), affectedIds, visible)
+        : state.selectedIds.filter((id) => !deletedIds.has(id) && id in elements);
+
+    set({
+      elements,
+      selectedIds: nextSelected,
+      focusedId: null,
+      editingId: null,
+      canUndo: history.canUndo(),
+      canRedo: history.canRedo(),
+    });
+
+    for (const el of toDelete) {
+      void emitElementDelete(el.id).then((ack) => {
+        if (ack.ok) {
+          acceptAck(ack);
+          return;
+        }
+        if (ack.error !== "not_found") {
+          restoreDeleted(el);
+          toastRejection(ack.error);
+        }
+      });
+    }
+
+    if (toCreate.length === 1) {
+      const single = toCreate[0]!;
+      void emitElementCreate(single).then((ack) => settle(ack, () => dropElements([single.id])));
+    } else if (toCreate.length > 1) {
+      for (let i = 0; i < toCreate.length; i += 100) {
+        const chunk = toCreate.slice(i, i + 100);
+        const chunkIds = chunk.map((el) => el.id);
+        void createElementsBatch(boardId, chunk)
+          .then((snapshot) => {
+            for (const element of snapshot.elements) get().upsertElement(element, snapshot.rev);
+          })
+          .catch((err: unknown) => {
+            dropElements(chunkIds);
+            useUiStore.getState().pushToast(describeApiError(err), "error");
+          });
+      }
+    }
+
+    for (const item of toUpdate) {
+      enqueuePatch(item.id, {
+        patch: item.patch,
+        live: false,
+        snapshot: item.snapshot,
+        optimistic: item.optimistic,
+      });
+    }
+  };
+
   return {
     boardId: null,
     board: null,
@@ -299,6 +440,8 @@ export const useBoardStore = create<BoardStore>((set, get) => {
     status: "idle",
     error: null,
     clockOffsetMs: 0,
+    canUndo: false,
+    canRedo: false,
 
     serverNow: () => Date.now() + get().clockOffsetMs,
 
@@ -307,6 +450,8 @@ export const useBoardStore = create<BoardStore>((set, get) => {
       if (!sameBoard) {
         pendingGestureCommits.clear();
         patchQueues.clear();
+        history.clear();
+        useUploadPlaceholderStore.getState().clear();
         set({
           boardId,
           board: null,
@@ -318,6 +463,8 @@ export const useBoardStore = create<BoardStore>((set, get) => {
           editingId: null,
           status: "loading",
           error: null,
+          canUndo: false,
+          canRedo: false,
         });
       }
       try {
@@ -371,6 +518,7 @@ export const useBoardStore = create<BoardStore>((set, get) => {
       if (ack.mode === "snapshot") {
         pendingGestureCommits.clear();
         patchQueues.clear();
+        if (get().boardId !== ack.board.id) history.clear();
       }
       const state = get();
       const elements = ack.mode === "snapshot" ? {} : { ...state.elements };
@@ -435,7 +583,8 @@ export const useBoardStore = create<BoardStore>((set, get) => {
       });
     },
 
-    setSelection: (ids) =>
+    setSelection: (ids) => {
+      history.seal();
       set((state) => {
         // Re-selecting the focused element alone (e.g. the editor re-selecting before delete) keeps it isolated.
         if (state.focusedId !== null && ids.length === 1 && ids[0] === state.focusedId) {
@@ -448,8 +597,11 @@ export const useBoardStore = create<BoardStore>((set, get) => {
             (element) => can(state.role, "element:lock") || !isElementLocked(element),
           ),
           focusedId: null,
+          canUndo: history.canUndo(),
+          canRedo: history.canRedo(),
         };
-      }),
+      });
+    },
 
     toggleSelection: (id) =>
       set((state) => {
@@ -485,7 +637,16 @@ export const useBoardStore = create<BoardStore>((set, get) => {
         return { selectedIds: next, focusedId: null };
       }),
 
-    clearSelection: () => set({ selectedIds: [], focusedId: null, editingId: null }),
+    clearSelection: () => {
+      history.seal();
+      set({
+        selectedIds: [],
+        focusedId: null,
+        editingId: null,
+        canUndo: history.canUndo(),
+        canRedo: history.canRedo(),
+      });
+    },
 
     focusElement: (id) =>
       set((state) => {
@@ -509,7 +670,10 @@ export const useBoardStore = create<BoardStore>((set, get) => {
         };
       }),
 
-    setEditing: (id) => set({ editingId: id }),
+    setEditing: (id) => {
+      if (id === null) history.seal();
+      set({ editingId: id, canUndo: history.canUndo(), canRedo: history.canRedo() });
+    },
 
     createElementAt: (kind, world, seed, size) => {
       const state = get();
@@ -529,7 +693,12 @@ export const useBoardStore = create<BoardStore>((set, get) => {
         z: nextZ(Object.values(state.elements)),
         data: seed ? { ...(seed as Record<string, unknown>) } : undefined,
       });
-      set({ elements: { ...state.elements, [element.id]: element } });
+      history.record([{ id: element.id, before: null, after: element }]);
+      set({
+        elements: { ...state.elements, [element.id]: element },
+        canUndo: history.canUndo(),
+        canRedo: history.canRedo(),
+      });
       void emitElementCreate(element).then((ack) => settle(ack, () => dropElements([element.id])));
       return element.id;
     },
@@ -542,7 +711,15 @@ export const useBoardStore = create<BoardStore>((set, get) => {
 
       const sized = withAutoTextSize(current, patch);
       const patched = applyPatch(current, sized);
-      set({ elements: { ...state.elements, [id]: patched } });
+      history.record(
+        [{ id, before: current, after: patched }],
+        opts?.live === true ? `live:${id}` : undefined,
+      );
+      set({
+        elements: { ...state.elements, [id]: patched },
+        canUndo: history.canUndo(),
+        canRedo: history.canRedo(),
+      });
       // Every patch goes through the per-element queue: a live keystroke and the final blur
       // commit must reach the server in the order they were made.
       enqueuePatch(id, { patch: sized, live: opts?.live === true, snapshot: current, optimistic: patched });
@@ -575,43 +752,64 @@ export const useBoardStore = create<BoardStore>((set, get) => {
     },
 
     commitGesture: (id, patch, before) => {
+      get().commitGestures([{ id, patch, before }]);
+    },
+
+    commitGestures: (entries) => {
       const state = get();
-      const current = state.elements[id];
-      if (!current) return;
-      if (state.connection !== "online" || !can(state.role, "element:update")) return;
-      const patched = applyPatch(current, patch);
-      pendingGestureCommits.set(id, (pendingGestureCommits.get(id) ?? 0) + 1);
-      set({ elements: { ...state.elements, [id]: patched } });
-      void emitElementUpdate(id, patch, current.version).then((ack) => {
-        const remaining = (pendingGestureCommits.get(id) ?? 1) - 1;
-        if (remaining <= 0) pendingGestureCommits.delete(id);
-        else pendingGestureCommits.set(id, remaining);
-        if (ack.ok) {
-          if (remaining <= 0 && !gestureIds.has(id)) {
-            acceptAck(ack);
-          } else {
-            set((now) => (ack.rev > now.rev ? { rev: ack.rev } : now));
+      if (entries.length === 0 || state.connection !== "online" || !can(state.role, "element:update")) return;
+      const elements = { ...state.elements };
+      const steps: HistoryStep[] = [];
+      const toSend: { id: Id; patch: ElementPatch; before: Element; baseVersion: number; patched: Element }[] = [];
+
+      for (const entry of entries) {
+        const current = elements[entry.id];
+        if (!current) continue;
+        const patched = applyPatch(current, entry.patch);
+        elements[entry.id] = patched;
+        pendingGestureCommits.set(entry.id, (pendingGestureCommits.get(entry.id) ?? 0) + 1);
+        steps.push({ id: entry.id, before: entry.before, after: patched });
+        toSend.push({ id: entry.id, patch: entry.patch, before: entry.before, baseVersion: current.version, patched });
+      }
+      if (toSend.length === 0) return;
+
+      history.record(steps);
+      set({ elements, canUndo: history.canUndo(), canRedo: history.canRedo() });
+
+      for (const item of toSend) {
+        void emitElementUpdate(item.id, item.patch, item.baseVersion).then((ack) => {
+          const remaining = (pendingGestureCommits.get(item.id) ?? 1) - 1;
+          if (remaining <= 0) pendingGestureCommits.delete(item.id);
+          else pendingGestureCommits.set(item.id, remaining);
+          if (ack.ok) {
+            if (remaining <= 0 && !gestureIds.has(item.id)) {
+              acceptAck(ack);
+            } else {
+              set((now) => (ack.rev > now.rev ? { rev: ack.rev } : now));
+            }
+            return;
           }
-          return;
-        }
-        toastRejection(ack.error);
-        set((now) => {
-          const latest = now.elements[id];
-          if (!latest || latest !== patched) return now;
-          // Restore only the gesture's geometry; concurrent edits to other fields survive.
-          const restored = applyPatch(latest, {
-            x: before.x,
-            y: before.y,
-            w: before.w,
-            h: before.h,
-            ...(before.kind === "arrow" || before.kind === "freehand"
-              ? { data: { points: before.data.points } }
-              : {}),
-            ...(before.kind === "text" ? { data: { nowrap: (before.data as { nowrap?: boolean }).nowrap } } : {}),
-          } as ElementPatch);
-          return { elements: { ...now.elements, [id]: restored } };
+          toastRejection(ack.error);
+          set((now) => {
+            const latest = now.elements[item.id];
+            if (!latest || latest !== item.patched) return now;
+            // Restore only the gesture's geometry; concurrent edits to other fields survive.
+            const restored = applyPatch(latest, {
+              x: item.before.x,
+              y: item.before.y,
+              w: item.before.w,
+              h: item.before.h,
+              ...(item.before.kind === "arrow" || item.before.kind === "freehand"
+                ? { data: { points: item.before.data.points } }
+                : {}),
+              ...(item.before.kind === "text"
+                ? { data: { nowrap: (item.before.data as { nowrap?: boolean }).nowrap } }
+                : {}),
+            } as ElementPatch);
+            return { elements: { ...now.elements, [item.id]: restored } };
+          });
         });
-      });
+      }
     },
 
     deleteSelected: () => {
@@ -627,7 +825,15 @@ export const useBoardStore = create<BoardStore>((set, get) => {
         if (element) removed.push(element);
         delete elements[id];
       }
-      set({ elements, selectedIds: [], focusedId: null, editingId: null });
+      history.record(removed.map((element) => ({ id: element.id, before: element, after: null })));
+      set({
+        elements,
+        selectedIds: [],
+        focusedId: null,
+        editingId: null,
+        canUndo: history.canUndo(),
+        canRedo: history.canRedo(),
+      });
       for (const element of removed) {
         void emitElementDelete(element.id).then((ack) => settle(ack, () => restoreDeleted(element)));
       }
@@ -653,7 +859,14 @@ export const useBoardStore = create<BoardStore>((set, get) => {
       });
       const elements = { ...state.elements };
       for (const copy of copies) elements[copy.id] = copy;
-      set({ elements, selectedIds: copies.map((copy) => copy.id), focusedId: null });
+      history.record(copies.map((copy) => ({ id: copy.id, before: null, after: copy })));
+      set({
+        elements,
+        selectedIds: copies.map((copy) => copy.id),
+        focusedId: null,
+        canUndo: history.canUndo(),
+        canRedo: history.canRedo(),
+      });
       for (const copy of copies) {
         void emitElementCreate(copy).then((ack) => settle(ack, () => dropElements([copy.id])));
       }
@@ -689,7 +902,14 @@ export const useBoardStore = create<BoardStore>((set, get) => {
       const ids = placed.map((element) => element.id);
       const elements = { ...state.elements };
       for (const element of placed) elements[element.id] = element;
-      set({ elements, selectedIds: ids, focusedId: null });
+      history.record(placed.map((element) => ({ id: element.id, before: null, after: element })));
+      set({
+        elements,
+        selectedIds: ids,
+        focusedId: null,
+        canUndo: history.canUndo(),
+        canRedo: history.canRedo(),
+      });
 
       if (placed.length === 1) {
         const single = placed[0];
@@ -716,7 +936,9 @@ export const useBoardStore = create<BoardStore>((set, get) => {
         .filter((element): element is Element => element !== undefined);
       if (selected.length === 0) return;
       let z = nextZ(Object.values(state.elements));
-      for (const element of sortByZ(selected)) get().patchElement(element.id, { z: z++ });
+      get().withHistoryBatch(() => {
+        for (const element of sortByZ(selected)) get().patchElement(element.id, { z: z++ });
+      });
     },
 
     sendToBack: (ids) => {
@@ -726,7 +948,9 @@ export const useBoardStore = create<BoardStore>((set, get) => {
         .filter((element): element is Element => element !== undefined);
       if (selected.length === 0) return;
       let z = Math.min(...Object.values(state.elements).map((element) => element.z)) - 1;
-      for (const element of sortByZ(selected).reverse()) get().patchElement(element.id, { z: z-- });
+      get().withHistoryBatch(() => {
+        for (const element of sortByZ(selected).reverse()) get().patchElement(element.id, { z: z-- });
+      });
     },
 
     groupSelected: () => {
@@ -736,7 +960,9 @@ export const useBoardStore = create<BoardStore>((set, get) => {
       if (selected.length < 2) return;
       const groupId = copyGroupId();
       // Selected members of another group are pulled into the new group; their old group keeps the rest.
-      for (const element of selected) get().patchElement(element.id, { groupId });
+      get().withHistoryBatch(() => {
+        for (const element of selected) get().patchElement(element.id, { groupId });
+      });
     },
 
     ungroupSelected: () => {
@@ -750,7 +976,46 @@ export const useBoardStore = create<BoardStore>((set, get) => {
       if (state.focusedId !== null && members.some((element) => element.id === state.focusedId)) {
         set({ focusedId: null });
       }
-      for (const element of members) get().patchElement(element.id, { groupId: null });
+      get().withHistoryBatch(() => {
+        for (const element of members) get().patchElement(element.id, { groupId: null });
+      });
+    },
+
+    undo: () => {
+      const state = get();
+      if (state.connection !== "online") return;
+      const entry = history.popUndo();
+      if (!entry) {
+        syncHistoryFlags();
+        return;
+      }
+      applyHistoryEntry(entry, "undo");
+    },
+
+    redo: () => {
+      const state = get();
+      if (state.connection !== "online") return;
+      const entry = history.popRedo();
+      if (!entry) {
+        syncHistoryFlags();
+        return;
+      }
+      applyHistoryEntry(entry, "redo");
+    },
+
+    withHistoryBatch: (fn) => {
+      history.beginBatch();
+      try {
+        fn();
+      } finally {
+        history.endBatch();
+        syncHistoryFlags();
+      }
+    },
+
+    clearHistory: () => {
+      history.clear();
+      syncHistoryFlags();
     },
 
     setConnection: (connection) => set({ connection }),

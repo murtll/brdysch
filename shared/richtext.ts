@@ -4,6 +4,12 @@
 import { isColor, normalizeColor } from "./color";
 
 export type TextStyle = "bold" | "italic" | "underline" | "strike";
+export type TextListType = "bullet" | "ordered";
+
+export interface TextListItem {
+  line: number;
+  type: TextListType;
+}
 
 export interface TextMark {
   start: number;
@@ -27,9 +33,22 @@ export interface TextRun {
 export interface RichTextValue {
   text: string;
   marks: TextMark[];
+  lists?: TextListItem[];
 }
 
+export interface RichTextLine {
+  lineIndex: number;
+  text: string;
+  runs: TextRun[];
+  list: TextListType | null;
+}
+
+export type RichTextBlock =
+  | { kind: "line"; line: RichTextLine }
+  | { kind: "bullet" | "ordered"; lines: RichTextLine[] };
+
 const MAX_MARKS = 500;
+const MAX_LISTS = 500;
 
 /** Hex colour, optionally with an alpha channel (#rrggbbaa). */
 export function isHexColor(value: string): boolean {
@@ -146,11 +165,103 @@ export function stripColorMarks(value: RichTextValue): TextMark[] {
   return runsToMarks(runs);
 }
 
+/** Clamps list entries to valid line indices and deduplicates by line. */
+export function normalizeLists(text: string, lists: unknown): TextListItem[] {
+  if (!Array.isArray(lists)) return [];
+  const lineCount = text.split("\n").length;
+  const byLine = new Map<number, TextListType>();
+  for (const raw of lists.slice(0, MAX_LISTS)) {
+    if (typeof raw !== "object" || raw === null) continue;
+    const source = raw as Record<string, unknown>;
+    const line = source.line;
+    const type = source.type;
+    if (typeof line !== "number" || !Number.isInteger(line) || line < 0 || line >= lineCount) continue;
+    if (type !== "bullet" && type !== "ordered") continue;
+    byLine.set(line, type);
+  }
+  return [...byLine.entries()]
+    .sort((a, b) => a[0] - b[0])
+    .map(([line, type]) => ({ line, type }));
+}
+
+export function hasWholeTextList(value: RichTextValue, type: TextListType): boolean {
+  const lineCount = value.text.split("\n").length;
+  if (lineCount === 0) return false;
+  const lists = normalizeLists(value.text, value.lists);
+  if (lists.length !== lineCount) return false;
+  return lists.every((item) => item.type === type);
+}
+
+export function toggleWholeTextList(value: RichTextValue, type: TextListType): RichTextValue {
+  const lists = hasWholeTextList(value, type)
+    ? []
+    : value.text.split("\n").map((_, line) => ({ line, type }));
+  return {
+    text: value.text,
+    marks: value.marks,
+    ...(lists.length > 0 ? { lists } : {}),
+  };
+}
+
+/** Splits text + marks into per-line runs paired with optional list type. */
+export function splitRichTextLines(value: RichTextValue): RichTextLine[] {
+  const rawLines = value.text.split("\n");
+  const normalizedMarks = normalizeMarks(value.text, value.marks);
+  const lists = normalizeLists(value.text, value.lists);
+  const listByLine = new Map<number, TextListType>(lists.map((item) => [item.line, item.type]));
+  const lines: RichTextLine[] = [];
+  let offset = 0;
+  for (let lineIndex = 0; lineIndex < rawLines.length; lineIndex += 1) {
+    const lineText = rawLines[lineIndex] ?? "";
+    const start = offset;
+    const end = start + lineText.length;
+    offset = end + 1;
+    const lineMarks: TextMark[] = [];
+    for (const mark of normalizedMarks) {
+      if (mark.end <= start || mark.start >= end) continue;
+      lineMarks.push({
+        ...mark,
+        start: Math.max(0, mark.start - start),
+        end: Math.min(lineText.length, mark.end - start),
+      });
+    }
+    lines.push({
+      lineIndex,
+      text: lineText,
+      runs: parseRuns(lineText, lineMarks),
+      list: listByLine.get(lineIndex) ?? null,
+    });
+  }
+  return lines;
+}
+
+/** Groups consecutive bullet/ordered list lines into list blocks and leaves plain lines separate. */
+export function groupRichTextBlocks(value: RichTextValue): RichTextBlock[] {
+  const lines = splitRichTextLines(value);
+  const blocks: RichTextBlock[] = [];
+  for (const line of lines) {
+    if (line.list === null) {
+      blocks.push({ kind: "line", line });
+      continue;
+    }
+    const last = blocks[blocks.length - 1];
+    if (last && last.kind === line.list) {
+      last.lines.push(line);
+    } else {
+      blocks.push({ kind: line.list, lines: [line] });
+    }
+  }
+  return blocks;
+}
+
 /** Reads element data: explicit marks win; legacy markdown markup (if any) is converted once. */
-export function readRichText(data: { text?: unknown; marks?: unknown }): RichTextValue {
+export function readRichText(data: { text?: unknown; marks?: unknown; lists?: unknown }): RichTextValue {
   const text = typeof data.text === "string" ? data.text : "";
-  if (Array.isArray(data.marks)) return { text, marks: normalizeMarks(text, data.marks) };
-  return legacyMarkdownToRich(text);
+  const lists = normalizeLists(text, data.lists);
+  const base = Array.isArray(data.marks)
+    ? { text, marks: normalizeMarks(text, data.marks) }
+    : legacyMarkdownToRich(text);
+  return lists.length > 0 ? { ...base, lists } : base;
 }
 
 // ---------- Legacy markdown (pre-WYSIWYG elements) ----------
@@ -339,11 +450,21 @@ interface EditablePiece {
   style: EditableTextStyle;
 }
 
-function collectLines(raw: readonly EditableNode[]): EditablePiece[][] {
+interface CollectedLine {
+  pieces: EditablePiece[];
+  list: TextListType | null;
+}
+
+function collectLines(
+  raw: readonly EditableNode[],
+  activeList: TextListType | null = null,
+  inListItem = false,
+): CollectedLine[] {
   const nodes = withoutTrailingBreak(raw);
-  const lines: EditablePiece[][] = [];
+  const lines: CollectedLine[] = [];
   let current: EditablePiece[] = [];
   let trailingBreak = false;
+  const currentLineList = inListItem ? activeList : null;
 
   const walk = (list: readonly EditableNode[]): void => {
     for (const node of list) {
@@ -354,17 +475,31 @@ function collectLines(raw: readonly EditableNode[]): EditablePiece[][] {
         continue;
       }
       if (isBreakNode(node)) {
-        lines.push(current);
+        lines.push({ pieces: current, list: currentLineList });
         current = [];
         trailingBreak = true;
         continue;
       }
       if (isBlockNode(node)) {
         if (current.length > 0) {
-          lines.push(current);
+          lines.push({ pieces: current, list: currentLineList });
           current = [];
         }
-        for (const line of collectLines(node.children)) lines.push(line);
+        const tag = node.tag.toUpperCase();
+        if (tag === "UL" || tag === "OL") {
+          const nextList: TextListType = tag === "OL" ? "ordered" : "bullet";
+          if (node.children.length > 0) {
+            for (const line of collectLines(node.children, nextList, false)) lines.push(line);
+          }
+          trailingBreak = false;
+          continue;
+        }
+        if (tag === "LI") {
+          for (const line of collectLines(node.children, activeList ?? "bullet", true)) lines.push(line);
+          trailingBreak = false;
+          continue;
+        }
+        for (const line of collectLines(node.children, activeList, inListItem)) lines.push(line);
         trailingBreak = false;
         continue;
       }
@@ -373,23 +508,27 @@ function collectLines(raw: readonly EditableNode[]): EditablePiece[][] {
   };
 
   walk(nodes);
-  if (current.length > 0 || trailingBreak || lines.length === 0) lines.push(current);
+  if (current.length > 0 || trailingBreak || lines.length === 0) {
+    lines.push({ pieces: current, list: currentLineList });
+  }
   return lines;
 }
 
 /**
  * Serialises contentEditable children into plain text with `\n` line breaks, keeping per-run
- * styles as marks. Enter creates <div>/<br> line boxes whose textContent has no newline, so
- * block boundaries must become explicit line breaks here or committed text loses them.
+ * styles as marks and UL/OL list items as `lists`. Enter creates <div>/<br> line boxes whose
+ * textContent has no newline, so block boundaries must become explicit line breaks here.
  */
 export function serializeEditable(nodes: readonly EditableNode[]): RichTextValue {
   const lines = collectLines(nodes);
   let text = "";
   const marks: TextMark[] = [];
+  const lists: TextListItem[] = [];
   for (let index = 0; index < lines.length; index += 1) {
     if (index > 0) text += "\n";
-    const line = lines[index] ?? [];
-    for (const piece of line) {
+    const line = lines[index];
+    if (line?.list) lists.push({ line: index, type: line.list });
+    for (const piece of line?.pieces ?? []) {
       const start = text.length;
       text += piece.text;
       const style = piece.style ?? PLAIN_EDITABLE_STYLE;
@@ -403,5 +542,5 @@ export function serializeEditable(nodes: readonly EditableNode[]): RichTextValue
       marks.push(mark);
     }
   }
-  return { text, marks };
+  return lists.length > 0 ? { text, marks, lists } : { text, marks };
 }

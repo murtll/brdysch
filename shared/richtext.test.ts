@@ -1,12 +1,16 @@
 import { describe, expect, it } from "vitest";
 import {
+  groupRichTextBlocks,
+  hasWholeTextList,
   hasWholeTextStyle,
   legacyMarkdownToRich,
+  normalizeLists,
   normalizeMarks,
   parseRuns,
   readRichText,
   serializeEditable,
   stripColorMarks,
+  toggleWholeTextList,
   toggleWholeTextStyle,
 } from "./richtext";
 
@@ -147,5 +151,58 @@ describe("serializeEditable", () => {
   it("returns an empty value for an empty editor", () => {
     expect(serializeEditable([])).toEqual({ text: "", marks: [] });
     expect(serializeEditable([el("DIV", [el("BR")])]).text).toBe("");
+  });
+});
+
+describe("lists in rich text", () => {
+  const plain = { bold: false, italic: false, underline: false, strike: false, color: null };
+  const text = (value: string, style = plain) => ({ type: "text" as const, text: value, style });
+  const el = (tag: string, children: unknown[] = []) => ({
+    type: "element" as const,
+    tag,
+    children: children as never[],
+  });
+
+  it("serializes UL and OL list items with their line indices", () => {
+    const value = serializeEditable([
+      el("DIV", [text("Heading")]),
+      el("UL", [el("LI", [text("First")]), el("LI", [text("Second")])]),
+      el("OL", [el("LI", [text("One")]), el("LI", [el("BR")])]),
+    ]);
+    expect(value.text).toBe("Heading\nFirst\nSecond\nOne\n");
+    expect(value.lists).toEqual([
+      { line: 1, type: "bullet" },
+      { line: 2, type: "bullet" },
+      { line: 3, type: "ordered" },
+      { line: 4, type: "ordered" },
+    ]);
+  });
+
+  it("clamps and deduplicates list entries via normalizeLists", () => {
+    expect(
+      normalizeLists("a\nb", [
+        { line: -1, type: "bullet" },
+        { line: 0, type: "bullet" },
+        { line: 0, type: "ordered" },
+        { line: 5, type: "bullet" },
+      ]),
+    ).toEqual([{ line: 0, type: "ordered" }]);
+  });
+
+  it("toggles whole-text bullet and ordered lists and groups blocks", () => {
+    const base = { text: "one\ntwo", marks: [] };
+    expect(hasWholeTextList(base, "bullet")).toBe(false);
+
+    const bulleted = toggleWholeTextList(base, "bullet");
+    expect(hasWholeTextList(bulleted, "bullet")).toBe(true);
+    expect(groupRichTextBlocks(bulleted).map((b) => b.kind)).toEqual(["bullet"]);
+
+    const ordered = toggleWholeTextList(bulleted, "ordered");
+    expect(hasWholeTextList(ordered, "ordered")).toBe(true);
+    expect(groupRichTextBlocks(ordered).map((b) => b.kind)).toEqual(["ordered"]);
+
+    const cleared = toggleWholeTextList(ordered, "ordered");
+    expect(cleared.lists).toBeUndefined();
+    expect(readRichText({ text: "one\ntwo", marks: [], lists: cleared.lists }).lists).toBeUndefined();
   });
 });

@@ -1043,6 +1043,95 @@ describe("server app", () => {
       data: { text: "Bad font", fontSize: 12, align: "left", color: "#111827", fontFamily: "papyrus" },
     });
     expect(badFont.statusCode).toBe(400);
+
+    const validStickyRich = await post({
+      ...base,
+      id: "sticky-rich-valid",
+      kind: "sticky",
+      x: 0,
+      y: 0,
+      w: 200,
+      h: 200,
+      data: {
+        text: "Item 1\nItem 2",
+        color: "yellow",
+        fontSize: 22,
+        lineHeight: 1.5,
+        align: "center",
+        lists: [
+          { line: 0, type: "bullet" },
+          { line: 1, type: "bullet" },
+        ],
+      },
+    });
+    expect(validStickyRich.statusCode).toBe(201);
+
+    const badStickyList = await post({
+      ...base,
+      id: "sticky-bad-list",
+      kind: "sticky",
+      x: 0,
+      y: 0,
+      w: 200,
+      h: 200,
+      data: { text: "Item", color: "yellow", lists: [{ line: 0, type: "roman" }] },
+    });
+    expect(badStickyList.statusCode).toBe(400);
+
+    const badStickySize = await post({
+      ...base,
+      id: "sticky-bad-size",
+      kind: "sticky",
+      x: 0,
+      y: 0,
+      w: 200,
+      h: 200,
+      data: { text: "Item", color: "yellow", fontSize: -5 },
+    });
+    expect(badStickySize.statusCode).toBe(400);
+
+    const validShapeText = await post({
+      ...base,
+      id: "shape-text-valid",
+      kind: "shape",
+      x: 0,
+      y: 0,
+      w: 180,
+      h: 120,
+      data: {
+        shape: "rect",
+        fill: "#ffffff",
+        stroke: "#111827",
+        strokeWidth: 2,
+        text: "Box label",
+        textColor: "#111827",
+        fontSize: 18,
+        lineHeight: 1.4,
+        align: "center",
+        fontFamily: "sans",
+        marks: [{ start: 0, end: 3, bold: true }],
+        lists: [{ line: 0, type: "bullet" }],
+      },
+    });
+    expect(validShapeText.statusCode).toBe(201);
+
+    const badShapeText = await post({
+      ...base,
+      id: "shape-text-bad",
+      kind: "shape",
+      x: 0,
+      y: 0,
+      w: 180,
+      h: 120,
+      data: {
+        shape: "rect",
+        fill: "#ffffff",
+        stroke: "#111827",
+        strokeWidth: 2,
+        text: 123,
+      },
+    });
+    expect(badShapeText.statusCode).toBe(400);
   });
 
   it("tells connected peers about every element a batch create inserts", async () => {
