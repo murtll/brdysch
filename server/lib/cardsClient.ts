@@ -52,7 +52,7 @@ export interface NotebookDeckDetail {
 
 export interface NotebookState {
   decks: NotebookDeck[];
-  activeDeck: NotebookDeckDetail;
+  activeDeck: NotebookDeckDetail | null;
 }
 
 function internalHeaders(json = true): Record<string, string> {

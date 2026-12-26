@@ -45,7 +45,7 @@ export interface NotebookDeckDetail {
 
 export interface NotebookState {
   decks: NotebookDeck[];
-  activeDeck: NotebookDeckDetail;
+  activeDeck: NotebookDeckDetail | null;
 }
 
 export function getBoardNotebook(boardId: string): Promise<NotebookState> {

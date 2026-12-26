@@ -354,7 +354,7 @@ export function VocabNotebook() {
       const data = await getBoardNotebook(boardId);
       setDecks(data.decks);
       const savedDeckId = localStorage.getItem(`brdysch.notebook.deck.${boardId}.${currentUser?.id ?? ""}`);
-      if (savedDeckId && savedDeckId !== data.activeDeck.deck.id && data.decks.some((d) => d.id === savedDeckId)) {
+      if (savedDeckId && savedDeckId !== data.activeDeck?.deck.id && data.decks.some((d) => d.id === savedDeckId)) {
         const specific = await getNotebookDeck(boardId, savedDeckId);
         setActive(specific);
       } else {
@@ -587,7 +587,7 @@ export function VocabNotebook() {
 
       {/* Deck Dropdown + Create New Deck */}
       <div className="shrink-0 border-b border-line bg-surface px-2.5 py-2">
-        {creatingDeck ? (
+        {creatingDeck || (!loading && decks.length === 0) ? (
           <form onSubmit={handleCreateDeck} className="flex items-center gap-1.5">
             <input
               type="text"
@@ -605,17 +605,19 @@ export function VocabNotebook() {
             >
               Create
             </button>
-            <button
-              type="button"
-              onClick={() => {
-                setCreatingDeck(false);
-                setNewDeckTitle("");
-              }}
-              className="inline-flex h-7 w-7 items-center justify-center rounded border border-line text-ink-muted hover:bg-surface-muted"
-              aria-label="Cancel new deck"
-            >
-              <X className="h-3.5 w-3.5" />
-            </button>
+            {decks.length > 0 ? (
+              <button
+                type="button"
+                onClick={() => {
+                  setCreatingDeck(false);
+                  setNewDeckTitle("");
+                }}
+                className="inline-flex h-7 w-7 items-center justify-center rounded border border-line text-ink-muted hover:bg-surface-muted"
+                aria-label="Cancel new deck"
+              >
+                <X className="h-3.5 w-3.5" />
+              </button>
+            ) : null}
           </form>
         ) : (
           <div className="flex items-center gap-1.5">
@@ -681,6 +683,12 @@ export function VocabNotebook() {
           <p className="py-6 text-center text-xs text-ink-muted">Loading notebook...</p>
         ) : error ? (
           <p className="py-6 text-center text-xs text-danger">{error}</p>
+        ) : !active ? (
+          <p className="py-8 text-center text-xs text-ink-muted">
+            {isTeacher
+              ? "Create your first deck above to start sending words to students."
+              : "Create your first deck above to save words to your Cards app."}
+          </p>
         ) : cards.length === 0 ? (
           <p className="py-8 text-center text-xs text-ink-muted">
             {isTeacher
@@ -790,7 +798,7 @@ export function VocabNotebook() {
           detail={active}
           currentUserId={currentUser?.id ?? null}
           saving={savingSettings}
-          canDelete={decks.length > 1}
+          canDelete={decks.length > 0}
           onSave={(patch) => void handleSaveSettings(patch)}
           onDelete={() => void handleDeleteDeck()}
         />

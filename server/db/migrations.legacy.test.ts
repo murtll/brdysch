@@ -56,6 +56,7 @@ describe("legacy database upgrade", () => {
       "0006_element_groups",
       "0007_external_id_auth",
       "0008_upload_sessions",
+      "0009_drop_legacy_vocab_elements",
     ]);
   });
 
