@@ -70,7 +70,7 @@ function dashOf(value: unknown): "solid" | "dashed" | "dotted" {
 function fontSizeOf(value: unknown, fallback: number): number {
   const size = num(value);
   if (size === null || size <= 0) return fallback;
-  return Math.max(8, Math.min(96, Math.round(size)));
+  return Math.max(1, Math.min(96, Math.round(size)));
 }
 
 interface MappedShape {

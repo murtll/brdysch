@@ -148,7 +148,7 @@ export function TextFormatToolbar({
   };
 
   const chooseSize = (size: number, closeAfter = true) => {
-    const clamped = Math.max(8, Math.min(96, Math.round(size)));
+    const clamped = Math.max(1, Math.min(96, Math.round(size)));
     onFontSize?.(clamped);
     if (closeAfter) setOpenMenu(null);
   };

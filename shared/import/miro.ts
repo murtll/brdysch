@@ -258,7 +258,7 @@ function addText(
   const rich = htmlToRichText(html, defaults);
   if (rich.text.trim().length === 0) return;
   const fs = styleNum(style, "fs");
-  const fontSize = fs !== null && fs > 0 ? Math.max(8, Math.min(96, Math.round(fs))) : fallbackFontSize;
+  const fontSize = fs !== null && fs > 0 ? Math.max(1, Math.min(96, Math.round(fs))) : fallbackFontSize;
   const textColor = defaults.color ?? "#111827";
   const font = styleFont(style);
   ctx.collector.add({
@@ -426,7 +426,7 @@ function convertObject(ctx: ObjectsContext, index: number): void {
         z,
         data: {
           text: rich.text.slice(0, 20_000),
-          fontSize: Math.max(8, Math.min(96, Math.round(fontSize))),
+          fontSize: Math.max(1, Math.min(96, Math.round(fontSize))),
           align: alignOf(style["ta"]),
           color: normalizeColor(colorCandidate) || "#111827",
           nowrap: false,
@@ -467,7 +467,7 @@ function convertObject(ctx: ObjectsContext, index: number): void {
       const html = str(json["text"]) || str(nameTexts?.["text"]);
       if (html.trim().length > 0) {
         const fs = (styleNum(style, "fs") ?? 14) * placement.scale;
-        const fontSize = Math.max(8, Math.min(96, Math.round(fs)));
+        const fontSize = Math.max(1, Math.min(96, Math.round(fs)));
         const defaults = textDefaults(style);
         const rich = htmlToRichText(html, defaults);
         if (rich.text.trim().length > 0) {

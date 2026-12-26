@@ -267,6 +267,17 @@ describe("UniDraw parser", () => {
     expect(board?.elements).toHaveLength(1);
     expect(board?.elements[0]?.data["text"]).toBe("Pasted");
   });
+
+  it("allows fontSize down to 1", () => {
+    const board = parseUnidrawJson(
+      unidrawDoc([
+        baseElement({ id: "fs-1", type: "text", text: "<p>tiny</p>", style: { tfs: 1 } }),
+        baseElement({ id: "fs-sub", type: "text", text: "<p>sub</p>", style: { tfs: 0.4 } }),
+      ]),
+    );
+    expect(board.elements[0]?.data["fontSize"]).toBe(1);
+    expect(board.elements[1]?.data["fontSize"]).toBe(1);
+  });
 });
 
 describe("Miro clipboard parser", () => {
@@ -454,6 +465,49 @@ describe("Miro clipboard parser", () => {
     expect(board.summary["image"]).toBeUndefined();
     expect(board.summary["skipped"]).toBe(1);
     expect(board.notes.some((note) => note.includes("image references"))).toBe(true);
+  });
+
+  it("allows fontSize down to 1", () => {
+    const payload = {
+      isProtected: false,
+      boardId: "bTBja0JvYXJkSWQ=",
+      version: 2,
+      data: {
+        objects: [
+          {
+            id: "0",
+            type: 14,
+            widgetData: {
+              type: "text",
+              json: {
+                _position: { offsetPx: { x: 0, y: 0 }, schema: "canvasOffsetPx" },
+                size: { width: 100, height: 20 },
+                scale: { scale: 1 },
+                text: "<p>tiny</p>",
+                style: '{"fs":1}',
+              },
+            },
+          },
+          {
+            id: "1",
+            type: 14,
+            widgetData: {
+              type: "text",
+              json: {
+                _position: { offsetPx: { x: 0, y: 40 }, schema: "canvasOffsetPx" },
+                size: { width: 100, height: 20 },
+                scale: { scale: 1 },
+                text: "<p>sub</p>",
+                style: '{"fs":0.4}',
+              },
+            },
+          },
+        ],
+      },
+    };
+    const board = parseMiroClipboard(JSON.stringify(payload));
+    expect(board.elements[0]?.data["fontSize"]).toBe(1);
+    expect(board.elements[1]?.data["fontSize"]).toBe(1);
   });
 
   it("fails loudly when there is no Miro payload", () => {

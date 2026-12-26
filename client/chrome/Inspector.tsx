@@ -665,7 +665,7 @@ function StickyEditor({ element, disabled, patch }: EditorProps<StickyElement>) 
         <NumberField
           label="Font size"
           value={element.data.fontSize ?? 16}
-          min={8}
+          min={1}
           max={96}
           disabled={disabled}
           onCommit={(fontSize, live) => patch({ data: { fontSize } }, live)}
@@ -735,7 +735,7 @@ function TextEditor({ element, disabled, patch }: EditorProps<TextElement>) {
         <NumberField
           label="Font size"
           value={element.data.fontSize}
-          min={8}
+          min={1}
           max={96}
           disabled={disabled}
           onCommit={(fontSize, live) => patch({ data: { fontSize } }, live)}
@@ -884,7 +884,7 @@ function ShapeEditor({ element, disabled, patch }: EditorProps<ShapeElement>) {
         <NumberField
           label="Font size"
           value={element.data.fontSize ?? 16}
-          min={8}
+          min={1}
           max={96}
           disabled={disabled}
           onCommit={(fontSize, live) => patch({ data: { fontSize } }, live)}
