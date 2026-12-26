@@ -6,7 +6,7 @@ import { BrandCorner } from "@/components/Brand";
 import { Button } from "@/components/Button";
 import { Inspector } from "@/chrome/Inspector";
 import { ParticipantsPanel } from "@/chrome/ParticipantsPanel";
-import { PresenceAvatars, PresenceLayer } from "@/chrome/PresenceLayer";
+import { PresenceLayer } from "@/chrome/PresenceLayer";
 import { ShareDialog } from "@/chrome/ShareDialog";
 import { Toolbar } from "@/chrome/Toolbar";
 import { TopBar } from "@/chrome/TopBar";
@@ -131,14 +131,9 @@ export function BoardPage() {
           <div className="relative min-w-0 flex-1">
             <BoardCanvas />
             <PresenceLayer />
-            <div className="pointer-events-none absolute inset-x-0 bottom-4 flex items-end justify-between px-4">
-              <div className="pointer-events-auto flex items-center gap-2">
-                <UndoRedoControls />
-                <ZoomControls />
-              </div>
-              <div className="pointer-events-auto">
-                <PresenceAvatars max={5} />
-              </div>
+            <div className="pointer-events-auto absolute bottom-4 left-4 flex items-center gap-2">
+              <UndoRedoControls />
+              <ZoomControls />
             </div>
             <ParticipantsPanel />
           </div>
