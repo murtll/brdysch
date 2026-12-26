@@ -64,7 +64,8 @@ export async function vocabRoutes(app: FastifyInstance): Promise<void> {
       const payload = await ensureCardsBoardDeck({
         boardId,
         widgetElementId: elementId,
-        title: element.data.title || board.title,
+        title: element.data.title || "Vocabulary",
+        boardTitle: board.title,
         createdBy: element.createdBy,
         members: members.map((m) => ({ userId: m.userId, role: m.role })),
       });
@@ -83,7 +84,8 @@ export async function vocabRoutes(app: FastifyInstance): Promise<void> {
       await ensureCardsBoardDeck({
         boardId,
         widgetElementId: elementId,
-        title: element.data.title || board.title,
+        title: element.data.title || "Vocabulary",
+        boardTitle: board.title,
         createdBy: element.createdBy,
         members: members.map((m) => ({ userId: m.userId, role: m.role })),
       });
@@ -145,7 +147,8 @@ export async function vocabRoutes(app: FastifyInstance): Promise<void> {
       await ensureCardsBoardDeck({
         boardId,
         widgetElementId: elementId,
-        title: element.data.title || board.title,
+        title: element.data.title || "Vocabulary",
+        boardTitle: board.title,
         createdBy: element.createdBy,
         members: members.map((m) => ({ userId: m.userId, role: m.role })),
       });

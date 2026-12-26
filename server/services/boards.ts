@@ -1,4 +1,4 @@
-import { notifyCardsBoardDeleted } from "../lib/cardsClient";
+import { notifyCardsBoardDeleted, syncBoardTitleToCards } from "../lib/cardsClient";
 import { normalizeBoardBackground } from "../../shared/background";
 import { can } from "../../shared/permissions";
 import type { Board, BoardBackground, BoardSummary, Element, MemberSummary, Role, Upload } from "../../shared/types";
@@ -103,6 +103,7 @@ export async function renameBoard(
   const clean = cleanBoardTitle(title);
   const renamed = await renameBoardRecord(boardId, clean, Date.now());
   if (!renamed) return fail("not_found");
+  void syncBoardTitleToCards(boardId, clean);
   return { ok: true, board: renamed };
 }
 

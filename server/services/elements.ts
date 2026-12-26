@@ -19,7 +19,7 @@ import {
   updateElementWithRev,
 } from "../db/elements";
 import type { Role as MemberRole } from "../../shared/types";
-import { notifyCardsWidgetDeleted } from "../lib/cardsClient";
+import { notifyCardsWidgetDeleted, syncVocabTitleToCards } from "../lib/cardsClient";
 import { notifyElementUpdated } from "../realtime/io";
 import { ApiError, fail } from "../lib/errors";
 import type { Fail } from "../lib/errors";
@@ -561,6 +561,13 @@ async function updateElementOnce(input: {
     if (latest === null || latest.deleted) return { kind: "done", value: fail("not_found") };
     if (input.viaWidgetAction) return { kind: "done", value: fail("conflict") };
     return { kind: "retry" };
+  }
+  if (
+    next.kind === "vocab" &&
+    current.kind === "vocab" &&
+    next.data.title !== current.data.title
+  ) {
+    void syncVocabTitleToCards(input.boardId, next.id, next.data.title, found.board.title);
   }
   return {
     kind: "done",

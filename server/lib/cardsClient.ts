@@ -57,6 +57,7 @@ export async function ensureCardsBoardDeck(input: {
   boardId: string;
   widgetElementId: string;
   title: string;
+  boardTitle?: string;
   createdBy: string;
   members: BoardMemberSyncInput[];
 }): Promise<VocabDeckPayload> {
@@ -74,6 +75,7 @@ export async function updateCardsBoardDeckSettings(input: {
   boardId: string;
   widgetElementId: string;
   title?: string;
+  boardTitle?: string;
   language?: string;
   recipientMode?: "all_students" | "custom";
   selectedUserIds?: string[];
@@ -195,6 +197,42 @@ export async function notifyCardsWidgetDeleted(boardId: string, widgetElementId:
         signal: AbortSignal.timeout(3000),
       },
     );
+  } catch {
+    // Best-effort
+  }
+}
+
+export async function syncVocabTitleToCards(
+  boardId: string,
+  widgetElementId: string,
+  title: string,
+  boardTitle?: string,
+): Promise<void> {
+  if (config.cardsServiceUrl === "") return;
+  try {
+    await fetch(
+      `${config.cardsServiceUrl}/internal/board-decks/${encodeURIComponent(boardId)}/${encodeURIComponent(widgetElementId)}/meta`,
+      {
+        method: "PATCH",
+        headers: internalHeaders(),
+        body: JSON.stringify({ title, ...(boardTitle !== undefined ? { boardTitle } : {}) }),
+        signal: AbortSignal.timeout(3000),
+      },
+    );
+  } catch {
+    // Best-effort
+  }
+}
+
+export async function syncBoardTitleToCards(boardId: string, boardTitle: string): Promise<void> {
+  if (config.cardsServiceUrl === "") return;
+  try {
+    await fetch(`${config.cardsServiceUrl}/internal/boards/${encodeURIComponent(boardId)}/meta`, {
+      method: "POST",
+      headers: internalHeaders(),
+      body: JSON.stringify({ boardTitle }),
+      signal: AbortSignal.timeout(3000),
+    });
   } catch {
     // Best-effort
   }
