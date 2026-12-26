@@ -7,7 +7,7 @@ import type { ApiErrorCode, Element, ElementKind, ElementPatch, Id } from "./typ
 
 export const MIN_SIZE: Record<ElementKind, { w: number; h: number }> = {
   sticky: { w: 60, h: 60 },
-  text: { w: 40, h: 24 },
+  text: { w: 12, h: 8 },
   shape: { w: 20, h: 20 },
   arrow: { w: 8, h: 8 },
   freehand: { w: 4, h: 4 },

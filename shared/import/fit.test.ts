@@ -62,12 +62,12 @@ describe("fitImportedTextElements", () => {
       [text({ x: 100, y: 50, w: 200, h: 60 }, { text: "WARM-UP", fontSize: 20, lineHeight: 1.1, align: "center", nowrap: true })],
       measure,
     );
-    expect(centered).toMatchObject({ x: 157, y: 50, w: 86, h: 24 });
+    expect(centered).toMatchObject({ x: 157, y: 50, w: 86, h: 22 });
     const [right] = fitImportedTextElements(
       [text({ x: 100, y: 50, w: 200, h: 60 }, { text: "WARM-UP", fontSize: 20, lineHeight: 1.1, align: "right", nowrap: true })],
       measure,
     );
-    expect(right).toMatchObject({ x: 214, y: 50, w: 86, h: 24 });
+    expect(right).toMatchObject({ x: 214, y: 50, w: 86, h: 22 });
   });
 
   it("trims excess height on wrapped text while keeping its wrap width fixed", () => {
@@ -79,7 +79,7 @@ describe("fitImportedTextElements", () => {
   });
 
   it("leaves text that already fits tightly untouched", () => {
-    const element = text({ w: 68, h: 24 }, { nowrap: true });
+    const element = text({ w: 68, h: 14 }, { nowrap: true });
     const [fitted] = fitImportedTextElements([element], measure);
     expect(fitted).toBe(element);
   });

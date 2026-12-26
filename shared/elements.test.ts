@@ -114,7 +114,7 @@ describe("createElement", () => {
 
 describe("clampGeometry", () => {
   it("enforces the per-kind minimum and drops non-finite input", () => {
-    expect(clampGeometry("text", { x: 1, y: 2, w: 2, h: 3 })).toEqual({ x: 1, y: 2, w: 40, h: 24 });
+    expect(clampGeometry("text", { x: 1, y: 2, w: 2, h: 3 })).toEqual({ x: 1, y: 2, w: 12, h: 8 });
     expect(clampGeometry("sticky", { x: Number.NaN, y: 5, w: Number.POSITIVE_INFINITY, h: 90 })).toEqual({
       x: 0,
       y: 5,

@@ -4,6 +4,7 @@
 // decoded payload structure documented in the Velm importer and UniDraw's Miro converter.
 
 import { normalizeColor } from "../color";
+import { MIN_SIZE } from "../elements";
 import { fontFamilyFromMiro, matchFontFamily } from "../fonts";
 import { decodeClipboardPayload, extractClipboardPayload } from "./clipboard";
 import { applyOpacityPercent, miroColor, nearestStickyColor } from "./color";
@@ -264,8 +265,8 @@ function addText(
     kind: "text",
     x: round2(geom.x),
     y: round2(geom.y),
-    w: round2(Math.max(40, geom.w)),
-    h: round2(Math.max(24, geom.h)),
+    w: round2(Math.max(MIN_SIZE.text.w, geom.w)),
+    h: round2(Math.max(MIN_SIZE.text.h, geom.h)),
     z,
     data: {
       text: rich.text.slice(0, 20_000),
@@ -420,8 +421,8 @@ function convertObject(ctx: ObjectsContext, index: number): void {
         kind: "text",
         x: round2(x),
         y: round2(y),
-        w: round2(Math.max(40, placement.w)),
-        h: round2(Math.max(24, placement.h)),
+        w: round2(Math.max(MIN_SIZE.text.w, placement.w)),
+        h: round2(Math.max(MIN_SIZE.text.h, placement.h)),
         z,
         data: {
           text: rich.text.slice(0, 20_000),
@@ -475,8 +476,8 @@ function convertObject(ctx: ObjectsContext, index: number): void {
             kind: "text",
             x: round2(geom.x + 8),
             y: round2(geom.y + Math.max(4, (geom.h - textH) / 2)),
-            w: round2(Math.max(40, geom.w - 16)),
-            h: round2(Math.max(24, textH)),
+            w: round2(Math.max(MIN_SIZE.text.w, geom.w - 16)),
+            h: round2(Math.max(MIN_SIZE.text.h, textH)),
             z: z + 0.1,
             data: {
               text: rich.text.slice(0, 20_000),
@@ -553,7 +554,7 @@ function convertObject(ctx: ObjectsContext, index: number): void {
         x: round2(geom.x),
         y: round2(geom.y),
         w: round2(Math.max(120, geom.w)),
-        h: round2(Math.max(24, geom.h)),
+        h: round2(Math.max(MIN_SIZE.text.h, geom.h)),
         z,
         data: {
           text: lines.join("\n").slice(0, 20_000),
@@ -592,7 +593,7 @@ function convertObject(ctx: ObjectsContext, index: number): void {
           kind: "text",
           x: round2(geom.x + 8),
           y: round2(geom.y + 6),
-          w: round2(Math.max(40, geom.w - 16)),
+          w: round2(Math.max(MIN_SIZE.text.w, geom.w - 16)),
           h: 24,
           z: z - 999_999,
           data: { text: title.slice(0, 20_000), fontSize: 14, align: "left", color: "#4b5563", marks: [] },

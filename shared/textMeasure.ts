@@ -164,7 +164,8 @@ export function fitTextBox(input: AutoTextInput, measure: TextMeasure, min: Text
   const naturalWidth = Math.ceil(
     longestLineWidth(input.text, input.marks, fontSize, measure, input.fontFamily, input.lists),
   );
-  const w = autoWidth ? Math.max(min.w, naturalWidth + WIDTH_PAD) : Math.max(input.w, min.w);
+  const minW = autoWidth && input.text.length === 0 ? Math.max(min.w, 40) : min.w;
+  const w = autoWidth ? Math.max(minW, naturalWidth + WIDTH_PAD) : Math.max(input.w, min.w);
   const lines = autoWidth
     ? Math.max(1, input.text.split("\n").length)
     : countWrappedLines(input.text, input.marks, w, fontSize, measure, input.fontFamily, input.lists);

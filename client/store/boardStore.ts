@@ -37,6 +37,7 @@ export interface BoardStore {
   saveBoardBackground(background: BoardBackground): Promise<void>;
   applyJoin(ack: Extract<JoinAck, { ok: true }>): void;
   upsertElement(el: Element, rev?: number): void;
+  recordImportedElements(elements: readonly Element[], rev: number): void;
   removeElement(id: Id): void;
   setSelection(ids: Id[]): void;
   toggleSelection(id: Id): void;
@@ -572,6 +573,21 @@ export const useBoardStore = create<BoardStore>((set, get) => {
           return { elements, rev: nextRev, ...withoutSelection(state, [element.id]) };
         }
         return { elements, rev: nextRev };
+      });
+    },
+
+    recordImportedElements: (imported, rev) => {
+      if (imported.length === 0) return;
+      history.record(imported.map((element) => ({ id: element.id, before: null, after: element })));
+      set((state) => {
+        const elements = { ...state.elements };
+        for (const element of imported) elements[element.id] = element;
+        return {
+          elements,
+          rev: Math.max(state.rev, rev),
+          canUndo: history.canUndo(),
+          canRedo: history.canRedo(),
+        };
       });
     },
 

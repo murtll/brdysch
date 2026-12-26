@@ -685,4 +685,22 @@ describe("boardStore", () => {
     const movedBack = Object.values(useBoardStore.getState().elements);
     expect(movedBack.map((e) => e.x).sort((x, y) => x - y)).toEqual([0, 100]);
   });
+
+  it("records imported elements as a single undoable and redoable action", () => {
+    const imp1 = sticky({ id: "imp-1", x: 10, y: 10 });
+    const imp2 = sticky({ id: "imp-2", x: 200, y: 10 });
+    useBoardStore.getState().recordImportedElements([imp1, imp2], 12);
+    expect(useBoardStore.getState().rev).toBe(12);
+    expect(useBoardStore.getState().canUndo).toBe(true);
+    expect(Object.keys(useBoardStore.getState().elements).sort()).toEqual(["imp-1", "imp-2"]);
+
+    useBoardStore.getState().undo();
+    expect(Object.keys(useBoardStore.getState().elements)).toEqual([]);
+    expect(vi.mocked(emitElementDelete)).toHaveBeenCalledWith("imp-1");
+    expect(vi.mocked(emitElementDelete)).toHaveBeenCalledWith("imp-2");
+
+    useBoardStore.getState().redo();
+    expect(Object.keys(useBoardStore.getState().elements)).toHaveLength(2);
+    expect(vi.mocked(createElementsBatch)).toHaveBeenCalledTimes(1);
+  });
 });

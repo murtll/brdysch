@@ -1,6 +1,7 @@
 // UniDraw `.unidraw` file (JSON) and `unidraw-data-v2` clipboard payloads → ImportedBoard.
 
 import { normalizeColor } from "../color";
+import { MIN_SIZE } from "../elements";
 import { matchFontFamily } from "../fonts";
 import { fontFamilyFromUniDraw } from "../fonts";
 import { decodeClipboardPayload, extractClipboardPayload } from "./clipboard";
@@ -180,8 +181,8 @@ function pushText(
     kind: "text",
     x: round2(geom.x),
     y: round2(geom.y),
-    w: round2(Math.max(40, geom.w)),
-    h: round2(Math.max(24, geom.h)),
+    w: round2(Math.max(MIN_SIZE.text.w, geom.w)),
+    h: round2(Math.max(MIN_SIZE.text.h, geom.h)),
     z,
     data: {
       text: clampText(text),
@@ -215,8 +216,8 @@ function textElement(
     kind: "text",
     x: round2(geom.x),
     y: round2(geom.y),
-    w: round2(Math.max(40, geom.w)),
-    h: round2(Math.max(24, geom.h)),
+    w: round2(Math.max(MIN_SIZE.text.w, geom.w)),
+    h: round2(Math.max(MIN_SIZE.text.h, geom.h)),
     z,
     data: {
       text: clampText(rich.text),
@@ -294,8 +295,8 @@ function shapeElement(
       kind: "text",
       x: round2(geom.x + 8),
       y: round2(labelY),
-      w: round2(Math.max(40, geom.w - 16)),
-      h: round2(Math.max(24, textH)),
+      w: round2(Math.max(MIN_SIZE.text.w, geom.w - 16)),
+      h: round2(Math.max(MIN_SIZE.text.h, textH)),
       z: z + 0.1,
       data: {
         text: clampText(rich.text),
@@ -586,7 +587,7 @@ function convertElements(rawElements: unknown[], collector: ImportCollector, raw
           pushText(
             ctx,
             nameText.text,
-            { x: geom.x + 4, y: geom.y + 4, w: Math.max(40, geom.w - 8), h: 24 },
+            { x: geom.x + 4, y: geom.y + 4, w: Math.max(MIN_SIZE.text.w, geom.w - 8), h: 24 },
             z + 0.5,
             {
               fontSize: fontSizeOf(style["tfs"], 13),

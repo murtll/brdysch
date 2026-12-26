@@ -195,7 +195,8 @@ export function ImportDialog() {
         },
       });
       const ids = result.elements.map((element) => element.id);
-      for (const element of result.elements) store.upsertElement(element, Math.max(store.rev, element.rev));
+      const maxRev = result.elements.reduce((max, element) => Math.max(max, element.rev), store.rev);
+      store.recordImportedElements(result.elements, maxRev);
       if (ids.length > 0) {
         useBoardStore.getState().setSelection(ids);
         useViewportStore
