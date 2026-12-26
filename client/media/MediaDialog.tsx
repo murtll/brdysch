@@ -5,11 +5,12 @@ import { MAX_UPLOAD_BYTES } from "@shared/constants";
 import { can } from "@shared/permissions";
 import type { Id, Upload, UploadKind } from "@shared/types";
 import { formatDuration } from "@shared/widgets";
+import { isUploadCancelledError } from "@/api/uploads";
 import { measureImageSize, measureMediaDuration, uploadErrorMessage, uploadMedia } from "@/media/uploadMedia";
 import { useMediaRecorder } from "@/media/useMediaRecorder";
 import { useBoardStore } from "@/store/boardStore";
 import { useUiStore } from "@/store/uiStore";
-import { useViewportStore } from "@/store/viewportStore";
+import { useViewportStore, viewportCenter } from "@/store/viewportStore";
 
 const ACCEPT: Record<UploadKind, string> = {
   image: "image/png,image/jpeg,image/gif,image/webp",
@@ -41,7 +42,14 @@ function recordingFilename(kind: "audio" | "video", mimeType: string): string {
 
 function centreWorldPoint(): Vec2 {
   const viewport = useViewportStore.getState();
-  return screenToWorld(viewport, window.innerWidth / 2, window.innerHeight / 2);
+  const center = viewportCenter();
+  return screenToWorld(viewport, center.x, center.y);
+}
+
+function progressLabel(progress: number | null): string {
+  if (progress === null) return "Preparing…";
+  if (progress >= 1) return "Finalizing…";
+  return `Uploading ${Math.round(progress * 100)}%`;
 }
 
 export function MediaDialog() {
@@ -74,11 +82,24 @@ function MediaDialogPanel({
   const recorder = useMediaRecorder();
   const [busy, setBusy] = useState(false);
   const [progress, setProgress] = useState<number | null>(null);
+  const [errorText, setErrorText] = useState<string | null>(null);
   const [dragging, setDragging] = useState(false);
   const inputRef = useRef<HTMLInputElement | null>(null);
   const previewRef = useRef<HTMLVideoElement | null>(null);
+  const abortRef = useRef<AbortController | null>(null);
 
-  const allowed = boardId !== null && role !== null && can(role, "upload:create");
+  const allowed =
+    boardId !== null &&
+    role !== null &&
+    can(role, "upload:create") &&
+    can(role, replaceId ? "element:update" : "element:create");
+
+  useEffect(() => {
+    return () => {
+      abortRef.current?.abort();
+      abortRef.current = null;
+    };
+  }, []);
 
   useEffect(() => {
     if (recorder.error === "permission") {
@@ -95,7 +116,7 @@ function MediaDialogPanel({
     if (recorder.stream) void node.play().catch(() => undefined);
   }, [recorder.stream]);
 
-  const applyUpload = (
+  const applyUpload = async (
     upload: Upload,
     title: string,
     durationMs: number,
@@ -106,6 +127,9 @@ function MediaDialogPanel({
     if (replaceId) {
       const target = store.elements[replaceId];
       if (target && target.kind === kind) {
+        if (store.connection !== "online") {
+          throw new Error("Reconnecting to the board. Try replacing again in a moment.");
+        }
         if (kind === "image") {
           store.patchElement(replaceId, {
             data: {
@@ -135,41 +159,60 @@ function MediaDialogPanel({
             alt: title,
           }
         : { uploadId: upload.id, url: upload.url, title, durationMs, source };
-    store.createElementAt(kind, centreWorldPoint(), seed);
+    await store.createElementViaApi(kind, centreWorldPoint(), seed);
+  };
+
+  const failUpload = (error: unknown) => {
+    if (isUploadCancelledError(error)) return;
+    const message = uploadErrorMessage(error);
+    setErrorText(message);
+    pushToast(message, "error");
   };
 
   const processFile = async (file: File) => {
     if (busy || boardId === null || !allowed) return;
     if (file.size > MAX_UPLOAD_BYTES) {
-      pushToast("File is larger than 200 MB", "error");
+      const message = "File is larger than 200 MB";
+      setErrorText(message);
+      pushToast(message, "error");
       return;
     }
+    const controller = new AbortController();
+    abortRef.current = controller;
+    setErrorText(null);
     setBusy(true);
-    setProgress(0);
+    setProgress(null);
     const onProgress = (fraction: number) => setProgress(fraction);
     try {
       const size = kind === "image" ? await measureImageSize(file) : null;
       const durationMs = kind === "image" ? 0 : await measureMediaDuration(file, kind);
+      if (controller.signal.aborted) return;
+      setProgress(0);
       const upload = await uploadMedia(boardId, file, {
         kind,
         filename: file.name,
         durationMs: kind === "image" ? undefined : durationMs,
         onProgress,
+        signal: controller.signal,
       });
-      applyUpload(upload, upload.originalName, durationMs, size, "upload");
+      await applyUpload(upload, upload.originalName, durationMs, size, "upload");
       close();
     } catch (error) {
-      pushToast(uploadErrorMessage(error), "error");
+      failUpload(error);
     } finally {
+      if (abortRef.current === controller) abortRef.current = null;
       setBusy(false);
       setProgress(null);
     }
   };
 
   const processRecording = async () => {
-    if (boardId === null) return;
+    if (busy || boardId === null) return;
     const result = await recorder.stop();
     if (!result) return;
+    const controller = new AbortController();
+    abortRef.current = controller;
+    setErrorText(null);
     setBusy(true);
     setProgress(0);
     const onProgress = (fraction: number) => setProgress(fraction);
@@ -181,32 +224,63 @@ function MediaDialogPanel({
         filename: recordingFilename(mediaKind, result.mimeType),
         durationMs: result.durationMs,
         onProgress,
+        signal: controller.signal,
       });
-      applyUpload(upload, title, result.durationMs, null, "recording");
+      await applyUpload(upload, title, result.durationMs, null, "recording");
       close();
     } catch (error) {
-      pushToast(uploadErrorMessage(error), "error");
+      failUpload(error);
     } finally {
+      if (abortRef.current === controller) abortRef.current = null;
       setBusy(false);
       setProgress(null);
     }
   };
 
+  const cancelUpload = () => {
+    abortRef.current?.abort();
+  };
+
   const closeDialog = () => {
+    abortRef.current?.abort();
+    abortRef.current = null;
     recorder.reset();
     close();
   };
+
+  const progressBar = (
+    <div className="flex w-full max-w-xs flex-col items-center gap-2">
+      <span className="text-sm text-ink-muted">{progressLabel(progress)}</span>
+      <div
+        role="progressbar"
+        aria-label="Upload progress"
+        aria-valuemin={0}
+        aria-valuemax={100}
+        aria-valuenow={progress === null ? undefined : Math.round(progress * 100)}
+        className="h-1.5 w-full overflow-hidden rounded-sm bg-line"
+      >
+        <div
+          className="h-full rounded-sm bg-accent transition-[width]"
+          style={{ width: `${Math.round((progress ?? 0) * 100)}%` }}
+        />
+      </div>
+    </div>
+  );
 
   const uploadPanel = (
     <div className="flex flex-col gap-3">
       <div
         role="button"
-        tabIndex={0}
-        onClick={() => inputRef.current?.click()}
+        tabIndex={busy ? -1 : 0}
+        aria-disabled={busy}
+        onClick={() => {
+          if (!busy) inputRef.current?.click();
+        }}
         onKeyDown={(event) => {
-          if (event.key === "Enter" || event.key === " ") inputRef.current?.click();
+          if (!busy && (event.key === "Enter" || event.key === " ")) inputRef.current?.click();
         }}
         onDragOver={(event) => {
+          if (busy) return;
           event.preventDefault();
           setDragging(true);
         }}
@@ -214,32 +288,20 @@ function MediaDialogPanel({
         onDrop={(event) => {
           event.preventDefault();
           setDragging(false);
+          if (busy) return;
           const file = event.dataTransfer.files[0];
           if (file) void processFile(file);
         }}
-        className={`flex h-36 cursor-pointer flex-col items-center justify-center gap-1 rounded-lg border-2 border-dashed px-4 text-center transition-colors ${
-          dragging ? "border-accent bg-accent-soft" : "border-line-strong bg-surface-sunken hover:bg-surface-muted"
+        className={`flex h-36 flex-col items-center justify-center gap-1 rounded-lg border-2 border-dashed px-4 text-center transition-colors ${
+          busy
+            ? "cursor-default border-line bg-surface-sunken"
+            : dragging
+              ? "cursor-pointer border-accent bg-accent-soft"
+              : "cursor-pointer border-line-strong bg-surface-sunken hover:bg-surface-muted"
         }`}
       >
         {busy ? (
-          <div className="flex w-full max-w-xs flex-col items-center gap-2">
-            <span className="text-sm text-ink-muted">
-              {progress === null ? "Preparing…" : `Uploading ${Math.round(progress * 100)}%`}
-            </span>
-            <div
-              role="progressbar"
-              aria-label="Upload progress"
-              aria-valuemin={0}
-              aria-valuemax={100}
-              aria-valuenow={progress === null ? undefined : Math.round(progress * 100)}
-              className="h-1.5 w-full overflow-hidden rounded-pill bg-line"
-            >
-              <div
-                className="h-full rounded-pill bg-accent transition-[width]"
-                style={{ width: `${Math.round((progress ?? 0) * 100)}%` }}
-              />
-            </div>
-          </div>
+          progressBar
         ) : (
           <>
             <span className="text-sm font-medium text-ink-soft">Drop a file here or browse</span>
@@ -252,6 +314,7 @@ function MediaDialogPanel({
         ref={inputRef}
         type="file"
         accept={ACCEPT[kind]}
+        disabled={busy}
         className="hidden"
         onChange={(event) => {
           const file = event.target.files?.[0];
@@ -259,7 +322,15 @@ function MediaDialogPanel({
           if (file) void processFile(file);
         }}
       />
-      {kind !== "image" ? (
+      {busy ? (
+        <button
+          type="button"
+          className="self-start text-xs font-medium text-ink-muted hover:text-ink hover:underline"
+          onClick={cancelUpload}
+        >
+          Cancel upload
+        </button>
+      ) : kind !== "image" ? (
         <button
           type="button"
           className="self-start text-xs font-medium text-accent hover:underline"
@@ -282,49 +353,67 @@ function MediaDialogPanel({
           className="h-48 w-full rounded-md bg-black object-contain"
         />
       ) : null}
-      <div className="flex items-center gap-2 text-sm text-ink-soft">
-        {recorder.status === "recording" ? (
-          <>
-            <span className="h-2.5 w-2.5 animate-pulse rounded-full bg-danger" />
-            <span className="tabular-nums">Recording {formatDuration(recorder.elapsedMs)}</span>
-          </>
-        ) : recorder.status === "requesting" ? (
-          <span>Waiting for permission…</span>
-        ) : (
-          <span>{kind === "audio" ? "Records from your microphone." : "Records from your webcam and microphone."}</span>
-        )}
-      </div>
-      <div className="flex items-center gap-2">
-        {recorder.status === "recording" ? (
+      {busy ? (
+        <div className="flex flex-col items-center gap-2 rounded-md border border-line bg-surface-sunken px-4 py-3">
+          {progressBar}
           <button
             type="button"
-            disabled={busy}
-            onClick={() => void processRecording()}
-            className="rounded-md bg-danger px-3 py-1.5 text-sm font-medium text-white hover:opacity-90 disabled:opacity-50"
+            className="text-xs font-medium text-ink-muted hover:text-ink hover:underline"
+            onClick={cancelUpload}
           >
-            {busy ? "Saving…" : "Stop and save"}
+            Cancel upload
           </button>
-        ) : (
-          <button
-            type="button"
-            disabled={busy || recorder.status === "requesting"}
-            onClick={() => void recorder.start(kind === "audio" ? "audio" : "video")}
-            className="rounded-md bg-accent px-3 py-1.5 text-sm font-medium text-white hover:bg-accent-hover disabled:opacity-50"
-          >
-            Start recording
-          </button>
-        )}
-        <button
-          type="button"
-          className="text-xs font-medium text-accent hover:underline"
-          onClick={() => {
-            recorder.reset();
-            openMediaDialog(kind, "upload", replaceId);
-          }}
-        >
-          Upload a file instead
-        </button>
-      </div>
+        </div>
+      ) : (
+        <>
+          <div className="flex items-center gap-2 text-sm text-ink-soft">
+            {recorder.status === "recording" ? (
+              <>
+                <span className="h-2.5 w-2.5 animate-pulse rounded-full bg-danger" />
+                <span className="tabular-nums">Recording {formatDuration(recorder.elapsedMs)}</span>
+              </>
+            ) : recorder.status === "requesting" ? (
+              <span>Waiting for permission…</span>
+            ) : (
+              <span>{kind === "audio" ? "Records from your microphone." : "Records from your webcam and microphone."}</span>
+            )}
+          </div>
+          <div className="flex items-center gap-2">
+            {recorder.status === "recording" ? (
+              <button
+                type="button"
+                disabled={busy}
+                onClick={() => void processRecording()}
+                className="rounded-md bg-danger px-3 py-1.5 text-sm font-medium text-white hover:opacity-90 disabled:opacity-50"
+              >
+                Stop and save
+              </button>
+            ) : (
+              <button
+                type="button"
+                disabled={busy || recorder.status === "requesting"}
+                onClick={() => {
+                  setErrorText(null);
+                  void recorder.start(kind === "audio" ? "audio" : "video");
+                }}
+                className="rounded-md bg-accent px-3 py-1.5 text-sm font-medium text-white hover:bg-accent-hover disabled:opacity-50"
+              >
+                Start recording
+              </button>
+            )}
+            <button
+              type="button"
+              className="text-xs font-medium text-accent hover:underline"
+              onClick={() => {
+                recorder.reset();
+                openMediaDialog(kind, "upload", replaceId);
+              }}
+            >
+              Upload a file instead
+            </button>
+          </div>
+        </>
+      )}
     </div>
   );
 
@@ -335,7 +424,7 @@ function MediaDialogPanel({
         if (event.target === event.currentTarget) closeDialog();
       }}
     >
-      <div className="w-[460px] max-w-full rounded-lg bg-surface shadow-xl">
+      <div className="w-[460px] max-w-full rounded-lg bg-surface shadow-xl" role="dialog" aria-modal="true">
         <header className="flex items-center justify-between border-b border-line px-4 py-3">
           <h2 className="text-sm font-semibold text-ink">{titleFor(kind, mode)}</h2>
           <button
@@ -348,7 +437,7 @@ function MediaDialogPanel({
             <X size={16} />
           </button>
         </header>
-        <div className="p-4">
+        <div className="flex flex-col gap-3 p-4">
           {allowed ? (
             mode === "record" ? (
               recordPanel
@@ -358,6 +447,11 @@ function MediaDialogPanel({
           ) : (
             <p className="text-sm text-ink-muted">You do not have permission to add media to this board.</p>
           )}
+          {errorText ? (
+            <p role="alert" className="rounded-sm border border-danger/30 bg-danger-soft px-3 py-2 text-xs text-danger">
+              {errorText}
+            </p>
+          ) : null}
         </div>
       </div>
     </div>

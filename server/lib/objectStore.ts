@@ -1,7 +1,10 @@
 import { Transform } from "node:stream";
 import type { Readable } from "node:stream";
 import {
+  AbortMultipartUploadCommand,
+  CompleteMultipartUploadCommand,
   CopyObjectCommand,
+  CreateMultipartUploadCommand,
   CreateBucketCommand,
   DeleteObjectCommand,
   DeleteObjectsCommand,
@@ -9,6 +12,7 @@ import {
   HeadBucketCommand,
   HeadObjectCommand,
   ListObjectsV2Command,
+  UploadPartCommand,
 } from "@aws-sdk/client-s3";
 import { S3Client } from "@aws-sdk/client-s3";
 import { Upload } from "@aws-sdk/lib-storage";
@@ -243,4 +247,64 @@ export async function deleteObjectsByPrefix(prefix: string): Promise<number> {
     );
   }
   return keys.length;
+}
+
+export async function createMultipartUpload(input: { key: string; mime: string }): Promise<string> {
+  const result = await s3Client().send(
+    new CreateMultipartUploadCommand({
+      Bucket: config.s3.bucket,
+      Key: input.key,
+      ContentType: input.mime,
+    }),
+  );
+  if (!result.UploadId) throw new Error("Object storage returned no UploadId");
+  return result.UploadId;
+}
+
+export async function uploadObjectPart(input: {
+  key: string;
+  uploadId: string;
+  partNumber: number;
+  body: Buffer;
+}): Promise<{ etag: string }> {
+  const result = await s3Client().send(
+    new UploadPartCommand({
+      Bucket: config.s3.bucket,
+      Key: input.key,
+      UploadId: input.uploadId,
+      PartNumber: input.partNumber,
+      Body: input.body,
+      ContentLength: input.body.length,
+    }),
+  );
+  if (!result.ETag) throw new Error("Object storage returned no ETag");
+  return { etag: result.ETag };
+}
+
+export async function completeMultipartUpload(input: {
+  key: string;
+  uploadId: string;
+  parts: readonly { partNumber: number; etag: string }[];
+}): Promise<void> {
+  const sorted = [...input.parts].sort((a, b) => a.partNumber - b.partNumber);
+  await s3Client().send(
+    new CompleteMultipartUploadCommand({
+      Bucket: config.s3.bucket,
+      Key: input.key,
+      UploadId: input.uploadId,
+      MultipartUpload: {
+        Parts: sorted.map((part) => ({ PartNumber: part.partNumber, ETag: part.etag })),
+      },
+    }),
+  );
+}
+
+export async function abortMultipartUpload(input: { key: string; uploadId: string }): Promise<void> {
+  await s3Client().send(
+    new AbortMultipartUploadCommand({
+      Bucket: config.s3.bucket,
+      Key: input.key,
+      UploadId: input.uploadId,
+    }),
+  );
 }

@@ -71,3 +71,22 @@ export const WidgetResponseBody = Type.Object({ kind: Type.String({ minLength: 1
 export const ElementsBatchBody = Type.Object({ elements: Type.Array(Type.Unknown(), { minItems: 1 }) });
 
 export const UserIdParams = Type.Object({ userId: Type.String({ minLength: 1 }) });
+
+export const MultipartUploadInitBody = Type.Object({
+  filename: Type.String({ minLength: 1, maxLength: 500 }),
+  mime: Type.String({ minLength: 1, maxLength: 200 }),
+  kind: Type.Union([Type.Literal("image"), Type.Literal("audio"), Type.Literal("video")]),
+  size: Type.Integer({ minimum: 1 }),
+  durationMs: Type.Optional(Type.Union([Type.Number({ minimum: 0 }), Type.Null()])),
+});
+
+export const MultipartUploadParams = Type.Object({
+  boardId: Type.String({ minLength: 1 }),
+  sessionId: Type.String({ minLength: 1 }),
+});
+
+export const MultipartUploadPartParams = Type.Object({
+  boardId: Type.String({ minLength: 1 }),
+  sessionId: Type.String({ minLength: 1 }),
+  partNumber: Type.Integer({ minimum: 1, maximum: 10_000 }),
+});

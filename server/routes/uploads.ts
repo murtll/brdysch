@@ -9,11 +9,17 @@ import { ApiError } from "../lib/errors";
 import { headObject, openObjectStream, uploadObjectKey } from "../lib/objectStore";
 import { isUploadKind } from "../lib/uploadStore";
 import {
+  abortMultipartUploadSession,
+  completeMultipartUploadSession,
   discardUploadBlob,
+  initMultipartUpload,
+  MAX_UPLOAD_PART_BYTES,
   prepareBoardUpload,
   recordUpload,
   storeUploadBlob,
+  uploadMultipartPart,
 } from "../services/uploads";
+import { BoardParams, MultipartUploadInitBody, MultipartUploadParams, MultipartUploadPartParams } from "./schemas";
 import type { PreparedBoardUpload } from "../services/uploads";
 
 const IMMUTABLE_CACHE_CONTROL = "private, max-age=31536000, immutable";
@@ -25,6 +31,87 @@ function isFileTooLarge(error: unknown): boolean {
 }
 
 export async function uploadRoutes(app: FastifyInstance): Promise<void> {
+  app.addContentTypeParser(
+    "application/octet-stream",
+    { parseAs: "buffer", bodyLimit: MAX_UPLOAD_PART_BYTES },
+    (_request, body, done) => done(null, body),
+  );
+
+  app.post(
+    "/boards/:boardId/uploads/multipart",
+    { schema: { params: BoardParams, body: MultipartUploadInitBody } },
+    async (request, reply) => {
+      const user = await requireUser(request, reply);
+      const { boardId } = request.params as { boardId: string };
+      const body = request.body as {
+        filename: string;
+        mime: string;
+        kind: UploadKind;
+        size: number;
+        durationMs?: number | null;
+      };
+      const result = await initMultipartUpload({
+        userId: user.id,
+        boardId,
+        filename: body.filename,
+        mime: body.mime,
+        kind: body.kind,
+        size: body.size,
+        durationMs: body.durationMs ?? null,
+      });
+      if (!result.ok) throw new ApiError(result.error);
+      return reply.code(201).send({ sessionId: result.sessionId, chunkBytes: result.chunkBytes });
+    },
+  );
+
+  app.put(
+    "/boards/:boardId/uploads/multipart/:sessionId/parts/:partNumber",
+    { schema: { params: MultipartUploadPartParams } },
+    async (request, reply) => {
+      const user = await requireUser(request, reply);
+      const { boardId, sessionId, partNumber } = request.params as {
+        boardId: string;
+        sessionId: string;
+        partNumber: number;
+      };
+      if (!Buffer.isBuffer(request.body)) {
+        throw new ApiError("unsupported_media_type", "Expected application/octet-stream body");
+      }
+      const result = await uploadMultipartPart({
+        userId: user.id,
+        boardId,
+        sessionId,
+        partNumber,
+        body: request.body,
+      });
+      if (!result.ok) throw new ApiError(result.error);
+      return { partNumber: result.partNumber, etag: result.etag, size: result.size };
+    },
+  );
+
+  app.post(
+    "/boards/:boardId/uploads/multipart/:sessionId/complete",
+    { schema: { params: MultipartUploadParams } },
+    async (request, reply) => {
+      const user = await requireUser(request, reply);
+      const { boardId, sessionId } = request.params as { boardId: string; sessionId: string };
+      const result = await completeMultipartUploadSession({ userId: user.id, boardId, sessionId });
+      if (!result.ok) throw new ApiError(result.error);
+      return reply.code(201).send({ upload: result.upload });
+    },
+  );
+
+  app.delete(
+    "/boards/:boardId/uploads/multipart/:sessionId",
+    { schema: { params: MultipartUploadParams } },
+    async (request, reply) => {
+      const user = await requireUser(request, reply);
+      const { boardId, sessionId } = request.params as { boardId: string; sessionId: string };
+      const result = await abortMultipartUploadSession({ userId: user.id, boardId, sessionId });
+      if (!result.ok) throw new ApiError(result.error);
+      return reply.code(204).send();
+    },
+  );
   app.post("/boards/:boardId/uploads", async (request, reply) => {
     const user = await requireUser(request, reply);
     const { boardId } = request.params as { boardId: string };

@@ -578,4 +578,33 @@ describe("boardStore", () => {
     expect(useBoardStore.getState().elements["e1"]?.x).toBe(250);
     expect(useBoardStore.getState().elements["e1"]?.rev).toBe(3);
   });
+
+  it("createElementViaApi commits and upserts an element even while the socket is reconnecting", async () => {
+    useBoardStore.setState({ connection: "connecting", rev: 4 });
+    vi.mocked(createElementsBatch).mockImplementationOnce(async (_boardId, elements) => ({
+      rev: 5,
+      elements: elements.map((el) => ({ ...el, rev: 5 })),
+    }));
+
+    const id = await useBoardStore
+      .getState()
+      .createElementViaApi("video", { x: 100, y: 200 }, { uploadId: "up-1", url: "/uploads/clip.mp4", title: "clip.mp4", durationMs: 130_000, source: "upload" });
+
+    expect(id).not.toBe("");
+    const state = useBoardStore.getState();
+    expect(state.rev).toBe(5);
+    expect(state.elements[id]).toMatchObject({
+      kind: "video",
+      rev: 5,
+      data: { uploadId: "up-1", url: "/uploads/clip.mp4", durationMs: 130_000 },
+    });
+  });
+
+  it("createElementViaApi rejects without leaving a phantom element when the batch call fails", async () => {
+    vi.mocked(createElementsBatch).mockRejectedValueOnce(new Error("This board is full."));
+    await expect(
+      useBoardStore.getState().createElementViaApi("video", { x: 0, y: 0 }, { uploadId: "up-2", url: "/uploads/v.mp4", title: "v.mp4", durationMs: 60_000, source: "upload" }),
+    ).rejects.toThrow("This board is full.");
+    expect(Object.keys(useBoardStore.getState().elements)).toHaveLength(0);
+  });
 });

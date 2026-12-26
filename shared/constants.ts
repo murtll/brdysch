@@ -8,6 +8,7 @@ export const Z_BASE = 1;
 export const CURSOR_THROTTLE_MS = 50;
 export const DRAG_PATCH_MS = 50;
 export const MAX_UPLOAD_BYTES = 200 * 1024 * 1024;
+export const UPLOAD_CHUNK_BYTES = 5 * 1024 * 1024;
 export const MAX_ELEMENTS_PER_BOARD = 2000;
 export const WHEEL_DURATION_MS = 3200;
 

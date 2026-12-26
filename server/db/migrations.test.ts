@@ -9,6 +9,8 @@ const TABLE_NAMES = [
   "invites",
   "kysely_migration",
   "kysely_migration_lock",
+  "upload_session_parts",
+  "upload_sessions",
   "uploads",
   "user_preferences",
   "widget_responses",
@@ -49,6 +51,7 @@ describe("migrations", () => {
       "0005_theme_and_board_background",
       "0006_element_groups",
       "0007_external_id_auth",
+      "0008_upload_sessions",
     ]);
   });
 

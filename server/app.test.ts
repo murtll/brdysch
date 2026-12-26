@@ -599,6 +599,128 @@ describe("server app", () => {
     expect(anonymousHead.statusCode).toBe(401);
   });
 
+  it("uploads a multi-chunk video via multipart endpoints, supports part retries, and serves it", async () => {
+    const part1Initial = Buffer.alloc(5 * 1024 * 1024, 0x41);
+    const part1Retry = Buffer.alloc(5 * 1024 * 1024, 0x42);
+    const part2 = Buffer.from("video-tail-123");
+    const totalSize = part1Retry.length + part2.length;
+
+    const init = await app.inject({
+      method: "POST",
+      url: `/api/boards/${state.boardId}/uploads/multipart`,
+      headers: { cookie: state.ownerCookie },
+      payload: {
+        filename: "lesson.mp4",
+        mime: "video/mp4",
+        kind: "video",
+        size: totalSize,
+        durationMs: 125_000,
+      },
+    });
+    expect(init.statusCode).toBe(201);
+    const { sessionId, chunkBytes } = init.json() as { sessionId: string; chunkBytes: number };
+    expect(chunkBytes).toBe(5 * 1024 * 1024);
+
+    // Another user cannot upload parts into someone else's session.
+    const other = await register("mp-other@example.com", "Other User", "learn1234");
+    const forbiddenPart = await app.inject({
+      method: "PUT",
+      url: `/api/boards/${state.boardId}/uploads/multipart/${sessionId}/parts/1`,
+      headers: { cookie: other.cookie, "content-type": "application/octet-stream" },
+      payload: part1Initial,
+    });
+    expect(forbiddenPart.statusCode).toBe(403);
+
+    const p1 = await app.inject({
+      method: "PUT",
+      url: `/api/boards/${state.boardId}/uploads/multipart/${sessionId}/parts/1`,
+      headers: { cookie: state.ownerCookie, "content-type": "application/octet-stream" },
+      payload: part1Initial,
+    });
+    expect(p1.statusCode).toBe(200);
+
+    // Retry part 1 with updated bytes; the latest upload wins.
+    const p1Retry = await app.inject({
+      method: "PUT",
+      url: `/api/boards/${state.boardId}/uploads/multipart/${sessionId}/parts/1`,
+      headers: { cookie: state.ownerCookie, "content-type": "application/octet-stream" },
+      payload: part1Retry,
+    });
+    expect(p1Retry.statusCode).toBe(200);
+
+    const p2 = await app.inject({
+      method: "PUT",
+      url: `/api/boards/${state.boardId}/uploads/multipart/${sessionId}/parts/2`,
+      headers: { cookie: state.ownerCookie, "content-type": "application/octet-stream" },
+      payload: part2,
+    });
+    expect(p2.statusCode).toBe(200);
+
+    const completed = await app.inject({
+      method: "POST",
+      url: `/api/boards/${state.boardId}/uploads/multipart/${sessionId}/complete`,
+      headers: { cookie: state.ownerCookie },
+      payload: {},
+    });
+    expect(completed.statusCode).toBe(201);
+    const upload = (completed.json() as { upload: { url: string; size: number; durationMs: number; kind: string } }).upload;
+    expect(upload.kind).toBe("video");
+    expect(upload.size).toBe(totalSize);
+    expect(upload.durationMs).toBe(125_000);
+    expect(upload.url).toMatch(/^\/uploads\/[0-9a-f-]{36}\.mp4$/);
+
+    const tail = await app.inject({
+      method: "GET",
+      url: upload.url,
+      headers: { cookie: state.ownerCookie, range: `bytes=${part1Retry.length}-${totalSize - 1}` },
+    });
+    expect(tail.statusCode).toBe(206);
+    expect(tail.rawPayload.toString()).toBe("video-tail-123");
+
+    // Re-completing a consumed session returns 404.
+    const replay = await app.inject({
+      method: "POST",
+      url: `/api/boards/${state.boardId}/uploads/multipart/${sessionId}/complete`,
+      headers: { cookie: state.ownerCookie },
+      payload: {},
+    });
+    expect(replay.statusCode).toBe(404);
+  });
+
+  it("rejects oversized multipart init and aborts cancelled multipart sessions", async () => {
+    const tooBig = await app.inject({
+      method: "POST",
+      url: `/api/boards/${state.boardId}/uploads/multipart`,
+      headers: { cookie: state.ownerCookie },
+      payload: { filename: "huge.mp4", mime: "video/mp4", kind: "video", size: 201 * 1024 * 1024 },
+    });
+    expect(tooBig.statusCode).toBe(413);
+
+    const init = await app.inject({
+      method: "POST",
+      url: `/api/boards/${state.boardId}/uploads/multipart`,
+      headers: { cookie: state.ownerCookie },
+      payload: { filename: "cancel.mp4", mime: "video/mp4", kind: "video", size: 1024 },
+    });
+    expect(init.statusCode).toBe(201);
+    const { sessionId } = init.json() as { sessionId: string };
+
+    const aborted = await app.inject({
+      method: "DELETE",
+      url: `/api/boards/${state.boardId}/uploads/multipart/${sessionId}`,
+      headers: { cookie: state.ownerCookie },
+    });
+    expect(aborted.statusCode).toBe(204);
+
+    const afterAbort = await app.inject({
+      method: "POST",
+      url: `/api/boards/${state.boardId}/uploads/multipart/${sessionId}/complete`,
+      headers: { cookie: state.ownerCookie },
+      payload: {},
+    });
+    expect(afterAbort.statusCode).toBe(404);
+  });
+
   it("accepts a shape with fill or stroke switched off and stores the flags", async () => {
     const response = await app.inject({
       method: "POST",

@@ -18,7 +18,10 @@ export interface MediaUploadMeta {
   durationMs?: number;
   /** 0..1 while the bytes stream to the server. */
   onProgress?: (fraction: number, loaded: number, total: number) => void;
+  signal?: AbortSignal;
 }
+
+const METADATA_TIMEOUT_MS = 5000;
 
 export function uploadErrorMessage(error: unknown): string {
   if (error instanceof MediaUploadError) {
@@ -37,8 +40,8 @@ export async function uploadMedia(boardId: Id, blob: Blob, meta: MediaUploadMeta
   if (blob.size === 0) {
     throw new MediaUploadError("validation_error", "File is empty");
   }
-  const { onProgress, ...rest } = meta;
-  return uploadFile(boardId, blob, rest, onProgress);
+  const { onProgress, signal, ...rest } = meta;
+  return uploadFile(boardId, blob, rest, onProgress, signal);
 }
 
 // Duration comes from the browser; the server never transcodes or probes media.
@@ -50,12 +53,14 @@ export function measureMediaDuration(blob: Blob, kind: "audio" | "video"): Promi
     const finish = (durationMs: number) => {
       if (settled) return;
       settled = true;
+      window.clearTimeout(timer);
       media.onloadedmetadata = null;
       media.onerror = null;
       media.removeAttribute("src");
       URL.revokeObjectURL(url);
       resolve(durationMs);
     };
+    const timer = window.setTimeout(() => finish(0), METADATA_TIMEOUT_MS);
     media.preload = "metadata";
     media.onloadedmetadata = () =>
       finish(Number.isFinite(media.duration) ? Math.round(media.duration * 1000) : 0);
@@ -68,14 +73,19 @@ export function measureImageSize(blob: Blob): Promise<{ w: number; h: number }> 
   return new Promise((resolve) => {
     const url = URL.createObjectURL(blob);
     const image = new Image();
-    image.onload = () => {
+    let settled = false;
+    const finish = (size: { w: number; h: number }) => {
+      if (settled) return;
+      settled = true;
+      window.clearTimeout(timer);
+      image.onload = null;
+      image.onerror = null;
       URL.revokeObjectURL(url);
-      resolve({ w: image.naturalWidth || 0, h: image.naturalHeight || 0 });
+      resolve(size);
     };
-    image.onerror = () => {
-      URL.revokeObjectURL(url);
-      resolve({ w: 0, h: 0 });
-    };
+    const timer = window.setTimeout(() => finish({ w: 0, h: 0 }), METADATA_TIMEOUT_MS);
+    image.onload = () => finish({ w: image.naturalWidth || 0, h: image.naturalHeight || 0 });
+    image.onerror = () => finish({ w: 0, h: 0 });
     image.src = url;
   });
 }

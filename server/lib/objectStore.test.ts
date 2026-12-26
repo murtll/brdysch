@@ -3,7 +3,7 @@ import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { createTestBucket, dropTestBucket } from "../db/testHelpers";
 
 const BUCKET = createTestBucket("objects");
-const { boardObjectPrefix, classifyObjectError, deleteObjectsByPrefix, ensureBucket, headObject, openObjectStream, putObjectStream, uploadObjectKey, UploadTooLargeError } = await import("./objectStore");
+const { abortMultipartUpload, boardObjectPrefix, classifyObjectError, completeMultipartUpload, createMultipartUpload, deleteObjectsByPrefix, ensureBucket, headObject, openObjectStream, putObjectStream, uploadObjectKey, uploadObjectPart, UploadTooLargeError } = await import("./objectStore");
 
 describe("upload object keys", () => {
   it("namespaces every upload under its board so a board delete can drop one prefix", () => {
@@ -67,6 +67,38 @@ describe("object storage", () => {
     expect(await headObject(key)).toMatchObject({ contentLength: bytes.length, contentType: "video/mp4" });
     expect(await deleteObjectsByPrefix(boardObjectPrefix("board-stream"))).toBe(1);
     expect(await headObject(key)).toBeNull();
+  });
+
+  it("assembles a multipart upload from parts and aborts cancelled sessions", async () => {
+    const key = uploadObjectKey("board-mp", "video.mp4");
+    const uploadId = await createMultipartUpload({ key, mime: "video/mp4" });
+    const part1 = Buffer.alloc(5 * 1024 * 1024, 0x61);
+    const part2 = Buffer.from("tail-bytes");
+    const res1 = await uploadObjectPart({ key, uploadId, partNumber: 1, body: part1 });
+    const res2 = await uploadObjectPart({ key, uploadId, partNumber: 2, body: part2 });
+    await completeMultipartUpload({
+      key,
+      uploadId,
+      parts: [
+        { partNumber: 2, etag: res2.etag },
+        { partNumber: 1, etag: res1.etag },
+      ],
+    });
+    const meta = await headObject(key);
+    expect(meta?.contentLength).toBe(part1.length + part2.length);
+    const ranged = await openObjectStream(key, { range: `bytes=${part1.length}-${part1.length + part2.length - 1}` });
+    expect(ranged.ok).toBe(true);
+    if (ranged.ok) {
+      const chunks: Buffer[] = [];
+      for await (const chunk of ranged.object.body) chunks.push(Buffer.from(chunk as Uint8Array));
+      expect(Buffer.concat(chunks).toString()).toBe("tail-bytes");
+    }
+
+    const abortedKey = uploadObjectKey("board-mp", "aborted.mp4");
+    const abortedId = await createMultipartUpload({ key: abortedKey, mime: "video/mp4" });
+    await uploadObjectPart({ key: abortedKey, uploadId: abortedId, partNumber: 1, body: Buffer.from("partial") });
+    await abortMultipartUpload({ key: abortedKey, uploadId: abortedId });
+    expect(await headObject(abortedKey)).toBeNull();
   });
 
   it("aborts an oversized stream with UploadTooLargeError and leaves no object", async () => {

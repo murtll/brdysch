@@ -26,7 +26,35 @@ spec:
     - host: {{ .Values.ingress.host | quote }}
       http:
         paths:
-          # The client nginx serves the SPA and proxies /api, /uploads and /socket.io to the server.
+          # API, gated media and WebSocket traffic go straight to the server Service; SPA assets stay on client nginx.
+          - path: /api
+            pathType: Prefix
+            backend:
+              service:
+                name: {{ include "brdysch.serverName" . }}
+                port:
+                  name: http
+          - path: /uploads
+            pathType: Prefix
+            backend:
+              service:
+                name: {{ include "brdysch.serverName" . }}
+                port:
+                  name: http
+          - path: /avatars
+            pathType: Prefix
+            backend:
+              service:
+                name: {{ include "brdysch.serverName" . }}
+                port:
+                  name: http
+          - path: /socket.io
+            pathType: Prefix
+            backend:
+              service:
+                name: {{ include "brdysch.serverName" . }}
+                port:
+                  name: http
           - path: /
             pathType: Prefix
             backend:

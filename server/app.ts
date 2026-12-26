@@ -39,7 +39,14 @@ function csrfGuard(request: FastifyRequest): void {
   if (!hasBody) return;
 
   const contentType = (request.headers["content-type"] ?? "").toLowerCase();
-  if (!contentType.startsWith("application/json") && !contentType.startsWith("multipart/form-data")) {
+  const isMultipartPart =
+    request.method === "PUT" &&
+    /^\/api\/boards\/[^/]+\/uploads\/multipart\/[^/]+\/parts\/\d+(?:\?.*)?$/.test(request.url);
+  if (
+    !contentType.startsWith("application/json") &&
+    !contentType.startsWith("multipart/form-data") &&
+    !(isMultipartPart && contentType.startsWith("application/octet-stream"))
+  ) {
     throw new ApiError("unsupported_media_type", "Expected a JSON body");
   }
 }
@@ -51,6 +58,7 @@ export async function buildApp(): Promise<FastifyInstance> {
   const app = Fastify({
     logger: config.nodeEnv === "test" ? false : { level: "info" },
     bodyLimit: JSON_BODY_LIMIT,
+    requestTimeout: 30 * 60 * 1000,
   })
     .withTypeProvider<TypeBoxTypeProvider>()
     .setValidatorCompiler(TypeBoxValidatorCompiler);

@@ -73,6 +73,27 @@ export interface UploadsTable {
   created_at: number | string;
 }
 
+export interface UploadSessionsTable {
+  id: string;
+  board_id: string;
+  user_id: string;
+  s3_upload_id: string;
+  filename: string;
+  original_name: string;
+  mime: string;
+  kind: UploadKind;
+  duration_ms: number | string | null;
+  declared_size: number | string;
+  created_at: number | string;
+}
+
+export interface UploadSessionPartsTable {
+  session_id: string;
+  part_number: number;
+  etag: string;
+  size: number | string;
+}
+
 export interface WidgetResponsesTable {
   element_id: string;
   board_id: string;
@@ -127,5 +148,7 @@ export interface Database {
   invites: InvitesTable;
   elements: ElementsTable;
   uploads: UploadsTable;
+  upload_sessions: UploadSessionsTable;
+  upload_session_parts: UploadSessionPartsTable;
   widget_responses: WidgetResponsesTable;
 }

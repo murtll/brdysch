@@ -6,7 +6,7 @@ import type { JoinAck, MutAck } from "@shared/socket";
 import type { ApiErrorCode, Board, BoardBackground, Element, ElementKind, ElementPatch, Id, Role } from "@shared/types";
 import { create } from "zustand";
 import { createElementsBatch, getBoard, getElements, updateBoardBackground } from "@/api/boards";
-import { describeApiError, errorCodeOf } from "@/api/client";
+import { ApiClientError, describeApiError, errorCodeOf, errorText } from "@/api/client";
 import { getClipboard, setClipboard } from "@/lib/clipboard";
 import { withAutoTextSize } from "@/lib/textSize";
 import { emitElementCreate, emitElementDelete, emitElementUpdate } from "@/realtime/socket";
@@ -43,6 +43,8 @@ export interface BoardStore {
   exitFocus(): void;
   setEditing(id: Id | null): void;
   createElementAt(kind: ElementKind, world: Vec2, seed?: Partial<Element["data"]>, size?: { w?: number; h?: number }): Id;
+  /** Creates an element through REST so media uploads succeed even if the socket is reconnecting. */
+  createElementViaApi(kind: ElementKind, world: Vec2, seed?: Partial<Element["data"]>, size?: { w?: number; h?: number }): Promise<Id>;
   patchElement(id: Id, patch: ElementPatch, opts?: { live?: boolean }): void;
   /** Local-only geometry preview for an in-flight drag/resize; no socket traffic, no version bump. */
   previewPatches(entries: { id: Id; patch: ElementPatch }[]): void;
@@ -532,6 +534,32 @@ export const useBoardStore = create<BoardStore>((set, get) => {
       set({ elements: { ...state.elements, [element.id]: element } });
       void emitElementCreate(element).then((ack) => settle(ack, () => dropElements([element.id])));
       return element.id;
+    },
+
+    createElementViaApi: async (kind, world, seed, size) => {
+      const state = get();
+      const boardId = state.boardId;
+      const userId = useAuthStore.getState().user?.id ?? null;
+      if (!boardId || !userId) throw new Error("Board is not ready.");
+      if (!can(state.role, "element:create")) {
+        throw new ApiClientError(403, "forbidden", errorText("forbidden"));
+      }
+
+      const element = createElement(kind, {
+        id: crypto.randomUUID(),
+        boardId,
+        createdBy: userId,
+        x: world.x,
+        y: world.y,
+        w: size?.w,
+        h: size?.h,
+        z: nextZ(Object.values(state.elements)),
+        data: seed ? { ...(seed as Record<string, unknown>) } : undefined,
+      });
+      const snapshot = await createElementsBatch(boardId, [element]);
+      const created = snapshot.elements[0] ?? element;
+      get().upsertElement(created, snapshot.rev);
+      return created.id;
     },
 
     patchElement: (id, patch, opts) => {
