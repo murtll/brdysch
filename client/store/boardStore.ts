@@ -1,5 +1,5 @@
 import type { Vec2 } from "@shared/canvas";
-import { applyPatch, createElement, duplicateElement, isElementLocked, nextZ, sortByZ } from "@shared/elements";
+import { applyPatch, createElement, duplicateElement, isElementLocked, isElementLockedForAll, isElementPinned, nextZ, sortByZ } from "@shared/elements";
 import { expandSelection, selectionGroupId } from "@shared/groups";
 import { can } from "@shared/permissions";
 import type { JoinAck, MutAck } from "@shared/socket";
@@ -119,6 +119,7 @@ function placedCopy(
     updatedAt: now,
     data: { ...(source.data as Record<string, unknown>) },
   } as Element;
+  delete (copy.data as Record<string, unknown>)["pinned"];
   if (groupId !== undefined) copy.groupId = groupId;
   else delete copy.groupId;
   return copy;
@@ -333,7 +334,7 @@ export const useBoardStore = create<BoardStore>((set, get) => {
       if (source !== null && target === null) {
         const current = elements[liveId];
         if (!current) continue;
-        if (!can(role, "element:delete") || (isElementLocked(current) && !canLock)) continue;
+        if (!can(role, "element:delete") || isElementPinned(current) || isElementLockedForAll(current) || (isElementLocked(current) && !canLock)) continue;
         delete elements[liveId];
         deletedIds.add(liveId);
         toDelete.push(current);
@@ -354,7 +355,11 @@ export const useBoardStore = create<BoardStore>((set, get) => {
           updatedAt: now,
           data: { ...(cloned.data as Record<string, unknown>) },
         } as Element;
-        if (!canLock) delete (recreated.data as Record<string, unknown>)["locked"];
+        if (!canLock) {
+          delete (recreated.data as Record<string, unknown>)["locked"];
+          delete (recreated.data as Record<string, unknown>)["visibility"];
+          delete (recreated.data as Record<string, unknown>)["pinned"];
+        }
         elements[newId] = recreated;
         toCreate.push(recreated);
         affectedIds.push(newId);
@@ -363,6 +368,20 @@ export const useBoardStore = create<BoardStore>((set, get) => {
         if (!current) continue;
         if (!can(role, "element:update") || (isElementLocked(current) && !canLock)) continue;
         const patch = diffElementPatch(current, target);
+        if (isElementLockedForAll(current)) {
+          const keys = patch.data ? Object.keys(patch.data) : [];
+          const visibilityOnly =
+            canLock &&
+            patch.x === undefined &&
+            patch.y === undefined &&
+            patch.w === undefined &&
+            patch.h === undefined &&
+            patch.z === undefined &&
+            patch.groupId === undefined &&
+            keys.length > 0 &&
+            keys.every((k) => k === "visibility" || k === "locked");
+          if (!visibilityOnly) continue;
+        }
         if (isPatchEmpty(patch)) {
           affectedIds.push(liveId);
           continue;
@@ -864,19 +883,27 @@ export const useBoardStore = create<BoardStore>((set, get) => {
       if (ids.length === 0) return;
       if (state.connection !== "online" || !can(state.role, "element:delete")) return;
 
+      const canLock = can(state.role, "element:lock");
       const elements = { ...state.elements };
       const removed: Element[] = [];
+      const keptIds: Id[] = [];
       for (const id of ids) {
         const element = elements[id];
-        if (element) removed.push(element);
+        if (!element) continue;
+        if (isElementPinned(element) || isElementLockedForAll(element) || (isElementLocked(element) && !canLock)) {
+          keptIds.push(id);
+          continue;
+        }
+        removed.push(element);
         delete elements[id];
       }
+      if (removed.length === 0) return;
       history.record(removed.map((element) => ({ id: element.id, before: element, after: null })));
       set({
         elements,
-        selectedIds: [],
-        focusedId: null,
-        editingId: null,
+        selectedIds: keptIds,
+        focusedId: keptIds.includes(state.focusedId ?? "") ? state.focusedId : null,
+        editingId: keptIds.includes(state.editingId ?? "") ? state.editingId : null,
         canUndo: history.canUndo(),
         canRedo: history.canRedo(),
       });
@@ -892,10 +919,15 @@ export const useBoardStore = create<BoardStore>((set, get) => {
       if (state.connection !== "online" || !can(state.role, "element:create")) return;
 
       let z = nextZ(Object.values(state.elements));
-      const selected = selectSelectedElements(state);
+      const canLock = can(state.role, "element:lock");
+      const selected = selectSelectedElements(state).filter(
+        (element) => !isElementLockedForAll(element) && (!isElementLocked(element) || canLock),
+      );
+      if (selected.length === 0) return;
       const groupIds = remapGroups(selected);
       const copies = sortByZ(selected).map((element) => {
         const copy = duplicateElement(element, { id: crypto.randomUUID(), createdBy: user.id, z: z++ });
+        delete (copy.data as Record<string, unknown>)["pinned"];
         const groupId = groupIds.get(element.groupId ?? "");
         if (groupId === undefined) {
           delete copy.groupId;
@@ -919,7 +951,11 @@ export const useBoardStore = create<BoardStore>((set, get) => {
     },
 
     copySelected: () => {
-      const selected = selectSelectedElements(get());
+      const state = get();
+      const canLock = can(state.role, "element:lock");
+      const selected = selectSelectedElements(state).filter(
+        (element) => !isElementLockedForAll(element) && (!isElementLocked(element) || canLock),
+      );
       if (selected.length > 0) setClipboard(selected);
     },
 
@@ -977,9 +1013,10 @@ export const useBoardStore = create<BoardStore>((set, get) => {
 
     bringToFront: (ids) => {
       const state = get();
+      const canLock = can(state.role, "element:lock");
       const selected = ids
         .map((id) => state.elements[id])
-        .filter((element): element is Element => element !== undefined);
+        .filter((element): element is Element => element !== undefined && !isElementLockedForAll(element) && (!isElementLocked(element) || canLock));
       if (selected.length === 0) return;
       let z = nextZ(Object.values(state.elements));
       get().withHistoryBatch(() => {
@@ -989,9 +1026,10 @@ export const useBoardStore = create<BoardStore>((set, get) => {
 
     sendToBack: (ids) => {
       const state = get();
+      const canLock = can(state.role, "element:lock");
       const selected = ids
         .map((id) => state.elements[id])
-        .filter((element): element is Element => element !== undefined);
+        .filter((element): element is Element => element !== undefined && !isElementLockedForAll(element) && (!isElementLocked(element) || canLock));
       if (selected.length === 0) return;
       let z = Math.min(...Object.values(state.elements).map((element) => element.z)) - 1;
       get().withHistoryBatch(() => {

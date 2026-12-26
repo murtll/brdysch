@@ -1,5 +1,5 @@
 import { MAX_ELEMENTS_PER_BOARD } from "../../shared/constants";
-import { isElementLocked } from "../../shared/elements";
+import { isElementLocked, isElementLockedForAll, isElementPinned, isElementVisibility } from "../../shared/elements";
 import { can } from "../../shared/permissions";
 import type { Element, ElementKind, ElementPatch } from "../../shared/types";
 import { isColor } from "../../shared/color";
@@ -210,6 +210,58 @@ function validateShapeData(kind: ElementKind, data: Record<string, unknown>): vo
 }
 
 /** Optional dash style for painted strokes; absent means solid. */
+function validateLockFlags(data: Record<string, unknown>): void {
+  if (data["locked"] !== undefined && typeof data["locked"] !== "boolean") {
+    throw new ApiError("validation_error", "locked must be a boolean");
+  }
+  if (data["pinned"] !== undefined && typeof data["pinned"] !== "boolean") {
+    throw new ApiError("validation_error", "pinned must be a boolean");
+  }
+  if (data["visibility"] !== undefined && !isElementVisibility(data["visibility"])) {
+    throw new ApiError("validation_error", "visibility must be everyone, teacher or locked");
+  }
+}
+
+const LOCK_META_KEYS = new Set(["visibility", "locked"]);
+const TEXT_AUTOSIZE_FIELDS = [
+  "text",
+  "marks",
+  "lists",
+  "fontSize",
+  "lineHeight",
+  "fontFamily",
+  "shape",
+  "strokeWidth",
+  "nowrap",
+] as const;
+
+function isVisibilityOnlyPatch(patch: ElementPatch): boolean {
+  if (
+    patch.x !== undefined ||
+    patch.y !== undefined ||
+    patch.w !== undefined ||
+    patch.h !== undefined ||
+    patch.z !== undefined ||
+    patch.groupId !== undefined
+  ) {
+    return false;
+  }
+  if (patch.data === undefined) return false;
+  const keys = Object.keys(patch.data);
+  return keys.length > 0 && keys.every((key) => LOCK_META_KEYS.has(key));
+}
+
+function isAllowedWhilePinned(current: Element, patch: ElementPatch): boolean {
+  if (patch.data && patch.data["pinned"] === false) return true;
+  if (patch.x !== undefined || patch.y !== undefined) return false;
+  if (patch.data && "points" in patch.data) return false;
+  if (patch.w !== undefined || patch.h !== undefined) {
+    if ((current.kind !== "text" && current.kind !== "shape") || patch.data === undefined) return false;
+    return TEXT_AUTOSIZE_FIELDS.some((field) => field in patch.data!);
+  }
+  return true;
+}
+
 function validateStrokeData(kind: ElementKind, data: Record<string, unknown>): void {
   if (kind !== "shape" && kind !== "arrow" && kind !== "freehand") return;
   if (data["strokeDash"] !== undefined && !isStrokeDash(data["strokeDash"])) {
@@ -259,7 +311,12 @@ async function toNewElement(
   validateShapeData(raw.kind, data);
   validateStrokeData(raw.kind, data);
   validateImageData(raw.kind, data);
-  if (!can(scope.role, "element:lock")) delete data["locked"];
+  validateLockFlags(data);
+  if (!can(scope.role, "element:lock")) {
+    delete data["locked"];
+    delete data["visibility"];
+    delete data["pinned"];
+  }
   const groupId = normalizeGroupId(raw.groupId);
   const { groupId: _rawGroupId, ...rest } = raw as Element & { groupId?: unknown };
   return {
@@ -424,17 +481,38 @@ async function updateElementOnce(input: {
     throw error;
   }
 
+  if (isElementLockedForAll(current) && !isVisibilityOnlyPatch(patch)) {
+    return { kind: "done", value: fail("forbidden") };
+  }
+  if (isElementPinned(current) && !isAllowedWhilePinned(current, patch)) {
+    return { kind: "done", value: fail("forbidden") };
+  }
+
   let data = current.data;
   if (patch.data !== undefined) {
-    // Only teachers can lock/unlock fragments or drive shared media playback.
-    if ("locked" in patch.data && !can(role, "element:lock")) return { kind: "done", value: fail("forbidden") };
+    // Only teachers can lock/unlock fragments, pin positions or drive shared media playback.
+    if (
+      ("locked" in patch.data || "visibility" in patch.data || "pinned" in patch.data) &&
+      !can(role, "element:lock")
+    ) {
+      return { kind: "done", value: fail("forbidden") };
+    }
     if ("playback" in patch.data && !can(role, "widget:control")) return { kind: "done", value: fail("forbidden") };
     // Quiz questions, answer keys and other widget markup stay under teacher control
     // (a student's flashcard flip is authorised by applyWidgetControl and marked internal).
     if (isWidgetKind(current.kind) && !input.viaWidgetAction && !can(role, "widget:control")) {
       return { kind: "done", value: fail("forbidden") };
     }
-    const merged = { ...current.data, ...patch.data };
+    const merged = { ...current.data, ...patch.data } as Record<string, unknown>;
+    if ("visibility" in patch.data && !("locked" in patch.data)) {
+      merged["locked"] = merged["visibility"] !== "everyone";
+    } else if ("locked" in patch.data && !("visibility" in patch.data)) {
+      if (patch.data["locked"] === false && "visibility" in current.data) {
+        merged["visibility"] = "everyone";
+      } else if (patch.data["locked"] === true && (current.data as Record<string, unknown>)["visibility"] === "everyone") {
+        merged["visibility"] = "teacher";
+      }
+    }
     try {
       // The shallow merge can break a widget's arrays, so the merged payload is validated as a whole.
       validateElementData(current.kind, validateData(merged, "data"));
@@ -443,6 +521,7 @@ async function updateElementOnce(input: {
       validateShapeData(current.kind, merged);
       validateStrokeData(current.kind, merged);
       validateImageData(current.kind, merged);
+      validateLockFlags(merged);
     } catch (error) {
       if (error instanceof ApiError) return { kind: "done", value: fail(error.code) };
       throw error;
@@ -498,6 +577,7 @@ export async function deleteElementAsUser(input: {
   if (found.element === null) return fail("not_found");
   const current = found.element;
   if (isElementLocked(current) && !can(role, "element:lock")) return fail("forbidden");
+  if (isElementLockedForAll(current) || isElementPinned(current)) return fail("forbidden");
 
   const rev = await deleteElementWithRev({ id: current.id, boardId: input.boardId, now: Date.now() });
   if (rev === null) return fail("not_found");

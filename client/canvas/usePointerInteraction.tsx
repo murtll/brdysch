@@ -21,7 +21,7 @@ import {
 } from "@shared/canvas";
 import { DRAG_PATCH_MS, GRID_SIZE } from "@shared/constants";
 import type { DrawPreviewPayload } from "@shared/socket";
-import { DEFAULT_SIZE, MIN_SIZE, isElementLocked } from "@shared/elements";
+import { DEFAULT_SIZE, MIN_SIZE, isElementLocked, isElementLockedForAll, isElementPinned } from "@shared/elements";
 import { fitTextBox, shapeMinTextHeight, type TextMeasure } from "@shared/textMeasure";
 import { canvasTextMeasure } from "@/lib/textSize";
 import { can } from "@shared/permissions";
@@ -263,9 +263,17 @@ export function usePointerInteraction(
   const startMove = useCallback(
     (startWorld: Vec2, startScreen: Vec2, clickTarget: Id | null) => {
       const board = useBoardStore.getState();
+      const canLock = can(board.role, "element:lock");
       const origin = board.selectedIds
         .map((id) => board.elements[id])
-        .filter((element): element is Element => element !== undefined && !element.deleted)
+        .filter(
+          (element): element is Element =>
+            element !== undefined &&
+            !element.deleted &&
+            !isElementPinned(element) &&
+            !isElementLockedForAll(element) &&
+            (!isElementLocked(element) || canLock),
+        )
         .map((element) => ({ id: element.id, x: element.x, y: element.y, w: element.w, h: element.h, snapshot: element }));
       if (origin.length === 0) return;
       const movingIds = new Set(origin.map((item) => item.id));
@@ -604,7 +612,15 @@ export function usePointerInteraction(
     (event: ReactPointerEvent<HTMLElement>, element: Element, handle: Handle) => {
       event.preventDefault();
       event.stopPropagation();
-      if (!editableNow()) return;
+      const boardState = useBoardStore.getState();
+      if (
+        !editableNow() ||
+        isElementPinned(element) ||
+        isElementLockedForAll(element) ||
+        (isElementLocked(element) && !can(boardState.role, "element:lock"))
+      ) {
+        return;
+      }
       // Text height is always auto-fit: only the side handles act, and they change width only.
       if (element.kind === "text" && handle !== "e" && handle !== "w") return;
       const startWorld = worldPoint(event);

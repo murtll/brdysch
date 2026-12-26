@@ -1323,4 +1323,105 @@ describe("element groups and group locks", () => {
     const [control] = await studentSock.send("widget.control", { elementId: "el-gtimer", action: { type: "timer.start" } });
     expect(control).toEqual({ ok: false, error: "forbidden" });
   });
+
+  it("enforces three-level visibility: teacher-only stays editable by teacher, locked blocks everyone until teacher unlocks", async () => {
+    await joinSocket(teacherSock);
+    await joinSocket(studentSock);
+    const timer = createElement("timer", { id: "el-vis-timer", boardId: BOARD, createdBy: TEACHER.id, x: 0, y: 0 });
+    await teacherSock.send("element.create", { element: timer });
+
+    // Level 2 ("teacher"): teacher can control widget, student gets redacted stub and is forbidden.
+    const [teacherOnly] = await teacherSock.send("element.update", {
+      id: "el-vis-timer",
+      patch: { data: { visibility: "teacher" } },
+      baseVersion: 1,
+    });
+    expect(teacherOnly).toMatchObject({ ok: true });
+    expect((studentSock.payloads("element.updated").at(-1) as { element: Element }).element.data).toEqual({ locked: true });
+    const [tStart] = await teacherSock.send("widget.control", { elementId: "el-vis-timer", action: { type: "timer.start" } });
+    expect(tStart).toMatchObject({ ok: true });
+    const [sStart] = await studentSock.send("widget.control", { elementId: "el-vis-timer", action: { type: "timer.start" } });
+    expect(sStart).toEqual({ ok: false, error: "forbidden" });
+
+    // Level 3 ("locked"): even the teacher cannot control, move, edit or delete until unlocked.
+    const [lockedAll] = await teacherSock.send("element.update", {
+      id: "el-vis-timer",
+      patch: { data: { visibility: "locked" } },
+      baseVersion: 3,
+    });
+    expect(lockedAll).toMatchObject({ ok: true });
+    expect((studentSock.payloads("element.updated").at(-1) as { element: Element }).element.data).toEqual({ locked: true });
+    expect(await teacherSock.send("widget.control", { elementId: "el-vis-timer", action: { type: "timer.pause" } })).toEqual([
+      { ok: false, error: "forbidden" },
+    ]);
+    expect(await teacherSock.send("element.update", { id: "el-vis-timer", patch: { x: 100 }, baseVersion: 4 })).toEqual([
+      { ok: false, error: "forbidden" },
+    ]);
+    expect(await teacherSock.send("element.delete", { id: "el-vis-timer" })).toEqual([{ ok: false, error: "forbidden" }]);
+
+    // Teacher can unlock back to "everyone", restoring full control.
+    const [unlocked] = await teacherSock.send("element.update", {
+      id: "el-vis-timer",
+      patch: { data: { visibility: "everyone" } },
+      baseVersion: 4,
+    });
+    expect(unlocked).toMatchObject({ ok: true });
+    expect(await teacherSock.send("widget.control", { elementId: "el-vis-timer", action: { type: "timer.pause" } })).toMatchObject([
+      { ok: true },
+    ]);
+  });
+
+  it("blocks moving, resizing and deleting a position-locked (pinned) element while still allowing content and widget actions", async () => {
+    await joinSocket(teacherSock);
+    await joinSocket(studentSock);
+    await teacherSock.send("element.create", {
+      element: createElement("sticky", { id: "el-pin-sticky", boardId: BOARD, createdBy: TEACHER.id, x: 10, y: 20 }),
+    });
+    await teacherSock.send("element.create", {
+      element: createElement("text", { id: "el-pin-text", boardId: BOARD, createdBy: TEACHER.id, x: 10, y: 250 }),
+    });
+
+    // Students cannot pin elements.
+    expect(
+      await studentSock.send("element.update", { id: "el-pin-sticky", patch: { data: { pinned: true } }, baseVersion: 1 }),
+    ).toEqual([{ ok: false, error: "forbidden" }]);
+
+    // Teacher pins both elements.
+    expect(
+      await teacherSock.send("element.update", { id: "el-pin-sticky", patch: { data: { pinned: true } }, baseVersion: 1 }),
+    ).toMatchObject([{ ok: true }]);
+    expect(
+      await teacherSock.send("element.update", { id: "el-pin-text", patch: { data: { pinned: true } }, baseVersion: 1 }),
+    ).toMatchObject([{ ok: true }]);
+
+    // Neither teacher nor student can move, resize, or delete a pinned element.
+    expect(await teacherSock.send("element.update", { id: "el-pin-sticky", patch: { x: 99 }, baseVersion: 2 })).toEqual([
+      { ok: false, error: "forbidden" },
+    ]);
+    expect(await studentSock.send("element.update", { id: "el-pin-sticky", patch: { w: 300 }, baseVersion: 2 })).toEqual([
+      { ok: false, error: "forbidden" },
+    ]);
+    expect(await teacherSock.send("element.delete", { id: "el-pin-sticky" })).toEqual([{ ok: false, error: "forbidden" }]);
+
+    // Editing sticky text and auto-sizing text element height/width with text still succeed while pinned.
+    expect(
+      await studentSock.send("element.update", { id: "el-pin-sticky", patch: { data: { text: "noted" } }, baseVersion: 2 }),
+    ).toMatchObject([{ ok: true }]);
+    expect(
+      await teacherSock.send("element.update", {
+        id: "el-pin-text",
+        patch: { w: 120, h: 66, data: { text: "hello\nworld" } },
+        baseVersion: 2,
+      }),
+    ).toMatchObject([{ ok: true }]);
+
+    // Unpinning allows moving and deleting again.
+    expect(
+      await teacherSock.send("element.update", { id: "el-pin-sticky", patch: { data: { pinned: false } }, baseVersion: 3 }),
+    ).toMatchObject([{ ok: true }]);
+    expect(await teacherSock.send("element.update", { id: "el-pin-sticky", patch: { x: 99 }, baseVersion: 4 })).toMatchObject([
+      { ok: true },
+    ]);
+    expect(await teacherSock.send("element.delete", { id: "el-pin-sticky" })).toMatchObject([{ ok: true }]);
+  });
 });

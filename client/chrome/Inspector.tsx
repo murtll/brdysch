@@ -8,7 +8,7 @@ import {
   STROKE_COLORS,
   TEXT_COLORS,
 } from "@shared/constants";
-import { isElementLocked, lockPatch } from "@shared/elements";
+import { elementVisibility, isElementLocked, isElementLockedForAll, isElementPinned, pinPatch, visibilityPatch } from "@shared/elements";
 import { selectionGroupId } from "@shared/groups";
 import { FONT_FAMILIES, type FontFamilyId } from "@shared/fonts";
 import {
@@ -28,6 +28,7 @@ import type {
   FillGapsElement,
   Element,
   ElementPatch,
+  ElementVisibility,
   Flashcard,
   FlashcardsElement,
   FreehandElement,
@@ -102,6 +103,11 @@ const ARROWHEAD_OPTIONS = [
   { value: "both", label: "Double" },
   { value: "none", label: "Line" },
 ] as const;
+const VISIBILITY_OPTIONS: readonly { value: ElementVisibility; label: string }[] = [
+  { value: "everyone", label: "Everyone" },
+  { value: "teacher", label: "Teacher" },
+  { value: "locked", label: "Locked" },
+];
 const STROKE_DASH_OPTIONS: readonly { value: StrokeDash; label: string }[] = [
   { value: "solid", label: "Solid" },
   { value: "dashed", label: "Dashed" },
@@ -462,7 +468,7 @@ function NumberField({ label, value, min, max, step = 1, decimals = 0, disabled,
 
 interface SegmentedProps<T extends string> {
   label: string;
-  value: T;
+  value: T | null;
   options: readonly { value: T; label: string }[];
   disabled: boolean;
   onChange: (value: T) => void;
@@ -988,12 +994,13 @@ function FreehandEditor({ element, disabled, patch }: EditorProps<FreehandElemen
 }
 
 function GeometryFields({ element, disabled, patch }: EditorProps<Element>) {
+  const locked = disabled || isElementPinned(element);
   return (
     <div className="grid grid-cols-2 gap-2">
-      <NumberField label="X" value={element.x} min={-100000} max={100000} disabled={disabled} onCommit={(x, live) => patch({ x }, live)} />
-      <NumberField label="Y" value={element.y} min={-100000} max={100000} disabled={disabled} onCommit={(y, live) => patch({ y }, live)} />
-      <NumberField label="Width" value={element.w} min={1} max={100000} disabled={disabled} onCommit={(w, live) => patch({ w }, live)} />
-      <NumberField label="Height" value={element.h} min={1} max={100000} disabled={disabled} onCommit={(h, live) => patch({ h }, live)} />
+      <NumberField label="X" value={element.x} min={-100000} max={100000} disabled={locked} onCommit={(x, live) => patch({ x }, live)} />
+      <NumberField label="Y" value={element.y} min={-100000} max={100000} disabled={locked} onCommit={(y, live) => patch({ y }, live)} />
+      <NumberField label="Width" value={element.w} min={1} max={100000} disabled={locked} onCommit={(w, live) => patch({ w }, live)} />
+      <NumberField label="Height" value={element.h} min={1} max={100000} disabled={locked} onCommit={(h, live) => patch({ h }, live)} />
     </div>
   );
 }
@@ -1758,16 +1765,28 @@ export function Inspector() {
     groupId === null
       ? selected
       : Object.values(elements).filter((item) => item.groupId === groupId);
+  const visibilities = lockTargets.map((item) => elementVisibility(item));
+  const sharedVisibility: ElementVisibility | null =
+    visibilities.length > 0 && visibilities.every((v) => v === visibilities[0]) ? visibilities[0]! : null;
   const locked = lockTargets.length > 0 && lockTargets.every((item) => isElementLocked(item));
-  const blockedForMe = locked && !canLock;
+  const anyLockedForAll = lockTargets.some((item) => isElementLockedForAll(item));
+  const allLockedForAll = lockTargets.length > 0 && lockTargets.every((item) => isElementLockedForAll(item));
+  const pinned = lockTargets.length > 0 && lockTargets.every((item) => isElementPinned(item));
+  const anyPinned = lockTargets.some((item) => isElementPinned(item));
+  const blockedForMe = (locked && !canLock) || anyLockedForAll;
   const editable = can(role, "element:update") && online && !blockedForMe;
-  const canDelete = can(role, "element:delete") && online && !blockedForMe;
-  const canCreate = can(role, "element:create") && online;
+  const canDelete = can(role, "element:delete") && online && !blockedForMe && !anyPinned;
+  const canCreate = can(role, "element:create") && online && !blockedForMe;
   const canControl = can(role, "widget:control");
   const controlDisabled = !(canControl && online) || blockedForMe;
-  const lockSelection = (next: boolean) => {
+  const setSelectionVisibility = (next: ElementVisibility) => {
     useBoardStore.getState().withHistoryBatch(() => {
-      for (const item of lockTargets) patchElement(item.id, lockPatch(next));
+      for (const item of lockTargets) patchElement(item.id, visibilityPatch(next));
+    });
+  };
+  const pinSelection = (next: boolean) => {
+    useBoardStore.getState().withHistoryBatch(() => {
+      for (const item of lockTargets) patchElement(item.id, pinPatch(next));
     });
   };
 
@@ -1801,6 +1820,11 @@ export function Inspector() {
               {single ? "This fragment is locked by the teacher." : "This group is locked by the teacher."}
             </p>
           ) : null}
+          {selected.length > 0 && anyPinned && !canLock ? (
+            <p className="mb-3 rounded-sm bg-surface-sunken px-2 py-1.5 text-[12px] text-ink-muted">
+              {groupId !== null ? "Group position is locked by the teacher." : "Position is locked by the teacher."}
+            </p>
+          ) : null}
           {focused ? (
             <div className="mb-3 rounded-sm bg-surface-sunken px-2 py-1.5 text-[12px] text-ink-muted">
               <p>Editing one element of the group.</p>
@@ -1819,47 +1843,80 @@ export function Inspector() {
                 {groupId !== null ? `Group · ${selected.length} elements` : `${selected.length} elements`}
               </p>
               <p className="mt-1 text-[12px] text-ink-muted">
-                {groupId !== null
-                  ? "Grouped elements select together."
-                  : "Change one at a time to edit its properties."}
+                {allLockedForAll
+                  ? "Locked for everyone. Change visibility below to view or edit."
+                  : groupId !== null
+                    ? "Grouped elements select together."
+                    : "Change one at a time to edit its properties."}
               </p>
             </>
           ) : element ? (
             <>
               <p className="text-[12px] font-medium capitalize text-ink-muted">{element.kind}</p>
-              <div className="mt-2">
-                <ElementEditor
-                  element={element}
-                  disabled={!editable}
-                  controlDisabled={controlDisabled}
-                  widgetsLocked={!canControl}
-                  patch={(next, live) => patchElement(element.id, next, live ? { live: true } : undefined)}
-                />
-              </div>
+              {allLockedForAll ? (
+                <p className="mt-2 rounded-sm bg-surface-sunken px-2 py-1.5 text-[12px] text-ink-muted">
+                  Locked for everyone. Change visibility below to view or edit.
+                </p>
+              ) : (
+                <div className="mt-2">
+                  <ElementEditor
+                    element={element}
+                    disabled={!editable}
+                    controlDisabled={controlDisabled}
+                    widgetsLocked={!canControl}
+                    patch={(next, live) => patchElement(element.id, next, live ? { live: true } : undefined)}
+                  />
+                </div>
+              )}
             </>
           ) : null}
 
           {canLock && element !== undefined ? (
             <>
-              <Section>Visibility</Section>
+              <div className="mt-4">
+                <Segmented
+                  label="Visibility"
+                  value={sharedVisibility}
+                  options={VISIBILITY_OPTIONS}
+                  disabled={!online}
+                  onChange={setSelectionVisibility}
+                />
+                <p className="mt-1 text-[11px] text-ink-faint">
+                  {sharedVisibility === "everyone"
+                    ? groupId !== null
+                      ? "Every element in the group is visible to everyone."
+                      : "Visible and interactive for everyone."
+                    : sharedVisibility === "teacher"
+                      ? groupId !== null
+                        ? "Group is hidden from students. Teachers can view and edit."
+                        : "Hidden from students. Teachers can view and edit."
+                      : sharedVisibility === "locked"
+                        ? groupId !== null
+                          ? "Group is locked and hidden for everyone."
+                          : "Locked and hidden for everyone. Teachers can select to unlock."
+                        : "Mixed visibility across selected elements. Choose one to apply to all."}
+                </p>
+              </div>
+              <Section>Position</Section>
               <Button
                 size="sm"
-                disabled={!online}
-                icon={locked ? <LockOpen size={13} /> : <Lock size={13} />}
-                onClick={() => lockSelection(!locked)}
+                disabled={!online || blockedForMe}
+                aria-pressed={pinned}
+                icon={pinned ? <LockOpen size={13} /> : <Lock size={13} />}
+                onClick={() => pinSelection(!pinned)}
               >
                 {groupId !== null
-                  ? locked
-                    ? "Unlock group for students"
-                    : "Lock group from students"
-                  : locked
-                    ? "Unlock for students"
-                    : "Lock from students"}
+                  ? pinned
+                    ? "Unlock group position"
+                    : "Lock group position"
+                  : pinned
+                    ? "Unlock position"
+                    : "Lock position"}
               </Button>
               <p className="mt-1 text-[11px] text-ink-faint">
                 {groupId !== null
-                  ? "Locks every element in the group for students."
-                  : "Locked fragments appear blurred and read-only to students."}
+                  ? "Prevents moving or resizing any element in the group."
+                  : "Prevents accidental moving or resizing on the board."}
               </p>
             </>
           ) : null}

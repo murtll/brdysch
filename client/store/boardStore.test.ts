@@ -703,4 +703,61 @@ describe("boardStore", () => {
     expect(Object.keys(useBoardStore.getState().elements)).toHaveLength(2);
     expect(vi.mocked(createElementsBatch)).toHaveBeenCalledTimes(1);
   });
+
+  it("skips pinned and locked-for-all elements on deleteSelected, strips pinned on duplicate, and supports undo for visibility/pinned", () => {
+    const open = sticky({ id: "open", x: 0, y: 0 });
+    const pinned = { ...sticky({ id: "pin", x: 100, y: 0 }), data: { text: "stay", color: "yellow", pinned: true } } as StickyElement;
+    const lockedAll = {
+      ...sticky({ id: "lock", x: 200, y: 0 }),
+      data: { text: "secret", color: "yellow", visibility: "locked", locked: true },
+    } as StickyElement;
+
+    useBoardStore.setState({
+      role: "teacher",
+      elements: { open, pin: pinned, lock: lockedAll },
+      selectedIds: ["open", "pin", "lock"],
+    });
+
+    // Teacher can select locked-for-all elements, but deleteSelected keeps pinned and locked-for-all intact.
+    useBoardStore.getState().deleteSelected();
+    expect(Object.keys(useBoardStore.getState().elements).sort()).toEqual(["lock", "pin"]);
+    expect(useBoardStore.getState().selectedIds.sort()).toEqual(["lock", "pin"]);
+    expect(vi.mocked(emitElementDelete)).toHaveBeenCalledTimes(1);
+    expect(vi.mocked(emitElementDelete)).toHaveBeenCalledWith("open");
+
+    // Duplicate skips locked-for-all and creates unpinned copies of pinned elements.
+    useBoardStore.getState().duplicateSelected();
+    const created = vi.mocked(emitElementCreate).mock.calls.map(([el]) => el);
+    expect(created).toHaveLength(1);
+    expect((created[0]?.data as Record<string, unknown>)["pinned"]).toBeUndefined();
+
+    // Undo / redo visibility and pinned changes.
+    useBoardStore.getState().patchElement("open", { data: { visibility: "locked", locked: true } });
+    // Restore "open" first so it exists in state for visibility undo test:
+    useBoardStore.setState({ elements: { open: sticky({ id: "open" }) } });
+    useBoardStore.getState().patchElement("open", { data: { visibility: "locked", locked: true } });
+    expect((useBoardStore.getState().elements["open"]?.data as Record<string, unknown>)["visibility"]).toBe("locked");
+    useBoardStore.getState().undo();
+    expect((useBoardStore.getState().elements["open"]?.data as Record<string, unknown>)["visibility"]).toBe("everyone");
+
+    useBoardStore.getState().patchElement("open", { data: { pinned: true } });
+    expect((useBoardStore.getState().elements["open"]?.data as Record<string, unknown>)["pinned"]).toBe(true);
+    useBoardStore.getState().undo();
+    expect((useBoardStore.getState().elements["open"]?.data as Record<string, unknown>)["pinned"]).toBe(false);
+  });
+
+  it("allows teacher selection of locked-for-all elements while dropping them for students", () => {
+    const lockedAll = {
+      ...sticky({ id: "lock-vis" }),
+      data: { text: "secret", color: "yellow", visibility: "locked", locked: true },
+    } as StickyElement;
+
+    useBoardStore.setState({ role: "teacher", elements: { "lock-vis": lockedAll }, selectedIds: [] });
+    useBoardStore.getState().setSelection(["lock-vis"]);
+    expect(useBoardStore.getState().selectedIds).toEqual(["lock-vis"]);
+
+    useBoardStore.setState({ role: "student" });
+    useBoardStore.getState().setSelection(["lock-vis"]);
+    expect(useBoardStore.getState().selectedIds).toEqual([]);
+  });
 });

@@ -1,4 +1,4 @@
-import { isElementLocked } from "@shared/elements";
+import { isElementLocked, isElementLockedForAll } from "@shared/elements";
 import { can } from "@shared/permissions";
 import { readRichText, toggleWholeTextStyle, type TextStyle } from "@shared/richtext";
 import { useEffect } from "react";
@@ -80,7 +80,7 @@ export function useKeyboardShortcuts(): void {
                 (el): el is Extract<typeof el, { kind: "text" | "sticky" | "shape" }> =>
                   el !== undefined &&
                   (el.kind === "text" || el.kind === "sticky" || el.kind === "shape") &&
-                  (!isElementLocked(el) || can(board.role, "element:lock")),
+                  !isElementLockedForAll(el) && (!isElementLocked(el) || can(board.role, "element:lock")),
               );
             if (targets.length === 0) return;
             event.preventDefault();
@@ -105,7 +105,7 @@ export function useKeyboardShortcuts(): void {
       ) {
         const selected = board.elements[board.selectedIds[0] ?? ""];
         const canEditSelected =
-          selected !== undefined && (!isElementLocked(selected) || can(board.role, "element:lock"));
+          selected !== undefined && !isElementLockedForAll(selected) && (!isElementLocked(selected) || can(board.role, "element:lock"));
         if (canEditSelected && event.key === "Enter" && !event.shiftKey) {
           if (selected.kind === "shape" || selected.kind === "sticky" || selected.kind === "text") {
             event.preventDefault();

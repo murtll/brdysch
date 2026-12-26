@@ -2,7 +2,7 @@ import { useEffect, useMemo, useRef, type PointerEvent as ReactPointerEvent } fr
 import { patternStyle } from "@shared/background";
 import { screenToWorld, worldToScreen, type Rect, type Vec2, type Viewport } from "@shared/canvas";
 import { CURSOR_THROTTLE_MS } from "@shared/constants";
-import { isElementLocked } from "@shared/elements";
+import { isElementLocked, isElementLockedForAll, isElementPinned } from "@shared/elements";
 import { can } from "@shared/permissions";
 import {
   hasWholeTextList,
@@ -154,7 +154,7 @@ export function BoardCanvas() {
     ) {
       return null;
     }
-    if (isElementLocked(found) && !can(role, "element:lock")) return null;
+    if (isElementLockedForAll(found) || (isElementLocked(found) && !can(role, "element:lock"))) return null;
     return found;
   }, [connection, editingId, elements, role, selectedIds]);
 
@@ -235,7 +235,7 @@ export function BoardCanvas() {
     const element: Element | undefined = store.elements[elementId];
     if (!element) return;
     if (store.role === null || !can(store.role, "element:update") || store.connection !== "online") return;
-    if (isElementLocked(element) && !can(store.role, "element:lock")) return;
+    if (isElementLockedForAll(element) || (isElementLocked(element) && !can(store.role, "element:lock"))) return;
     const action = doubleClickAction(element, store.focusedId);
     if (action === "focus") {
       store.focusElement(element.id);
@@ -296,7 +296,10 @@ export function BoardCanvas() {
             />
           ),
         )}
-        {singleSelected ? (
+        {singleSelected &&
+        !isElementPinned(singleSelected) &&
+        !isElementLockedForAll(singleSelected) &&
+        (!isElementLocked(singleSelected) || can(role, "element:lock")) ? (
           <SelectionHandles element={singleSelected} zoom={k} onStartResize={interaction.startResize} />
         ) : null}
         {selectedText ? <SelectedTextToolbar element={selectedText} /> : null}

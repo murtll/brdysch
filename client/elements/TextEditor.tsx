@@ -13,7 +13,7 @@ import {
   type TextRun,
   type TextStyle,
 } from "@shared/richtext";
-import { isElementLocked } from "@shared/elements";
+import { isElementLocked, isElementLockedForAll } from "@shared/elements";
 import { can } from "@shared/permissions";
 import { shapeTextBox } from "@shared/textMeasure";
 import type { ShapeElement, StickyElement, TextElement } from "@shared/types";
@@ -182,7 +182,7 @@ export function TextEditor({ element }: { element: StickyElement | TextElement |
   const canEdit = () => {
     const store = editorStore();
     const current = store.elements[element.id];
-    if (!current || (isElementLocked(current) && !can(store.role, "element:lock"))) return false;
+    if (!current || isElementLockedForAll(current) || (isElementLocked(current) && !can(store.role, "element:lock"))) return false;
     return store.connection === "online" && store.role !== null;
   };
 

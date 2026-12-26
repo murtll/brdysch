@@ -1,4 +1,4 @@
-import { isElementLocked } from "../../shared/elements";
+import { isElementLocked, isElementLockedForAll } from "../../shared/elements";
 import { can } from "../../shared/permissions";
 import type {
   Element,
@@ -228,6 +228,7 @@ export async function applyWidgetControl(input: {
     (isInteractiveWidgetAction(input.action.type) && can(role, "widget:respond"));
   if (!canControl) return fail("forbidden");
   if (found.element === null || found.element.deleted) return fail("not_found");
+  if (isElementLockedForAll(found.element)) return fail("forbidden");
   if (isElementLocked(found.element) && !can(role, "element:lock")) return fail("forbidden");
   if (!isWidgetKind(found.element.kind)) return fail("validation_error");
   const element = found.element as WidgetElement;
@@ -276,6 +277,7 @@ export async function submitWidgetResponse(input: {
   if (!found) return fail("not_found");
   if (!can(found.role, "widget:respond")) return fail("forbidden");
   if (found.element === null || found.element.deleted) return fail("not_found");
+  if (isElementLockedForAll(found.element)) return fail("forbidden");
   if (isElementLocked(found.element) && !can(found.role, "element:lock")) return fail("forbidden");
   if (!isWidgetKind(found.element.kind)) return fail("validation_error");
   const element = found.element as WidgetElement;

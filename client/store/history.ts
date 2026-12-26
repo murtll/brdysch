@@ -47,7 +47,10 @@ function defaultMissingDataField(key: string, target: Element): unknown {
     case "nowrap":
       return true;
     case "locked":
+    case "pinned":
       return false;
+    case "visibility":
+      return "everyone";
     case "lineHeight":
       return target.kind === "sticky" ? 1.375 : 1.35;
     case "fontSize":

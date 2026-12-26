@@ -16,6 +16,7 @@ export type FontFamilyId = "sans" | "serif" | "mono" | "condensed" | "handwritin
 export type StickyColor = "yellow" | "green" | "blue" | "pink" | "orange" | "purple";
 export type Tool = "select" | "hand" | "sticky" | "text" | "shape" | "arrow" | "pencil";
 export type SidebarPosition = "left" | "right" | "top" | "bottom";
+export type ElementVisibility = "everyone" | "teacher" | "locked";
 
 export interface UserPublic {
   id: Id;

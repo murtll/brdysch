@@ -6,7 +6,13 @@ import {
   clampGeometry,
   createElement,
   duplicateElement,
+  elementVisibility,
+  isElementLocked,
+  isElementLockedForAll,
+  isElementPinned,
   nextZ,
+  pinPatch,
+  visibilityPatch,
   sortByZ,
   validatePatch,
   type CreateElementOptions,
@@ -243,5 +249,41 @@ describe("duplicateElement", () => {
     expect(copy.data).not.toBe(quiz.data);
     if (copy.kind === "quiz") (copy.data.questions as unknown[]).push({ id: "x" });
     if (quiz.kind === "quiz") expect(quiz.data.questions).toHaveLength(0);
+  });
+});
+
+describe("visibility and position lock helpers", () => {
+  it("resolves visibility levels with legacy locked fallback", () => {
+    const plain = make("sticky");
+    expect(elementVisibility(plain)).toBe("everyone");
+    expect(isElementLocked(plain)).toBe(false);
+    expect(isElementLockedForAll(plain)).toBe(false);
+
+    const legacy = make("sticky", { data: { text: "", color: "yellow", locked: true } });
+    expect(elementVisibility(legacy)).toBe("teacher");
+    expect(isElementLocked(legacy)).toBe(true);
+    expect(isElementLockedForAll(legacy)).toBe(false);
+
+    const lockedAll = applyPatch(plain, visibilityPatch("locked"));
+    expect(elementVisibility(lockedAll)).toBe("locked");
+    expect(isElementLocked(lockedAll)).toBe(true);
+    expect(isElementLockedForAll(lockedAll)).toBe(true);
+    expect((lockedAll.data as Record<string, unknown>)["locked"]).toBe(true);
+
+    const backToOpen = applyPatch(lockedAll, visibilityPatch("everyone"));
+    expect(elementVisibility(backToOpen)).toBe("everyone");
+    expect(isElementLocked(backToOpen)).toBe(false);
+    expect((backToOpen.data as Record<string, unknown>)["locked"]).toBe(false);
+  });
+
+  it("tracks pinned state and validates pinned/visibility patch fields", () => {
+    const plain = make("shape");
+    expect(isElementPinned(plain)).toBe(false);
+    const pinned = applyPatch(plain, pinPatch(true));
+    expect(isElementPinned(pinned)).toBe(true);
+
+    expect(validatePatch({ data: { pinned: true, visibility: "teacher" } })).toEqual({ ok: true });
+    expect(validatePatch({ data: { pinned: "yes" } }).ok).toBe(false);
+    expect(validatePatch({ data: { visibility: "admin" } }).ok).toBe(false);
   });
 });

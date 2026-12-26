@@ -1,7 +1,7 @@
 import { Lock } from "lucide-react";
 import { memo, type ReactElement } from "react";
 import { clsx } from "clsx";
-import { isElementLocked } from "@shared/elements";
+import { elementVisibility } from "@shared/elements";
 import { can } from "@shared/permissions";
 import type { Element } from "@shared/types";
 import { useBoardStore } from "@/store/boardStore";
@@ -24,13 +24,15 @@ import { VideoView } from "./VideoView";
 export const ElementView = memo(function ElementView({ element, editing }: { element: Element; editing?: boolean }) {
   const role = useBoardStore((s) => s.role);
   const gestureRect = useGestureStore((s) => s.rects?.[element.id]);
-  const locked = isElementLocked(element);
+  const visibility = elementVisibility(element);
   const canLock = can(role, "element:lock");
-  // Students get a blurred cover; teachers see locked content normally with a non-blocking cover behind it.
-  const hidden = locked && !canLock;
-  const teacherCover = locked && canLock;
-  // Arrows and freehand are thin strokes: their bounding box must not catch clicks, only the line.
-  const contourOnly = element.kind === "arrow" || element.kind === "freehand";
+  const lockedForAll = visibility === "locked";
+  // "locked" hides content from everyone (teacher sees the same cover as students, but can still select & unlock).
+  // "teacher" hides content from students while teachers see it normally with a non-blocking cover behind it.
+  const hidden = lockedForAll || (visibility === "teacher" && !canLock);
+  const teacherCover = visibility === "teacher" && canLock;
+  // Arrows and freehand are thin strokes: their bounding box must not catch clicks unless locked for all (teacher clicks cover).
+  const contourOnly = (element.kind === "arrow" || element.kind === "freehand") && !(lockedForAll && canLock);
 
   const x = gestureRect ? gestureRect.x : element.x;
   const y = gestureRect ? gestureRect.y : element.y;
@@ -61,29 +63,29 @@ export const ElementView = memo(function ElementView({ element, editing }: { ele
     <div
       data-element-id={element.id}
       data-element-root
-      className={clsx("absolute", contourOnly && "pointer-events-none")}
+      className={clsx("absolute", contourOnly && "pointer-events-none", hidden && !canLock && "pointer-events-none")}
       style={{ left: x, top: y, width: w, height: h }}
     >
       {teacherCover ? <LockedCover style={{ inset: -4 }} /> : null}
-      <div
-        className={clsx(
-          "relative h-full w-full",
-          hidden && "pointer-events-none select-none blur-[6px] opacity-60",
-        )}
-        aria-hidden={hidden || undefined}
-      >
-        <ErrorBoundary label={element.id} resetKey={`${element.kind}:${element.version}`}>
-          {renderBody(bodyElement, Boolean(editing))}
-        </ErrorBoundary>
-      </div>
-      {hidden ? <LockedCover style={{ inset: 0 }} /> : null}
-      {locked && canLock ? (
+      {hidden ? (
+        <>
+          <div className="pointer-events-none h-full w-full rounded-md bg-surface-sunken/70" aria-hidden />
+          <LockedCover style={{ inset: 0 }} />
+        </>
+      ) : (
+        <div className="relative h-full w-full">
+          <ErrorBoundary label={element.id} resetKey={`${element.kind}:${element.version}`}>
+            {renderBody(bodyElement, Boolean(editing))}
+          </ErrorBoundary>
+        </div>
+      )}
+      {teacherCover ? (
         <div
-          className="pointer-events-none absolute bottom-full left-1/2 z-10 mb-1 flex -translate-x-1/2 items-center gap-1 whitespace-nowrap rounded-pill border border-line bg-surface/90 px-2 py-0.5 text-[11px] font-medium text-ink-soft shadow-sm backdrop-blur-sm"
-          title="Locked for students — unlock in the inspector"
+          className="pointer-events-none absolute bottom-full left-1/2 z-10 mb-1 flex -translate-x-1/2 items-center gap-1 whitespace-nowrap rounded-sm border border-line bg-surface/90 px-2 py-0.5 text-[11px] font-medium text-ink-soft shadow-sm backdrop-blur-sm"
+          title="Visible to teachers only — change visibility in the inspector"
         >
           <Lock size={11} className="text-ink-muted" aria-hidden />
-          <span>Locked for students</span>
+          <span>Teacher only</span>
         </div>
       ) : null}
     </div>

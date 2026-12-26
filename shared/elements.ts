@@ -3,7 +3,7 @@
 import { pointsBounds, type Rect } from "./canvas";
 import { Z_BASE } from "./constants";
 import { createWidgetData } from "./widgets";
-import type { ApiErrorCode, Element, ElementKind, ElementPatch, Id } from "./types";
+import type { ApiErrorCode, Element, ElementKind, ElementPatch, ElementVisibility, Id } from "./types";
 
 export const MIN_SIZE: Record<ElementKind, { w: number; h: number }> = {
   sticky: { w: 60, h: 60 },
@@ -218,17 +218,59 @@ export function validatePatch(patch: unknown): PatchValidation {
     if (locked !== undefined && typeof locked !== "boolean") {
       return invalid("locked must be a boolean");
     }
+    const pinned = (data as Record<string, unknown>)["pinned"];
+    if (pinned !== undefined && typeof pinned !== "boolean") {
+      return invalid("pinned must be a boolean");
+    }
+    const visibility = (data as Record<string, unknown>)["visibility"];
+    if (visibility !== undefined && visibility !== "everyone" && visibility !== "teacher" && visibility !== "locked") {
+      return invalid("visibility must be everyone, teacher or locked");
+    }
   }
   return { ok: true };
 }
 
-/** Locked fragments are blurred and read-only for students; only teachers can toggle the flag. */
+export function isElementVisibility(value: unknown): value is ElementVisibility {
+  return value === "everyone" || value === "teacher" || value === "locked";
+}
+
+/**
+ * Visibility level of an element:
+ * - "everyone": visible and interactive for everyone
+ * - "teacher": hidden/blurred for students; teachers see and edit normally
+ * - "locked": hidden/blurred for everyone (teachers included); only teachers can select & unlock
+ */
+export function elementVisibility(element: Pick<Element, "data">): ElementVisibility {
+  const data = element.data as Record<string, unknown>;
+  if (isElementVisibility(data["visibility"])) return data["visibility"];
+  return data["locked"] === true ? "teacher" : "everyone";
+}
+
+/** True when the element is hidden from students ("teacher" or "locked"). */
 export function isElementLocked(element: Pick<Element, "data">): boolean {
-  return (element.data as Record<string, unknown>)["locked"] === true;
+  return elementVisibility(element) !== "everyone";
+}
+
+/** True when the element is locked for everyone, teachers included. */
+export function isElementLockedForAll(element: Pick<Element, "data">): boolean {
+  return elementVisibility(element) === "locked";
+}
+
+/** True when the element is locked against accidental movement or resizing on the board. */
+export function isElementPinned(element: Pick<Element, "data">): boolean {
+  return (element.data as Record<string, unknown>)["pinned"] === true;
 }
 
 export function lockPatch(locked: boolean): ElementPatch {
-  return { data: { locked } };
+  return { data: { locked, visibility: locked ? "teacher" : "everyone" } };
+}
+
+export function visibilityPatch(visibility: ElementVisibility): ElementPatch {
+  return { data: { visibility, locked: visibility !== "everyone" } };
+}
+
+export function pinPatch(pinned: boolean): ElementPatch {
+  return { data: { pinned } };
 }
 
 // Shallow-merges `data`, applies `z` and clamps geometry; identity/version fields are untouched.
