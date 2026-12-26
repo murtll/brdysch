@@ -165,6 +165,7 @@ export function htmlToRichText(
     if (skipDepth > 0 || raw.length === 0) return;
     const decoded = decodeEntities(raw).replace(/\u00a0/g, " ").replace(/\s+/g, " ");
     if (decoded.length === 0) return;
+    if (decoded === " " && emittedText().endsWith("\n")) return;
     emit(decoded, currentStyle());
   };
 

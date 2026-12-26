@@ -187,6 +187,57 @@ describe("runImport", () => {
     expect(text?.w).toBe(60);
   });
 
+  it("trims empty space from imported UniDraw shape labels and tall text boxes while staying centred", async () => {
+    const measure = (value: string, style: { fontSize: number }) => value.length * style.fontSize * 0.6;
+    const doc = JSON.stringify({
+      type: "unidraw",
+      version: 1,
+      elements: [
+        {
+          id: "s1",
+          type: "shape",
+          shape: "1",
+          schema: 2,
+          position: { x: 0, y: 0 },
+          size: { width: 260, height: 64 },
+          zIndex: 1,
+          alpha: 100,
+          isDeleted: false,
+          isDTO: true,
+          text: "<p>WARM-UP</p>",
+          style: { fc: "#fef3c7", sc: "#92400e", sr: [100, 100, 100, 100], tfs: 24, ta: "m", tva: "m" },
+        },
+        {
+          id: "t1",
+          type: "text",
+          schema: 2,
+          position: { x: 0, y: 100 },
+          size: { width: 200, height: 60 },
+          zIndex: 2,
+          alpha: 100,
+          isDeleted: false,
+          isDTO: true,
+          text: "<p>Note</p>",
+          style: { tfs: 20, tlh: 1.1, tw: true, ta: "s" },
+        },
+      ],
+      files: {},
+    });
+    const deps = fakeDeps({ measureText: measure });
+    const result = await runImport({ ...BASE_INPUT, source: doc, format: "unidraw", newId: () => crypto.randomUUID(), deps });
+    const shape = result.elements.find((el) => el.kind === "shape");
+    const label = result.elements.find((el) => el.kind === "text" && el.data["text"] === "WARM-UP");
+    const wrapped = result.elements.find((el) => el.kind === "text" && el.data["text"] === "Note");
+    // "WARM-UP" is 7 * 24 * 0.6 = 100.8 → ceil 101 + 2 pad = 103px wide, 27px tall, centred in shape.
+    expect(label?.w).toBe(103);
+    expect(label?.h).toBe(27);
+    expect(label!.x + label!.w / 2).toBeCloseTo(shape!.x + shape!.w / 2);
+    expect(label!.y + label!.h / 2).toBeCloseTo(shape!.y + shape!.h / 2);
+    // Wrapped text keeps its 200px wrap width and drops the extra vertical slack (60 → 24).
+    expect(wrapped?.w).toBe(200);
+    expect(wrapped?.h).toBe(24);
+  });
+
   it("imports a Miro clipboard payload and formats a result message", async () => {
     const payload = {
       data: {

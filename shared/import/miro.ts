@@ -470,12 +470,13 @@ function convertObject(ctx: ObjectsContext, index: number): void {
         const defaults = textDefaults(style);
         const rich = htmlToRichText(html, defaults);
         if (rich.text.trim().length > 0) {
+          const textH = Math.ceil(Math.max(1, rich.text.split("\n").length) * fontSize * 1.35);
           ctx.collector.add({
             kind: "text",
             x: round2(geom.x + 8),
-            y: round2(geom.y + Math.max(4, geom.h / 2 - fontSize * 0.8)),
+            y: round2(geom.y + Math.max(4, (geom.h - textH) / 2)),
             w: round2(Math.max(40, geom.w - 16)),
-            h: round2(Math.max(20, fontSize * 1.4)),
+            h: round2(Math.max(24, textH)),
             z: z + 0.1,
             data: {
               text: rich.text.slice(0, 20_000),
@@ -559,6 +560,7 @@ function convertObject(ctx: ObjectsContext, index: number): void {
           fontSize: 14,
           align: "left",
           color: "#111827",
+          nowrap: false,
           marks: [],
         },
       });

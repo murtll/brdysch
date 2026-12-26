@@ -278,20 +278,24 @@ function shapeElement(
   if (rich.text.trim().length > 0) {
     const color = normalizeColor(parseCssColor(style["tc"]) ?? "#111827") || "#111827";
     const fontSize = fontSizeOf(style["tfs"], 16);
+    const lineHeightRaw = num(style["tlh"]);
+    const lineHeight = lineHeightRaw !== null && lineHeightRaw >= 1 && lineHeightRaw <= 4 ? lineHeightRaw : 1.1;
     const font = fontData(fontFamilyFromUniDraw(style["tff"]));
+    const lines = Math.max(1, rich.text.split("\n").length);
+    const textH = Math.ceil(lines * fontSize * lineHeight);
     const tva = str(style["tva"]).toLowerCase();
     const labelY =
       tva === "m" || tva === "c"
-        ? geom.y + Math.max(0, geom.h / 2 - fontSize * 0.7)
+        ? geom.y + Math.max(0, (geom.h - textH) / 2)
         : tva === "e" || tva === "b"
-          ? geom.y + Math.max(0, geom.h - fontSize * 1.6)
+          ? geom.y + Math.max(0, geom.h - textH - 6)
           : geom.y + 6;
     ctx.collector.add({
       kind: "text",
       x: round2(geom.x + 8),
       y: round2(labelY),
       w: round2(Math.max(40, geom.w - 16)),
-      h: round2(Math.max(24, fontSize * 1.4)),
+      h: round2(Math.max(24, textH)),
       z: z + 0.1,
       data: {
         text: clampText(rich.text),
@@ -300,7 +304,7 @@ function shapeElement(
         color,
         marks: rich.marks,
         nowrap: true,
-        lineHeight: 1.1,
+        lineHeight,
         ...font,
       },
     });

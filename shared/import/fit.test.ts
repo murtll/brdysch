@@ -48,22 +48,45 @@ describe("fitImportedTextElements", () => {
   it("shrinks wrapped text to fit the original height instead of growing the box", () => {
     // 10 words of 5 chars at fs 10: each word 30px, box 100px wide → 2 words/line.
     const long = Array.from({ length: 10 }, () => "abcde").join(" ");
-    const [fitted] = fitImportedTextElements([text({ w: 100, h: 24 }, { text: long })], measure);
+    const [fitted] = fitImportedTextElements([text({ w: 100, h: 24 }, { text: long, nowrap: false })], measure);
     expect(fitted?.h).toBe(24);
+    expect(fitted?.w).toBe(100);
     expect(fitted?.data["fontSize"]).toBeLessThan(10);
     const lines = countWrappedLines(long, [], 100, fitted?.data["fontSize"] as number, measure);
     expect(lines * (fitted?.data["fontSize"] as number) * 1.35).toBeLessThanOrEqual(24.5);
   });
 
-  it("leaves text that already fits untouched", () => {
-    const element = text({ w: 500, h: 40 }, { nowrap: true });
+  it("trims excess vertical and horizontal slack on auto-width text while keeping alignment", () => {
+    // "WARM-UP" is 7 × 20 × 0.6 = 84px wide (+2 pad = 86px) and 22px tall (clamped to 24px).
+    const [centered] = fitImportedTextElements(
+      [text({ x: 100, y: 50, w: 200, h: 60 }, { text: "WARM-UP", fontSize: 20, lineHeight: 1.1, align: "center", nowrap: true })],
+      measure,
+    );
+    expect(centered).toMatchObject({ x: 157, y: 50, w: 86, h: 24 });
+    const [right] = fitImportedTextElements(
+      [text({ x: 100, y: 50, w: 200, h: 60 }, { text: "WARM-UP", fontSize: 20, lineHeight: 1.1, align: "right", nowrap: true })],
+      measure,
+    );
+    expect(right).toMatchObject({ x: 214, y: 50, w: 86, h: 24 });
+  });
+
+  it("trims excess height on wrapped text while keeping its wrap width fixed", () => {
+    const [fitted] = fitImportedTextElements(
+      [text({ x: 10, y: 20, w: 200, h: 80 }, { text: "WARM-UP", fontSize: 24, lineHeight: 1.1, nowrap: false })],
+      measure,
+    );
+    expect(fitted).toMatchObject({ x: 10, y: 20, w: 200, h: Math.ceil(24 * 1.1) });
+  });
+
+  it("leaves text that already fits tightly untouched", () => {
+    const element = text({ w: 68, h: 24 }, { nowrap: true });
     const [fitted] = fitImportedTextElements([element], measure);
     expect(fitted).toBe(element);
   });
 
   it("grows the box only when the minimum font size still cannot fit", () => {
     const long = "abcdefghij".repeat(30);
-    const [fitted] = fitImportedTextElements([text({ w: 40, h: 10 }, { text: long })], measure);
+    const [fitted] = fitImportedTextElements([text({ w: 40, h: 10 }, { text: long, nowrap: false })], measure);
     expect(fitted?.data["fontSize"]).toBe(4);
     expect(fitted?.h).toBeGreaterThan(10);
   });

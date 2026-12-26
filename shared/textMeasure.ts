@@ -19,7 +19,7 @@ export type TextMeasure = (text: string, style: TextMeasureStyle) => number;
 
 const EPSILON = 0.01;
 // Keeps a measured line from wrapping on sub-pixel font rounding.
-const WIDTH_PAD = 2;
+export const WIDTH_PAD = 2;
 
 /** Width of the character range [from, to) taking per-run bold/italic styles into account. */
 export function rangeWidth(

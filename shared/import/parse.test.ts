@@ -124,6 +124,36 @@ describe("UniDraw parser", () => {
     expect(label?.data).toMatchObject({ align: "center", nowrap: true });
   });
 
+  it("sizes UniDraw shape labels from lineHeight and line count without extra slack", () => {
+    const board = parseUnidrawJson(
+      unidrawDoc([
+        baseElement({
+          id: "pill",
+          type: "shape",
+          shape: "1",
+          position: { x: 0, y: 0 },
+          size: { width: 240, height: 80 },
+          text: "<p>WARM-UP</p>",
+          style: { fc: "#fef3c7", sc: "#92400e", sr: [100, 100, 100, 100], tfs: 30, ta: "m", tva: "m" },
+        }),
+        baseElement({
+          id: "multi",
+          type: "shape",
+          shape: "1",
+          position: { x: 0, y: 100 },
+          size: { width: 240, height: 120 },
+          text: "<p>Line 1</p><p>Line 2</p>",
+          style: { fc: "#fff", sc: "#111827", tfs: 20, tlh: 1.2, ta: "m", tva: "m" },
+        }),
+      ]),
+    );
+    const warm = board.elements.find((element) => element.kind === "text" && element.data["text"] === "WARM-UP");
+    expect(warm?.h).toBe(Math.ceil(30 * 1.1));
+    expect(warm?.y).toBe((80 - Math.ceil(30 * 1.1)) / 2);
+    const multi = board.elements.find((element) => element.kind === "text" && element.data["text"] === "Line 1\nLine 2");
+    expect(multi?.h).toBe(Math.ceil(2 * 20 * 1.2));
+  });
+
   it("imports text without `tw` as non-wrapping and keeps `tlh` as the line height", () => {
     const board = parseUnidrawJson(
       unidrawDoc([
@@ -518,6 +548,7 @@ describe("shared helpers", () => {
     expect(rich.text).toContain("• b");
     expect(rich.marks.some((mark) => mark.bold && mark.color === "#ff0000")).toBe(true);
     expect(htmlToPlainText("<div>A<br/>B</div>")).toBe("A\nB");
+    expect(htmlToPlainText("<p>A</p>\n<p>B</p>")).toBe("A\nB");
   });
 
   it("extracts base64 between clipboard markers and tolerates HTML entities", () => {
