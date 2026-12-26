@@ -1,7 +1,21 @@
 import type { Role } from "@shared/types";
 import { api } from "./client";
 
-export interface VocabCard {
+export interface NotebookDeck {
+  id: string;
+  kind: "personal" | "board";
+  ownerId: string;
+  title: string;
+  language: string;
+  boardId: string | null;
+  boardTitle: string | null;
+  recipientMode: "all_students" | "custom";
+  canEdit: boolean;
+  cardCount: number;
+  updatedAt: number;
+}
+
+export interface NotebookCard {
   id: string;
   deckId: string;
   front: string;
@@ -13,7 +27,7 @@ export interface VocabCard {
   updatedAt: number;
 }
 
-export interface VocabRecipient {
+export interface NotebookRecipient {
   userId: string;
   name: string;
   email: string;
@@ -23,69 +37,83 @@ export interface VocabRecipient {
   included: boolean;
 }
 
-export interface VocabDeckState {
-  deck: {
-    id: string;
-    title: string;
-    language?: string;
-    recipientMode: "all_students" | "custom";
-    cardCount: number;
-    updatedAt: number;
-  };
-  cards: VocabCard[];
-  recipients: VocabRecipient[];
-  canManage: boolean;
+export interface NotebookDeckDetail {
+  deck: NotebookDeck;
+  cards: NotebookCard[];
+  recipients: NotebookRecipient[];
 }
 
-export function getVocabDeck(boardId: string, elementId: string): Promise<VocabDeckState> {
-  return api.get<VocabDeckState>(
-    `/boards/${encodeURIComponent(boardId)}/widgets/${encodeURIComponent(elementId)}/vocab`,
+export interface NotebookState {
+  decks: NotebookDeck[];
+  activeDeck: NotebookDeckDetail;
+}
+
+export function getBoardNotebook(boardId: string): Promise<NotebookState> {
+  return api.get<NotebookState>(`/boards/${encodeURIComponent(boardId)}/notebook`);
+}
+
+export function createNotebookDeck(
+  boardId: string,
+  input: { title: string; language?: string },
+): Promise<NotebookDeckDetail> {
+  return api.post<NotebookDeckDetail>(`/boards/${encodeURIComponent(boardId)}/notebook/decks`, input);
+}
+
+export function getNotebookDeck(boardId: string, deckId: string): Promise<NotebookDeckDetail> {
+  return api.get<NotebookDeckDetail>(
+    `/boards/${encodeURIComponent(boardId)}/notebook/decks/${encodeURIComponent(deckId)}`,
   );
 }
 
-export async function addVocabCard(
+export async function addNotebookCard(
   boardId: string,
-  elementId: string,
+  deckId: string,
   input: { front: string; back: string; example?: string },
-): Promise<VocabCard> {
-  const res = await api.post<{ card: VocabCard }>(
-    `/boards/${encodeURIComponent(boardId)}/widgets/${encodeURIComponent(elementId)}/vocab/cards`,
+): Promise<NotebookCard> {
+  const res = await api.post<{ card: NotebookCard }>(
+    `/boards/${encodeURIComponent(boardId)}/notebook/decks/${encodeURIComponent(deckId)}/cards`,
     input,
   );
   return res.card;
 }
 
-export async function updateVocabCard(
+export async function updateNotebookCard(
   boardId: string,
-  elementId: string,
+  deckId: string,
   cardId: string,
   patch: { front?: string; back?: string; example?: string },
-): Promise<VocabCard> {
-  const res = await api.patch<{ card: VocabCard }>(
-    `/boards/${encodeURIComponent(boardId)}/widgets/${encodeURIComponent(elementId)}/vocab/cards/${encodeURIComponent(cardId)}`,
+): Promise<NotebookCard> {
+  const res = await api.patch<{ card: NotebookCard }>(
+    `/boards/${encodeURIComponent(boardId)}/notebook/decks/${encodeURIComponent(deckId)}/cards/${encodeURIComponent(cardId)}`,
     patch,
   );
   return res.card;
 }
 
-export function deleteVocabCard(boardId: string, elementId: string, cardId: string): Promise<void> {
+export function deleteNotebookCard(boardId: string, deckId: string, cardId: string): Promise<void> {
   return api.del(
-    `/boards/${encodeURIComponent(boardId)}/widgets/${encodeURIComponent(elementId)}/vocab/cards/${encodeURIComponent(cardId)}`,
+    `/boards/${encodeURIComponent(boardId)}/notebook/decks/${encodeURIComponent(deckId)}/cards/${encodeURIComponent(cardId)}`,
   );
 }
 
-export function updateVocabSettings(
+export function updateNotebookDeckSettings(
   boardId: string,
-  elementId: string,
+  deckId: string,
   input: {
     title?: string;
     language?: string;
     recipientMode?: "all_students" | "custom";
     selectedUserIds?: string[];
   },
-): Promise<VocabDeckState> {
-  return api.patch<VocabDeckState>(
-    `/boards/${encodeURIComponent(boardId)}/widgets/${encodeURIComponent(elementId)}/vocab/settings`,
+): Promise<NotebookDeckDetail> {
+  return api.patch<NotebookDeckDetail>(
+    `/boards/${encodeURIComponent(boardId)}/notebook/decks/${encodeURIComponent(deckId)}/settings`,
     input,
+  );
+}
+
+export function deleteNotebookDeck(boardId: string, deckId: string): Promise<void> {
+  return api.del(
+    `/boards/${encodeURIComponent(boardId)}/notebook/decks/${encodeURIComponent(deckId)}`,
   );
 }

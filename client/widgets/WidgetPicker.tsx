@@ -1,6 +1,5 @@
 import { useEffect } from "react";
 import {
-  BookOpen,
   CircleDot,
   FileText,
   Grid2x2,
@@ -34,12 +33,6 @@ const OPTIONS: WidgetOption[] = [
   { kind: "scramble", label: "Word scramble", description: "Unscramble words or fill the gaps.", icon: Shuffle },
   { kind: "fill-gaps", label: "Fill the gaps", description: "A text with blanks and answer keys.", icon: FileText },
   { kind: "timer", label: "Timer", description: "Countdown for a classroom activity.", icon: Timer },
-  {
-    kind: "vocab",
-    label: "Vocabulary",
-    description: "Collect words on the board and send them to students' flashcards app.",
-    icon: BookOpen,
-  },
 ];
 
 export function WidgetPicker() {

@@ -6,7 +6,6 @@ import { MatchingWidget } from "@/widgets/MatchingWidget";
 import { QuizWidget } from "@/widgets/QuizWidget";
 import { ScrambleWidget } from "@/widgets/ScrambleWidget";
 import { TimerWidget } from "@/widgets/TimerWidget";
-import { VocabWidget } from "@/widgets/VocabWidget";
 import { WheelWidget } from "@/widgets/WheelWidget";
 
 export function WidgetView({ element }: { element: WidgetElement }) {
@@ -25,7 +24,5 @@ export function WidgetView({ element }: { element: WidgetElement }) {
       return <FillGapsWidget element={element} />;
     case "timer":
       return <TimerWidget element={element} />;
-    case "vocab":
-      return <VocabWidget element={element} />;
   }
 }

@@ -165,8 +165,6 @@ function resetWidgetForCopy(element: Element): Record<string, unknown> {
       return { ...data, phase: defaults["phase"], currentIndex: 0, round: 0 };
     case "flashcards":
       return { ...data, index: 0, flipped: false };
-    case "vocab":
-      return { ...data, syncRev: 0 };
     case "wheel":
       return { ...data, spinId: "", spinAt: 0, rotationDeg: 0, resultIndex: null };
     case "matching":

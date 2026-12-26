@@ -44,7 +44,6 @@ import type {
   StickyElement,
   TextElement,
   TimerElement,
-  VocabElement,
   VideoElement,
   WheelElement,
   WidgetElement,
@@ -1651,29 +1650,6 @@ function TimerEditor({
   );
 }
 
-function VocabEditor({
-  element,
-  disabled,
-  controlDisabled,
-  patch,
-}: EditorProps<VocabElement> & { controlDisabled: boolean }) {
-  return (
-    <>
-      <Section>Title</Section>
-      <DraftInput
-        value={element.data.title}
-        disabled={disabled}
-        live
-        onCommit={(title, live) => patch({ data: { title } }, live)}
-      />
-      <p className="mt-2 text-[11px] text-ink-muted">
-        Words and recipients are managed inside the widget on the board.
-      </p>
-      <ControlRow element={element} disabled={controlDisabled} />
-    </>
-  );
-}
-
 function WidgetEditor({
   element,
   disabled,
@@ -1701,8 +1677,6 @@ function WidgetEditor({
       return <FillGapsEditor element={element} disabled={disabled} controlDisabled={controlDisabled} patch={patch} />;
     case "timer":
       return <TimerEditor element={element} disabled={disabled} controlDisabled={controlDisabled} patch={patch} />;
-    case "vocab":
-      return <VocabEditor element={element} disabled={disabled} controlDisabled={controlDisabled} patch={patch} />;
     default:
       return null;
   }
@@ -1717,7 +1691,6 @@ const WIDGET_ONLY_RESPONDER: Record<string, true> = {
   scramble: true,
   "fill-gaps": true,
   timer: true,
-  vocab: true,
 };
 
 function ElementEditor({

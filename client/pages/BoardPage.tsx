@@ -10,6 +10,7 @@ import { PresenceLayer } from "@/chrome/PresenceLayer";
 import { ShareDialog } from "@/chrome/ShareDialog";
 import { Toolbar } from "@/chrome/Toolbar";
 import { TopBar } from "@/chrome/TopBar";
+import { VocabNotebook } from "@/chrome/VocabNotebook";
 import { UndoRedoControls } from "@/chrome/UndoRedoControls";
 import { ZoomControls } from "@/chrome/ZoomControls";
 import { useBoardPaste } from "@/hooks/useBoardPaste";
@@ -146,6 +147,7 @@ export function BoardPage() {
       <ImportDialog />
       <MediaDialog />
       <ShareDialog />
+      <VocabNotebook />
     </div>
   );
 }

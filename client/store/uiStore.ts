@@ -51,6 +51,9 @@ export interface UiStore {
   setShareDialogOpen(open: boolean): void;
   participantsOpen: boolean;
   setParticipantsOpen(open: boolean): void;
+  vocabNotebookOpen: boolean;
+  setVocabNotebookOpen(open: boolean): void;
+  toggleVocabNotebook(): void;
   /** Active board-import format, or null when the import dialog is closed. */
   importFormat: ImportFormat | null;
   openImportDialog(format: ImportFormat): void;
@@ -93,6 +96,9 @@ export const useUiStore = create<UiStore>((set) => ({
   setShareDialogOpen: (shareDialogOpen) => set({ shareDialogOpen }),
   participantsOpen: false,
   setParticipantsOpen: (participantsOpen) => set({ participantsOpen }),
+  vocabNotebookOpen: false,
+  setVocabNotebookOpen: (vocabNotebookOpen) => set({ vocabNotebookOpen }),
+  toggleVocabNotebook: () => set((state) => ({ vocabNotebookOpen: !state.vocabNotebookOpen })),
   importFormat: null,
   openImportDialog: (importFormat) => set({ importFormat }),
   closeImportDialog: () => set({ importFormat: null }),

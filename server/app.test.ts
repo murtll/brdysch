@@ -1565,7 +1565,7 @@ describe("server app", () => {
     expect(renameGone.statusCode).toBe(404);
   });
 
-  it("proxies vocab widget routes to brdysch-cards, enforces teacher control, and exposes internal user boards", async () => {
+  it("proxies board notebook routes to brdysch-cards for teachers and students, and exposes internal user boards", async () => {
     const owner = idMock.create("vocab-owner@example.com", "Vocab Owner");
     const student = idMock.create("vocab-student@example.com", "Vocab Student");
     const boardRes = await app.inject({
@@ -1583,16 +1583,6 @@ describe("server app", () => {
       payload: { email: "vocab-student@example.com", role: "student" },
     });
 
-    const elRes = await app.inject({
-      method: "POST",
-      url: `/api/boards/${boardId}/elements/batch`,
-      headers: { cookie: owner.cookie },
-      payload: {
-        elements: [{ id: "vocab-el-1", kind: "vocab", x: 0, y: 0, w: 380, h: 380, z: 1, data: { title: "Words", syncRev: 0 } }],
-      },
-    });
-    expect(elRes.statusCode).toBe(201);
-
     const { config } = await import("./lib/config");
     const mutableCfg = config as { cardsServiceUrl: string };
     const prevCardsUrl = mutableCfg.cardsServiceUrl;
@@ -1600,15 +1590,20 @@ describe("server app", () => {
 
     const fetchSpy = vi.spyOn(globalThis, "fetch").mockImplementation(async (input) => {
       const url = typeof input === "string" ? input : input.toString();
-      if (url.endsWith("/internal/board-decks/ensure")) {
+      if (url.includes("/notebook?")) {
         return new Response(
           JSON.stringify({
-            deck: { id: "deck-1", title: "Words", recipientMode: "all_students", cardCount: 0, updatedAt: 1 },
-            cards: [],
-            recipients: [
-              { userId: owner.id, name: "Vocab Owner", email: "vocab-owner@example.com", avatarUrl: null, boardRole: "teacher", source: "manual", included: false },
-              { userId: student.id, name: "Vocab Student", email: "vocab-student@example.com", avatarUrl: null, boardRole: "student", source: "auto_student", included: true },
+            decks: [
+              { id: "deck-1", kind: "board", ownerId: owner.id, title: "Vocabulary", language: "en-US", boardId, boardTitle: "Vocab Board", recipientMode: "all_students", canEdit: true, cardCount: 0, updatedAt: 1 },
             ],
+            activeDeck: {
+              deck: { id: "deck-1", kind: "board", ownerId: owner.id, title: "Vocabulary", language: "en-US", boardId, boardTitle: "Vocab Board", recipientMode: "all_students", canEdit: true, cardCount: 0, updatedAt: 1 },
+              cards: [],
+              recipients: [
+                { userId: owner.id, name: "Vocab Owner", email: "vocab-owner@example.com", avatarUrl: null, boardRole: "teacher", source: "manual", included: false },
+                { userId: student.id, name: "Vocab Student", email: "vocab-student@example.com", avatarUrl: null, boardRole: "student", source: "auto_student", included: true },
+              ],
+            },
           }),
           { status: 200, headers: { "content-type": "application/json" } },
         );
@@ -1616,7 +1611,7 @@ describe("server app", () => {
       if (url.endsWith("/cards")) {
         return new Response(
           JSON.stringify({
-            card: { id: "c-1", deckId: "deck-1", front: "apple", back: "яблоко", example: "", createdBy: owner.id, position: 0, createdAt: 1, updatedAt: 1 },
+            card: { id: "c-1", deckId: "deck-1", front: "apple", back: "яблоко", example: "", createdBy: student.id, position: 0, createdAt: 1, updatedAt: 1 },
           }),
           { status: 201, headers: { "content-type": "application/json" } },
         );
@@ -1625,31 +1620,20 @@ describe("server app", () => {
     });
 
     try {
-      const studentGet = await app.inject({
+      const studentNb = await app.inject({
         method: "GET",
-        url: `/api/boards/${boardId}/widgets/vocab-el-1/vocab`,
+        url: `/api/boards/${boardId}/notebook`,
         headers: { cookie: student.cookie },
       });
-      expect(studentGet.statusCode).toBe(200);
-      expect(studentGet.json().canManage).toBe(false);
+      expect(studentNb.statusCode).toBe(200);
 
       const studentAdd = await app.inject({
         method: "POST",
-        url: `/api/boards/${boardId}/widgets/vocab-el-1/vocab/cards`,
+        url: `/api/boards/${boardId}/notebook/decks/deck-1/cards`,
         headers: { cookie: student.cookie },
-        payload: { front: "test", back: "тест" },
-      });
-      expect(studentAdd.statusCode).toBe(403);
-
-      ioBridge.notifyElementUpdated.mockClear();
-      const teacherAdd = await app.inject({
-        method: "POST",
-        url: `/api/boards/${boardId}/widgets/vocab-el-1/vocab/cards`,
-        headers: { cookie: owner.cookie },
         payload: { front: "apple", back: "яблоко" },
       });
-      expect(teacherAdd.statusCode).toBe(201);
-      expect(ioBridge.notifyElementUpdated).toHaveBeenCalledTimes(1);
+      expect(studentAdd.statusCode).toBe(201);
 
       const userBoards = await app.inject({
         method: "GET",

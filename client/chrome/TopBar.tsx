@@ -1,5 +1,5 @@
 import { can } from "@shared/permissions";
-import { Share2 } from "lucide-react";
+import { BookOpen, Share2 } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
 import { renameBoard } from "@/api/boards";
 import { describeApiError } from "@/api/client";
@@ -21,6 +21,8 @@ export function TopBar() {
   const connection = useBoardStore((s) => s.connection);
   const pushToast = useUiStore((s) => s.pushToast);
   const setShareDialogOpen = useUiStore((s) => s.setShareDialogOpen);
+  const vocabNotebookOpen = useUiStore((s) => s.vocabNotebookOpen);
+  const toggleVocabNotebook = useUiStore((s) => s.toggleVocabNotebook);
   const [editing, setEditing] = useState(false);
   const [draft, setDraft] = useState("");
   const [saving, setSaving] = useState(false);
@@ -103,6 +105,20 @@ export function TopBar() {
       )}
 
       <div className="ml-auto flex items-center gap-2">
+        <button
+          type="button"
+          onClick={toggleVocabNotebook}
+          title="Vocabulary notebook"
+          aria-label="Vocabulary notebook"
+          aria-pressed={vocabNotebookOpen}
+          className={
+            vocabNotebookOpen
+              ? "inline-flex h-8 w-8 cursor-pointer items-center justify-center rounded border border-accent/40 bg-accent-soft text-accent-ink shadow-xs"
+              : "inline-flex h-8 w-8 cursor-pointer items-center justify-center rounded border border-line bg-surface text-ink-soft shadow-xs hover:bg-surface-muted hover:text-ink"
+          }
+        >
+          <BookOpen size={15} aria-hidden="true" />
+        </button>
         <PresenceAvatars max={3} />
         <span
           role="status"

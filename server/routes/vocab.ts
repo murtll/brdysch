@@ -2,170 +2,187 @@ import { Type } from "@fastify/type-provider-typebox";
 import type { FastifyInstance } from "fastify";
 import { can } from "../../shared/permissions";
 import { requireUser } from "../auth/session";
-import { listBoardsForUser } from "../db/boards";
-import { findBoardElementAccess } from "../db/elements";
+import { findBoardAccess, listBoardsForUser } from "../db/boards";
 import { listMemberRows } from "../db/members";
 import {
-  addCardsBoardDeckCard,
-  deleteCardsBoardDeckCard,
-  ensureCardsBoardDeck,
-  updateCardsBoardDeckCard,
-  updateCardsBoardDeckSettings,
+  addNotebookCard,
+  createNotebookDeck,
+  deleteNotebookCard,
+  deleteNotebookDeck,
+  getNotebookDeck,
+  listBoardNotebook,
+  updateNotebookCard,
+  updateNotebookDeckSettings,
 } from "../lib/cardsClient";
 import { config } from "../lib/config";
 import { ApiError } from "../lib/errors";
-import { bumpVocabSyncRev } from "../services/elements";
-import { BoardWidgetParams, UserIdParams } from "./schemas";
+import { BoardParams, UserIdParams } from "./schemas";
 
-const BoardWidgetCardParams = Type.Object({
+const NotebookDeckParams = Type.Object({
   boardId: Type.String({ minLength: 1 }),
-  elementId: Type.String({ minLength: 1 }),
+  deckId: Type.String({ minLength: 1 }),
+});
+
+const NotebookDeckCardParams = Type.Object({
+  boardId: Type.String({ minLength: 1 }),
+  deckId: Type.String({ minLength: 1 }),
   cardId: Type.String({ minLength: 1 }),
 });
 
-const AddVocabCardBody = Type.Object({
+const CreateNotebookDeckBody = Type.Object({
+  title: Type.String({ minLength: 1, maxLength: 120 }),
+  language: Type.Optional(Type.String({ minLength: 2, maxLength: 20 })),
+});
+
+const AddCardBody = Type.Object({
   front: Type.String({ minLength: 1, maxLength: 500 }),
   back: Type.String({ minLength: 1, maxLength: 500 }),
   example: Type.Optional(Type.String({ maxLength: 1000 })),
 });
 
-const UpdateVocabCardBody = Type.Object({
+const UpdateCardBody = Type.Object({
   front: Type.Optional(Type.String({ minLength: 1, maxLength: 500 })),
   back: Type.Optional(Type.String({ minLength: 1, maxLength: 500 })),
   example: Type.Optional(Type.String({ maxLength: 1000 })),
 });
 
-const UpdateVocabSettingsBody = Type.Object({
+const UpdateDeckSettingsBody = Type.Object({
   title: Type.Optional(Type.String({ minLength: 1, maxLength: 120 })),
   language: Type.Optional(Type.String({ minLength: 2, maxLength: 20 })),
   recipientMode: Type.Optional(Type.Union([Type.Literal("all_students"), Type.Literal("custom")])),
   selectedUserIds: Type.Optional(Type.Array(Type.String({ minLength: 1 }), { maxItems: 500 })),
 });
 
-async function requireVocabContext(boardId: string, elementId: string, userId: string, requireManage: boolean) {
-  const access = await findBoardElementAccess({ boardId, elementId, userId });
+async function requireBoardMembership(boardId: string, userId: string) {
+  const access = await findBoardAccess(boardId, userId);
   if (!access) throw new ApiError("not_found");
-  if (!can(access.role, "board:read")) throw new ApiError("forbidden");
-  if (requireManage && !can(access.role, "widget:control")) throw new ApiError("forbidden");
-  const el = access.element;
-  if (!el || el.deleted || el.kind !== "vocab") throw new ApiError("not_found");
-  return { board: access.board, role: access.role!, element: el };
+  if (!can(access.role, "board:read") || access.role === null) throw new ApiError("forbidden");
+  return { board: access.board, role: access.role };
 }
 
 export async function vocabRoutes(app: FastifyInstance): Promise<void> {
-  app.get(
-    "/boards/:boardId/widgets/:elementId/vocab",
-    { schema: { params: BoardWidgetParams } },
+  app.get("/boards/:boardId/notebook", { schema: { params: BoardParams } }, async (request, reply) => {
+    const user = await requireUser(request, reply);
+    const { boardId } = request.params as { boardId: string };
+    const { board, role } = await requireBoardMembership(boardId, user.id);
+    const members = await listMemberRows(boardId);
+    return listBoardNotebook({
+      boardId,
+      userId: user.id,
+      role,
+      boardTitle: board.title,
+      members: members.map((m) => ({ userId: m.userId, role: m.role })),
+    });
+  });
+
+  app.post(
+    "/boards/:boardId/notebook/decks",
+    { schema: { params: BoardParams, body: CreateNotebookDeckBody } },
     async (request, reply) => {
       const user = await requireUser(request, reply);
-      const { boardId, elementId } = request.params as { boardId: string; elementId: string };
-      const { board, role, element } = await requireVocabContext(boardId, elementId, user.id, false);
+      const { boardId } = request.params as { boardId: string };
+      const { board, role } = await requireBoardMembership(boardId, user.id);
       const members = await listMemberRows(boardId);
-      const payload = await ensureCardsBoardDeck({
+      const body = request.body as { title: string; language?: string };
+      const created = await createNotebookDeck({
         boardId,
-        widgetElementId: elementId,
-        title: element.data.title || "Vocabulary",
+        userId: user.id,
+        role,
+        title: body.title,
         boardTitle: board.title,
-        createdBy: element.createdBy,
+        language: body.language,
         members: members.map((m) => ({ userId: m.userId, role: m.role })),
       });
-      return { ...payload, canManage: can(role, "widget:control") };
+      return reply.code(201).send(created);
     },
   );
 
+  app.get("/boards/:boardId/notebook/decks/:deckId", { schema: { params: NotebookDeckParams } }, async (request, reply) => {
+    const user = await requireUser(request, reply);
+    const { boardId, deckId } = request.params as { boardId: string; deckId: string };
+    const { role } = await requireBoardMembership(boardId, user.id);
+    const members = await listMemberRows(boardId);
+    return getNotebookDeck({
+      boardId,
+      deckId,
+      userId: user.id,
+      role,
+      members: members.map((m) => ({ userId: m.userId, role: m.role })),
+    });
+  });
+
   app.post(
-    "/boards/:boardId/widgets/:elementId/vocab/cards",
-    { schema: { params: BoardWidgetParams, body: AddVocabCardBody } },
+    "/boards/:boardId/notebook/decks/:deckId/cards",
+    { schema: { params: NotebookDeckParams, body: AddCardBody } },
     async (request, reply) => {
       const user = await requireUser(request, reply);
-      const { boardId, elementId } = request.params as { boardId: string; elementId: string };
-      const { board, element } = await requireVocabContext(boardId, elementId, user.id, true);
-      const members = await listMemberRows(boardId);
-      await ensureCardsBoardDeck({
-        boardId,
-        widgetElementId: elementId,
-        title: element.data.title || "Vocabulary",
-        boardTitle: board.title,
-        createdBy: element.createdBy,
-        members: members.map((m) => ({ userId: m.userId, role: m.role })),
-      });
+      const { boardId, deckId } = request.params as { boardId: string; deckId: string };
+      const { role } = await requireBoardMembership(boardId, user.id);
       const body = request.body as { front: string; back: string; example?: string };
-      const created = await addCardsBoardDeckCard({
-        boardId,
-        widgetElementId: elementId,
-        actorId: user.id,
-        ...body,
-      });
-      await bumpVocabSyncRev(boardId, elementId);
+      const created = await addNotebookCard({ boardId, deckId, userId: user.id, role, ...body });
       return reply.code(201).send(created);
     },
   );
 
   app.patch(
-    "/boards/:boardId/widgets/:elementId/vocab/cards/:cardId",
-    { schema: { params: BoardWidgetCardParams, body: UpdateVocabCardBody } },
+    "/boards/:boardId/notebook/decks/:deckId/cards/:cardId",
+    { schema: { params: NotebookDeckCardParams, body: UpdateCardBody } },
     async (request, reply) => {
       const user = await requireUser(request, reply);
-      const { boardId, elementId, cardId } = request.params as {
-        boardId: string;
-        elementId: string;
-        cardId: string;
-      };
-      await requireVocabContext(boardId, elementId, user.id, true);
+      const { boardId, deckId, cardId } = request.params as { boardId: string; deckId: string; cardId: string };
+      const { role } = await requireBoardMembership(boardId, user.id);
       const body = request.body as { front?: string; back?: string; example?: string };
-      const updated = await updateCardsBoardDeckCard({ boardId, widgetElementId: elementId, cardId, ...body });
-      await bumpVocabSyncRev(boardId, elementId);
-      return updated;
+      return updateNotebookCard({ boardId, deckId, cardId, userId: user.id, role, ...body });
     },
   );
 
   app.delete(
-    "/boards/:boardId/widgets/:elementId/vocab/cards/:cardId",
-    { schema: { params: BoardWidgetCardParams } },
+    "/boards/:boardId/notebook/decks/:deckId/cards/:cardId",
+    { schema: { params: NotebookDeckCardParams } },
     async (request, reply) => {
       const user = await requireUser(request, reply);
-      const { boardId, elementId, cardId } = request.params as {
-        boardId: string;
-        elementId: string;
-        cardId: string;
-      };
-      await requireVocabContext(boardId, elementId, user.id, true);
-      await deleteCardsBoardDeckCard({ boardId, widgetElementId: elementId, cardId });
-      await bumpVocabSyncRev(boardId, elementId);
+      const { boardId, deckId, cardId } = request.params as { boardId: string; deckId: string; cardId: string };
+      const { role } = await requireBoardMembership(boardId, user.id);
+      await deleteNotebookCard({ boardId, deckId, cardId, userId: user.id, role });
       return reply.code(204).send();
     },
   );
 
   app.patch(
-    "/boards/:boardId/widgets/:elementId/vocab/settings",
-    { schema: { params: BoardWidgetParams, body: UpdateVocabSettingsBody } },
+    "/boards/:boardId/notebook/decks/:deckId/settings",
+    { schema: { params: NotebookDeckParams, body: UpdateDeckSettingsBody } },
     async (request, reply) => {
       const user = await requireUser(request, reply);
-      const { boardId, elementId } = request.params as { boardId: string; elementId: string };
-      const { board, element } = await requireVocabContext(boardId, elementId, user.id, true);
+      const { boardId, deckId } = request.params as { boardId: string; deckId: string };
+      const { board, role } = await requireBoardMembership(boardId, user.id);
       const members = await listMemberRows(boardId);
-      await ensureCardsBoardDeck({
-        boardId,
-        widgetElementId: elementId,
-        title: element.data.title || "Vocabulary",
-        boardTitle: board.title,
-        createdBy: element.createdBy,
-        members: members.map((m) => ({ userId: m.userId, role: m.role })),
-      });
       const body = request.body as {
         title?: string;
         language?: string;
         recipientMode?: "all_students" | "custom";
         selectedUserIds?: string[];
       };
-      const updated = await updateCardsBoardDeckSettings({
+      return updateNotebookDeckSettings({
         boardId,
-        widgetElementId: elementId,
+        deckId,
+        userId: user.id,
+        role,
+        boardTitle: board.title,
         ...body,
         members: members.map((m) => ({ userId: m.userId, role: m.role })),
       });
-      await bumpVocabSyncRev(boardId, elementId, body.title);
-      return { ...updated, canManage: true };
+    },
+  );
+
+  app.delete(
+    "/boards/:boardId/notebook/decks/:deckId",
+    { schema: { params: NotebookDeckParams } },
+    async (request, reply) => {
+      const user = await requireUser(request, reply);
+      const { boardId, deckId } = request.params as { boardId: string; deckId: string };
+      const { role } = await requireBoardMembership(boardId, user.id);
+      await deleteNotebookDeck({ boardId, deckId, userId: user.id, role });
+      return reply.code(204).send();
     },
   );
 }
