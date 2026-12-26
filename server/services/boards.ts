@@ -1,3 +1,4 @@
+import { notifyCardsBoardDeleted } from "../lib/cardsClient";
 import { normalizeBoardBackground } from "../../shared/background";
 import { can } from "../../shared/permissions";
 import type { Board, BoardBackground, BoardSummary, Element, MemberSummary, Role, Upload } from "../../shared/types";
@@ -132,6 +133,7 @@ export async function deleteBoard(userId: string, boardId: string): Promise<{ ok
   if (!can(await getMemberRole(boardId, userId), "board:delete")) return fail("forbidden");
   const deleted = await softDeleteBoardRecord(boardId, Date.now());
   if (!deleted) return fail("not_found");
+  void notifyCardsBoardDeleted(boardId);
   return { ok: true };
 }
 
@@ -162,6 +164,8 @@ function resetWidgetForCopy(element: Element): Record<string, unknown> {
       return { ...data, phase: defaults["phase"], currentIndex: 0, round: 0 };
     case "flashcards":
       return { ...data, index: 0, flipped: false };
+    case "vocab":
+      return { ...data, syncRev: 0 };
     case "wheel":
       return { ...data, spinId: "", spinAt: 0, rotationDeg: 0, resultIndex: null };
     case "matching":

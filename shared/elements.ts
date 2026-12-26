@@ -21,6 +21,7 @@ export const MIN_SIZE: Record<ElementKind, { w: number; h: number }> = {
   scramble: { w: 380, h: 260 },
   "fill-gaps": { w: 420, h: 260 },
   timer: { w: 240, h: 140 },
+  vocab: { w: 340, h: 320 },
 };
 
 // arrow/freehand start at their points' bounding box; the degenerate default is the minimum.
@@ -40,6 +41,7 @@ export const DEFAULT_SIZE: Record<ElementKind, { w: number; h: number }> = {
   scramble: { w: 400, h: 300 },
   "fill-gaps": { w: 460, h: 300 },
   timer: { w: 260, h: 160 },
+  vocab: { w: 380, h: 380 },
 };
 
 const IMAGE_DEFAULT_WIDTH = 320;

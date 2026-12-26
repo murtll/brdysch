@@ -19,6 +19,7 @@ import { inviteRoutes } from "./routes/invites";
 import { memberRoutes } from "./routes/members";
 import { uploadAssetRoutes, uploadRoutes } from "./routes/uploads";
 import { widgetRoutes } from "./routes/widgets";
+import { internalBoardRoutes, vocabRoutes } from "./routes/vocab";
 
 const JSON_BODY_LIMIT = 16 * 1024 * 1024;
 
@@ -125,6 +126,7 @@ export async function buildApp(): Promise<FastifyInstance> {
       await api.register(inviteRoutes);
       await api.register(uploadRoutes);
       await api.register(widgetRoutes);
+      await api.register(vocabRoutes);
     },
     { prefix: "/api" },
   );
@@ -132,6 +134,7 @@ export async function buildApp(): Promise<FastifyInstance> {
   await app.register(uploadAssetRoutes);
   await app.register(avatarAssetRoutes);
   await app.register(internalAccountRoutes);
+  await app.register(internalBoardRoutes);
 
   return app;
 }

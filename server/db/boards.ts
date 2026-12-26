@@ -175,3 +175,16 @@ export async function listBoardSummaries(userId: string, conn: Db = db): Promise
     updatedAt: Number(row.updated_at),
   }));
 }
+
+export async function listBoardsForUser(
+  userId: string,
+  conn: Db = db,
+): Promise<Array<{ boardId: string; role: Role; title: string }>> {
+  const rows = await conn
+    .selectFrom("boards as b")
+    .innerJoin("board_members as m", (join) => join.onRef("m.board_id", "=", "b.id").on("m.user_id", "=", userId))
+    .select(["b.id as board_id", "m.role as role", "b.title as title"])
+    .where("b.deleted_at", "is", null)
+    .execute();
+  return rows.map((r) => ({ boardId: r.board_id, role: r.role, title: r.title }));
+}

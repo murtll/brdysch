@@ -143,9 +143,10 @@ export type ElementKind =
   | "matching"
   | "scramble"
   | "fill-gaps"
-  | "timer";
+  | "timer"
+  | "vocab";
 
-export type WidgetKind = "quiz" | "flashcards" | "wheel" | "matching" | "scramble" | "fill-gaps" | "timer";
+export type WidgetKind = "quiz" | "flashcards" | "wheel" | "matching" | "scramble" | "fill-gaps" | "timer" | "vocab";
 
 export interface ElementBase {
   id: Id;
@@ -386,6 +387,11 @@ export interface FillGapsData {
   round?: number;
 }
 
+export interface VocabData {
+  title: string;
+  syncRev: number;
+}
+
 export interface TimerData {
   title: string;
   /** Absent on older elements, which are countdown timers. */
@@ -425,6 +431,10 @@ export interface TimerElement extends ElementBase {
   kind: "timer";
   data: TimerData;
 }
+export interface VocabElement extends ElementBase {
+  kind: "vocab";
+  data: VocabData;
+}
 
 export type WidgetElement =
   | QuizElement
@@ -433,7 +443,8 @@ export type WidgetElement =
   | MatchingElement
   | ScrambleElement
   | FillGapsElement
-  | TimerElement;
+  | TimerElement
+  | VocabElement;
 
 export type Element =
   | StickyElement
@@ -484,7 +495,9 @@ export type WidgetAction =
   | { type: "timer.pause" }
   | { type: "timer.reset" }
   | { type: "timer.setDuration"; durationSec: number }
-  | { type: "timer.setMode"; mode: "timer" | "stopwatch" };
+  | { type: "timer.setMode"; mode: "timer" | "stopwatch" }
+  | { type: "vocab.reset" }
+  | { type: "vocab.setTitle"; title: string };
 
 export type WidgetResponsePayload =
   | { kind: "quiz"; answers: { questionId: Id; choiceIndex: number }[] }
