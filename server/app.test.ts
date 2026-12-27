@@ -438,9 +438,19 @@ describe("server app", () => {
       payload: { role: "student" },
     });
     expect(created.statusCode).toBe(201);
-    const invite = created.json() as { invite: { role: string; maxUses: number }; token: string; url: string };
+    const invite = created.json() as { invite: { id: string; role: string; maxUses: number }; token: string; url: string };
     expect(invite.invite).toMatchObject({ role: "student", maxUses: 50 });
     expect(invite.url).toContain(`/invite/${invite.token}`);
+
+    const listed = await app.inject({
+      method: "GET",
+      url: `/api/boards/${state.boardId}/invites`,
+      headers: { cookie: state.ownerCookie },
+    });
+    expect(listed.statusCode).toBe(200);
+    const listedBody = listed.json() as { invites: { id: string; url?: string }[] };
+    const listedInvite = listedBody.invites.find((entry) => entry.id === invite.invite.id);
+    expect(listedInvite?.url).toContain(`/invite/${invite.token}`);
 
     const preview = await app.inject({ method: "GET", url: `/api/invites/${invite.token}` });
     expect(preview.statusCode).toBe(200);
@@ -1142,6 +1152,30 @@ describe("server app", () => {
       data: { uploadId: "u1", url: "/uploads/u1.png", naturalW: 100, naturalH: 80, alt: "", crop: { x: 0.5, y: 0, width: 0.6, height: 1 } },
     });
     expect(badCrop.statusCode).toBe(400);
+
+    const shapeCrop = await post({
+      ...base,
+      id: "import-shape-crop",
+      kind: "image",
+      x: 0,
+      y: 0,
+      w: 100,
+      h: 100,
+      data: { uploadId: "u1", url: "/uploads/u1.png", naturalW: 100, naturalH: 80, alt: "", crop: { x: 0.1, y: 0, width: 0.8, height: 1, shape: "circle" } },
+    });
+    expect(shapeCrop.statusCode).toBe(201);
+
+    const badCropShape = await post({
+      ...base,
+      id: "import-bad-crop-shape",
+      kind: "image",
+      x: 0,
+      y: 0,
+      w: 100,
+      h: 100,
+      data: { uploadId: "u1", url: "/uploads/u1.png", naturalW: 100, naturalH: 80, alt: "", crop: { x: 0, y: 0, width: 1, height: 1, shape: "star" } },
+    });
+    expect(badCropShape.statusCode).toBe(400);
 
     const validText = await post({
       ...base,

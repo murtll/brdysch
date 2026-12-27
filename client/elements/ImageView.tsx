@@ -1,9 +1,11 @@
 import { useState } from "react";
+import { imageClipPath, isImageCropped } from "@shared/imageCrop";
 import type { ImageElement } from "@shared/types";
 
-export function ImageView({ element }: { element: ImageElement }) {
+export function ImageView({ element, editing }: { element: ImageElement; editing?: boolean }) {
   const { url, alt, crop } = element.data;
   const [loaded, setLoaded] = useState(false);
+  if (editing) return null;
   if (!url) {
     return (
       <div className="flex h-full w-full items-center justify-center rounded-md border border-dashed border-line-strong bg-surface-sunken text-xs text-ink-faint">
@@ -20,12 +22,13 @@ export function ImageView({ element }: { element: ImageElement }) {
       <span className="h-5 w-5 animate-spin rounded-pill border-2 border-line-strong border-t-blue-500" />
     </div>
   );
-  if (crop && (crop.x > 0 || crop.y > 0 || crop.width < 1 || crop.height < 1)) {
+  if (crop && isImageCropped(crop)) {
     // The element box is the visible region; the full image is offset and scaled behind it.
     const fullWidth = element.w / Math.max(0.001, crop.width);
     const fullHeight = element.h / Math.max(0.001, crop.height);
+    const clipPath = imageClipPath(crop.shape);
     return (
-      <div className="relative h-full w-full overflow-hidden">
+      <div className="relative h-full w-full overflow-hidden" style={clipPath ? { clipPath } : undefined}>
         <img
           src={url}
           alt={alt}

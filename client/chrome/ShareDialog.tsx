@@ -41,8 +41,6 @@ export function ShareDialog() {
   const [memberRole, setMemberRole] = useState<InviteRole>("student");
   const [inviteRole, setInviteRole] = useState<InviteRole>("student");
   const [inviteHours, setInviteHours] = useState<number | null>(null);
-  const [inviteUrl, setInviteUrl] = useState<string | null>(null);
-  // Tokens are hashed at rest, so only links created in this session can be copied again.
   const [linkUrls, setLinkUrls] = useState<Record<string, string>>({});
 
   const roles = assignableRoles();
@@ -65,7 +63,6 @@ export function ShareDialog() {
     if (!open || !boardId) return;
     setMembers(null);
     setInvites(null);
-    setInviteUrl(null);
     setActionError(null);
     setMemberEmail("");
     void refresh();
@@ -122,7 +119,6 @@ export function ShareDialog() {
         ...(inviteHours === null ? {} : { expiresInHours: inviteHours }),
       });
       const url = new URL(created.url, window.location.origin).toString();
-      setInviteUrl(url);
       setLinkUrls((previous) => ({ ...previous, [created.invite.id]: url }));
       await refresh();
     } catch (err) {
@@ -149,7 +145,7 @@ export function ShareDialog() {
   };
 
   const activeInvites = (invites ?? []).filter((invite) => {
-    if (invite.revoked) return false;
+    if (invite.revoked || invite.uses >= invite.maxUses) return false;
     return invite.expiresAt === null || invite.expiresAt > Date.now();
   });
 
@@ -304,15 +300,6 @@ export function ShareDialog() {
           </Button>
         </div>
 
-        {inviteUrl ? (
-          <div className="mt-2 flex items-center gap-2">
-            <Input readOnly value={inviteUrl} aria-label="Invite link" onFocus={(event) => event.target.select()} />
-            <Button size="icon" aria-label="Copy invite link" onClick={() => void copyLink(inviteUrl)}>
-              <Copy size={14} />
-            </Button>
-          </div>
-        ) : null}
-
         {invites === null ? (
           <div className="mt-3 flex h-8 items-center gap-2 text-[13px] text-ink-muted">
             <Spinner size={13} /> Loading links…
@@ -320,35 +307,56 @@ export function ShareDialog() {
         ) : activeInvites.length === 0 ? (
           <p className="mt-3 text-[12px] text-ink-muted">No active invite links.</p>
         ) : (
-          <ul className="mt-3 flex flex-col divide-y divide-line">
-            {activeInvites.map((invite) => (
-              <li key={invite.id} className="flex items-center gap-2 py-2 text-[12px]">
-                <span className="rounded-pill bg-surface-muted px-2 py-0.5 font-medium text-ink-soft">
-                  {ROLE_LABEL[invite.role]}
-                </span>
-                <span className="text-ink-muted">
-                  {invite.uses}/{invite.maxUses} used
-                </span>
-                <span className="text-ink-muted">·</span>
-                <span className="text-ink-muted">Expires {formatExpiry(invite.expiresAt)}</span>
-                <span className="ml-auto flex items-center gap-1">
-                  {linkUrls[invite.id] ? (
-                    <Button
-                      size="icon"
-                      variant="ghost"
-                      aria-label="Copy link"
-                      onClick={() => void copyLink(linkUrls[invite.id] ?? "")}
-                    >
-                      <Copy size={13} />
-                    </Button>
-                  ) : null}
-                  <Button size="sm" variant="ghost" onClick={() => void revoke(invite.id)}>
-                    Revoke
-                  </Button>
-                </span>
-              </li>
-            ))}
-          </ul>
+          <div className="mt-4">
+            <h4 className="mb-1.5 text-[11px] font-semibold uppercase tracking-wide text-ink-muted">
+              Active invite links
+            </h4>
+            <ul className="flex flex-col divide-y divide-line">
+              {activeInvites.map((invite) => {
+                const url = invite.url
+                  ? new URL(invite.url, window.location.origin).toString()
+                  : (linkUrls[invite.id] ?? null);
+                return (
+                  <li key={invite.id} className="flex flex-col gap-1.5 py-2.5 text-[12px]">
+                    <div className="flex items-center gap-2">
+                      <span className="rounded-sm bg-surface-muted px-2 py-0.5 font-medium text-ink-soft">
+                        {ROLE_LABEL[invite.role]}
+                      </span>
+                      {invite.email ? <span className="truncate text-ink-soft">{invite.email}</span> : null}
+                      <span className="text-ink-muted">
+                        {invite.uses}/{invite.maxUses} used
+                      </span>
+                      <span className="text-ink-muted">·</span>
+                      <span className="text-ink-muted">Expires {formatExpiry(invite.expiresAt)}</span>
+                      <span className="ml-auto flex items-center gap-1">
+                        <Button size="sm" variant="ghost" onClick={() => void revoke(invite.id)}>
+                          Revoke
+                        </Button>
+                      </span>
+                    </div>
+                    {url ? (
+                      <div className="flex items-center gap-2">
+                        <Input
+                          readOnly
+                          value={url}
+                          aria-label={`${ROLE_LABEL[invite.role]} invite link`}
+                          onFocus={(event) => event.target.select()}
+                        />
+                        <Button
+                          size="sm"
+                          icon={<Copy size={13} />}
+                          aria-label={`Copy ${ROLE_LABEL[invite.role].toLowerCase()} invite link`}
+                          onClick={() => void copyLink(url)}
+                        >
+                          Copy
+                        </Button>
+                      </div>
+                    ) : null}
+                  </li>
+                );
+              })}
+            </ul>
+          </div>
         )}
       </section>
     </Modal>

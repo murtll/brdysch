@@ -254,6 +254,147 @@ export function groupRichTextBlocks(value: RichTextValue): RichTextBlock[] {
   return blocks;
 }
 
+
+function lineStarts(text: string): number[] {
+  const starts = [0];
+  for (let i = 0; i < text.length; i += 1) {
+    if (text[i] === "\n") starts.push(i + 1);
+  }
+  return starts;
+}
+
+function lineIndexAt(starts: readonly number[], offset: number): number {
+  let lo = 0;
+  let hi = starts.length - 1;
+  while (lo <= hi) {
+    const mid = (lo + hi) >> 1;
+    if ((starts[mid] ?? 0) <= offset) lo = mid + 1;
+    else hi = mid - 1;
+  }
+  return Math.max(0, hi);
+}
+
+/**
+ * Re-anchors `marks` and `lists` when plain `text` is edited outside the WYSIWYG editor
+ * (e.g. prepending text in the Inspector), preventing style ranges from sliding onto wrong characters.
+ */
+export function rebaseRichText(value: RichTextValue, nextText: string): RichTextValue {
+  const prevText = value.text;
+  const prevMarks = normalizeMarks(prevText, value.marks);
+  const prevLists = normalizeLists(prevText, value.lists);
+  if (nextText === prevText) {
+    return prevLists.length > 0 ? { text: prevText, marks: prevMarks, lists: prevLists } : { text: prevText, marks: prevMarks };
+  }
+  if (nextText.length === 0) {
+    const lists = prevLists.filter((item) => item.line === 0);
+    return lists.length > 0 ? { text: "", marks: [], lists } : { text: "", marks: [] };
+  }
+
+  let prefix = 0;
+  const minLen = Math.min(prevText.length, nextText.length);
+  while (prefix < minLen && prevText[prefix] === nextText[prefix]) prefix += 1;
+  let suffix = 0;
+  while (
+    suffix < minLen - prefix &&
+    prevText[prevText.length - 1 - suffix] === nextText[nextText.length - 1 - suffix]
+  ) {
+    suffix += 1;
+  }
+
+  const editStart = prefix;
+  const prevEditEnd = prevText.length - suffix;
+  const nextEditEnd = nextText.length - suffix;
+  const delta = nextText.length - prevText.length;
+
+  const mapStart = (pos: number): number => {
+    if (pos <= editStart) return pos;
+    if (pos >= prevEditEnd) return pos + delta;
+    return nextEditEnd;
+  };
+  const mapEnd = (pos: number): number => {
+    if (pos <= editStart) return pos;
+    if (pos >= prevEditEnd) return pos + delta;
+    return editStart;
+  };
+
+  const rebasedMarks: TextMark[] = [];
+  for (const mark of prevMarks) {
+    if (prevText.length > 0 && mark.start === 0 && mark.end === prevText.length) {
+      rebasedMarks.push({ ...mark, start: 0, end: nextText.length });
+      continue;
+    }
+    let start: number;
+    let end: number;
+    if (editStart === prevEditEnd) {
+      if (mark.end <= editStart) {
+        start = mark.start;
+        end = mark.end;
+      } else if (mark.start >= editStart) {
+        start = mark.start + delta;
+        end = mark.end + delta;
+      } else {
+        start = mark.start;
+        end = mark.end + delta;
+      }
+    } else {
+      start = mapStart(mark.start);
+      end = mapEnd(mark.end);
+    }
+    if (end > start) rebasedMarks.push({ ...mark, start, end });
+  }
+  const marks = normalizeMarks(nextText, rebasedMarks);
+
+  let lists: TextListItem[] = [];
+  if (prevLists.length > 0) {
+    const wholeBullet = hasWholeTextList({ text: prevText, marks: prevMarks, lists: prevLists }, "bullet");
+    const wholeOrdered = hasWholeTextList({ text: prevText, marks: prevMarks, lists: prevLists }, "ordered");
+    if (wholeBullet || wholeOrdered) {
+      const type: TextListType = wholeOrdered ? "ordered" : "bullet";
+      lists = nextText.split("\n").map((_, line) => ({ line, type }));
+    } else {
+      const prevStarts = lineStarts(prevText);
+      const nextStarts = lineStarts(nextText);
+      const lineDelta = nextStarts.length - prevStarts.length;
+      const firstEditedLine = lineIndexAt(prevStarts, editStart);
+      const lastEditedLine = lineIndexAt(
+        prevStarts,
+        Math.max(editStart, prevEditEnd - (prevEditEnd > editStart ? 1 : 0)),
+      );
+      const nextFirstLine = lineIndexAt(nextStarts, editStart);
+      const nextLastLine = lineIndexAt(
+        nextStarts,
+        Math.max(editStart, nextEditEnd - (nextEditEnd > editStart ? 1 : 0)),
+      );
+      const byLine = new Map<number, TextListType>();
+      for (const item of prevLists) {
+        if (item.line < firstEditedLine) {
+          byLine.set(item.line, item.type);
+        } else if (item.line > lastEditedLine) {
+          const shifted = item.line + lineDelta;
+          if (shifted >= 0 && shifted < nextStarts.length) byLine.set(shifted, item.type);
+        } else if (
+          editStart === prevEditEnd &&
+          editStart === (prevStarts[item.line] ?? 0) &&
+          nextText.slice(editStart, nextEditEnd).endsWith("\n")
+        ) {
+          const shifted = item.line + lineDelta;
+          if (shifted >= 0 && shifted < nextStarts.length) byLine.set(shifted, item.type);
+        } else {
+          for (let l = nextFirstLine; l <= nextLastLine; l += 1) {
+            if (!byLine.has(l)) byLine.set(l, item.type);
+          }
+        }
+      }
+      lists = normalizeLists(
+        nextText,
+        [...byLine.entries()].map(([line, type]) => ({ line, type })),
+      );
+    }
+  }
+
+  return lists.length > 0 ? { text: nextText, marks, lists } : { text: nextText, marks };
+}
+
 /** Reads element data: explicit marks win; legacy markdown markup (if any) is converted once. */
 export function readRichText(data: { text?: unknown; marks?: unknown; lists?: unknown }): RichTextValue {
   const text = typeof data.text === "string" ? data.text : "";

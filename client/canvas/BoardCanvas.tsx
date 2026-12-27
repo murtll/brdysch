@@ -13,8 +13,10 @@ import {
   toggleWholeTextStyle,
   type TextStyle,
 } from "@shared/richtext";
-import type { Element, ShapeElement, StickyElement, TextElement } from "@shared/types";
+import { applyImageCropShapePatch, isImageCropped, resetImageCropPatch } from "@shared/imageCrop";
+import type { Element, ImageElement, ShapeElement, StickyElement, TextElement } from "@shared/types";
 import { ElementView } from "@/elements/ElementView";
+import { ImageCropOverlay, ImageCropToolbar } from "@/elements/ImageCropOverlay";
 import { TextEditor } from "@/elements/TextEditor";
 import { TextFormatToolbar } from "@/elements/TextFormatToolbar";
 import { emitCursorMove, emitSelectionSet } from "@/realtime/socket";
@@ -101,6 +103,33 @@ function SelectedTextToolbar({ element }: { element: StickyElement | TextElement
   );
 }
 
+function SelectedImageToolbar({ element }: { element: ImageElement }) {
+  const dragging = useGestureStore((s) => s.rects !== null);
+  const patchElement = useBoardStore((s) => s.patchElement);
+  const setEditing = useBoardStore((s) => s.setEditing);
+  if (dragging) return null;
+
+  const activeShape = element.data.crop?.shape ?? "rect";
+  const cropped = isImageCropped(element.data.crop);
+
+  return (
+    <div
+      className="pointer-events-none absolute"
+      style={{ left: element.x, top: element.y, width: element.w, height: element.h }}
+    >
+      <ImageCropToolbar
+        className="pointer-events-auto absolute -top-9 left-0 z-10"
+        activeShape={activeShape}
+        cropped={cropped}
+        cropping={false}
+        onStartCrop={() => setEditing(element.id)}
+        onSelectShape={(shape) => patchElement(element.id, applyImageCropShapePatch(element, shape))}
+        onReset={() => patchElement(element.id, resetImageCropPatch(element))}
+      />
+    </div>
+  );
+}
+
 export function BoardCanvas() {
   const surfaceRef = useRef<HTMLDivElement | null>(null);
   const elements = useBoardStore(selectSortedElements);
@@ -140,6 +169,20 @@ export function BoardCanvas() {
     if (!id || id === editingId) return null;
     return elements.find((element) => element.id === id) ?? null;
   }, [editingId, elements, selectedIds]);
+  const selectedImage = useMemo(() => {
+    if (selectedIds.length !== 1 || role === null || connection !== "online" || !can(role, "element:update")) {
+      return null;
+    }
+    const id = selectedIds[0];
+    if (!id || id === editingId) return null;
+    const found = elements.find((element) => element.id === id);
+    if (!found || found.kind !== "image" || !found.data.url) return null;
+    if (isElementPinned(found) || isElementLockedForAll(found) || (isElementLocked(found) && !can(role, "element:lock"))) {
+      return null;
+    }
+    return found;
+  }, [connection, editingId, elements, role, selectedIds]);
+
   const selectedText = useMemo(() => {
     if (selectedIds.length !== 1 || role === null || connection !== "online" || !can(role, "element:update")) {
       return null;
@@ -243,6 +286,7 @@ export function BoardCanvas() {
       return;
     }
     if (action !== "edit") return;
+    if (element.kind === "image" && (!element.data.url || isElementPinned(element))) return;
     store.setSelection([element.id]);
     store.setEditing(element.id);
   };
@@ -257,6 +301,7 @@ export function BoardCanvas() {
 
   const textEditing =
     editing && (editing.kind === "sticky" || editing.kind === "text" || editing.kind === "shape") ? editing : null;
+  const imageEditing = editing && editing.kind === "image" && editing.data.url ? editing : null;
 
   return (
     <div
@@ -304,7 +349,9 @@ export function BoardCanvas() {
           <SelectionHandles element={singleSelected} zoom={k} onStartResize={interaction.startResize} onStartArrowEndpoint={interaction.startArrowEndpoint} />
         ) : null}
         {selectedText ? <SelectedTextToolbar element={selectedText} /> : null}
+        {selectedImage ? <SelectedImageToolbar element={selectedImage} /> : null}
         {textEditing ? <TextEditor key={textEditing.id} element={textEditing} /> : null}
+        {imageEditing ? <ImageCropOverlay key={imageEditing.id} element={imageEditing} /> : null}
         <UploadPlaceholders />
         <DrawingPreview />
       </div>

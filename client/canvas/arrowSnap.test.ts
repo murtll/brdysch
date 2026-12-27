@@ -190,6 +190,60 @@ describe("toArrowSnapTarget", () => {
       },
     });
     expect(toArrowSnapTarget(cropped)).toEqual({ id: "i3", kind: "image", x: 0, y: 0, w: 500, h: 240 });
+
+    const circleImg = createElement("image", {
+      id: "i3c",
+      boardId: "b",
+      createdBy: "u",
+      x: 0,
+      y: 0,
+      w: 200,
+      h: 200,
+      data: {
+        uploadId: "u3c",
+        url: "/uploads/u3c.png",
+        naturalW: 200,
+        naturalH: 200,
+        alt: "circle",
+        crop: { x: 0, y: 0, width: 1, height: 1, shape: "circle" },
+      },
+    });
+    expect(toArrowSnapTarget(circleImg)).toEqual({
+      id: "i3c",
+      kind: "image",
+      x: 0,
+      y: 0,
+      w: 200,
+      h: 200,
+      shape: "ellipse",
+    });
+
+    const diamondImg = createElement("image", {
+      id: "i3d",
+      boardId: "b",
+      createdBy: "u",
+      x: 0,
+      y: 0,
+      w: 200,
+      h: 200,
+      data: {
+        uploadId: "u3d",
+        url: "/uploads/u3d.png",
+        naturalW: 200,
+        naturalH: 200,
+        alt: "diamond",
+        crop: { x: 0, y: 0, width: 1, height: 1, shape: "diamond" },
+      },
+    });
+    expect(toArrowSnapTarget(diamondImg)).toEqual({
+      id: "i3d",
+      kind: "image",
+      x: 0,
+      y: 0,
+      w: 200,
+      h: 200,
+      shape: "diamond",
+    });
   });
 
   it("snaps arrow endpoints and moved arrows to image corners, midpoints, and borders", () => {

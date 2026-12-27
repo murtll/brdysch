@@ -254,6 +254,7 @@ await withTransaction(async (client) => {
     },
     createHash("sha256").update(inviteToken).digest("hex"),
     client,
+    inviteToken,
   );
   for (const element of elements) await insertElementRow(element, client);
   await query("UPDATE boards SET rev = $1 WHERE id = $2", [elements.length, BOARD_ID], client);

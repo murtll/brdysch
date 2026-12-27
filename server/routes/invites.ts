@@ -36,7 +36,11 @@ export async function inviteRoutes(app: FastifyInstance): Promise<void> {
     const { boardId } = request.params as { boardId: string };
     const result = await listInvites(user.id, boardId);
     if (!result.ok) throw new ApiError(result.error);
-    return { invites: result.invites };
+    return {
+      invites: result.invites.map((invite) =>
+        invite.url ? { ...invite, url: absoluteUrl(request, invite.url) } : invite,
+      ),
+    };
   });
 
   app.delete("/boards/:boardId/invites/:inviteId", { schema: { params: BoardInviteParams } }, async (request, reply) => {

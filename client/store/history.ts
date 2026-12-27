@@ -67,6 +67,8 @@ function defaultMissingDataField(key: string, target: Element): unknown {
     case "marks":
     case "lists":
       return [];
+    case "crop":
+      return { x: 0, y: 0, width: 1, height: 1 };
     case "textColor":
       return "#111827";
     case "fill":

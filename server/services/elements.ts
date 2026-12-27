@@ -1,5 +1,6 @@
 import { MAX_ELEMENTS_PER_BOARD } from "../../shared/constants";
 import { isElementLocked, isElementLockedForAll, isElementPinned, isElementVisibility } from "../../shared/elements";
+import { isImageCropShape } from "../../shared/imageCrop";
 import { can } from "../../shared/permissions";
 import type { Element, ElementKind, ElementPatch } from "../../shared/types";
 import { isColor } from "../../shared/color";
@@ -192,6 +193,10 @@ function validateImageData(kind: ElementKind, data: Record<string, unknown>): vo
   const h = crop["height"] as number;
   if (w <= 0 || h <= 0 || x + w > 1.0001 || y + h > 1.0001) {
     throw new ApiError("validation_error", "crop region must fit inside the image");
+  }
+  const shape = crop["shape"];
+  if (shape !== undefined && !isImageCropShape(shape)) {
+    throw new ApiError("validation_error", "crop.shape must be rect, square, circle or diamond");
   }
 }
 

@@ -9,12 +9,14 @@ import {
   TEXT_COLORS,
 } from "@shared/constants";
 import { elementVisibility, isElementLocked, isElementLockedForAll, isElementPinned, pinPatch, visibilityPatch } from "@shared/elements";
+import { applyImageCropShapePatch, isImageCropped, resetImageCropPatch } from "@shared/imageCrop";
 import { selectionGroupId } from "@shared/groups";
 import { FONT_FAMILIES, type FontFamilyId } from "@shared/fonts";
 import {
   hasWholeTextList,
   hasWholeTextStyle,
   readRichText,
+  rebaseRichText,
   stripColorMarks,
   toggleWholeTextList,
   toggleWholeTextStyle,
@@ -32,6 +34,7 @@ import type {
   Flashcard,
   FlashcardsElement,
   FreehandElement,
+  ImageCropShape,
   ImageElement,
   MatchPair,
   MatchingElement,
@@ -63,6 +66,9 @@ import {
   ArrowDownToLine,
   ArrowUpToLine,
   Bold,
+  Circle,
+  Crop,
+  Diamond,
   Italic,
   Strikethrough,
   Underline,
@@ -77,6 +83,9 @@ import {
   Lock,
   LockOpen,
   Plus,
+  RectangleHorizontal,
+  RotateCcw,
+  Square,
   Trash2,
   Ungroup,
   X,
@@ -618,6 +627,29 @@ function WholeTextStyleRow({
   );
 }
 
+function patchRebasedRichText(
+  element: StickyElement | TextElement | ShapeElement,
+  text: string,
+  patch: (patch: ElementPatch, live?: boolean) => void,
+  live?: boolean,
+): void {
+  const next = rebaseRichText(readRichText(element.data), text);
+  patch(
+    {
+      data: {
+        text: next.text,
+        marks: next.marks,
+        ...(next.lists !== undefined
+          ? { lists: next.lists }
+          : element.data.lists !== undefined
+            ? { lists: [] }
+            : {}),
+      },
+    },
+    live,
+  );
+}
+
 function StickyEditor({ element, disabled, patch }: EditorProps<StickyElement>) {
   const fill = element.data.fill ?? STICKY_COLORS[element.data.color];
   return (
@@ -644,7 +676,7 @@ function StickyEditor({ element, disabled, patch }: EditorProps<StickyElement>) 
         rows={5}
         placeholder="Write something…"
         live
-        onCommit={(text, liveCommit) => patch({ data: { text } }, liveCommit)}
+        onCommit={(text, liveCommit) => patchRebasedRichText(element, text, patch, liveCommit)}
       />
       <div className="mt-3 flex flex-col gap-3">
         <Field label="Font">
@@ -714,7 +746,7 @@ function TextEditor({ element, disabled, patch }: EditorProps<TextElement>) {
         rows={4}
         placeholder="Type your text…"
         live
-        onCommit={(text, liveCommit) => patch({ data: { text } }, liveCommit)}
+        onCommit={(text, liveCommit) => patchRebasedRichText(element, text, patch, liveCommit)}
       />
       <div className="mt-3 flex flex-col gap-3">
         <Field label="Font">
@@ -863,7 +895,7 @@ function ShapeEditor({ element, disabled, patch }: EditorProps<ShapeElement>) {
             rows={3}
             placeholder="Double-click shape or start typing…"
             live
-            onCommit={(text, liveCommit) => patch({ data: { text } }, liveCommit)}
+            onCommit={(text, liveCommit) => patchRebasedRichText(element, text, patch, liveCommit)}
           />
         </div>
         <Field label="Font">
@@ -1014,9 +1046,75 @@ function ReplaceButton({ elementId, kind }: { elementId: string; kind: "image" |
   );
 }
 
+const CROP_SHAPE_OPTIONS: readonly { value: ImageCropShape; label: string; icon: typeof Square }[] = [
+  { value: "rect", label: "Rectangle", icon: RectangleHorizontal },
+  { value: "square", label: "Square", icon: Square },
+  { value: "circle", label: "Circle", icon: Circle },
+  { value: "diamond", label: "Diamond", icon: Diamond },
+];
+
 function ImageEditor({ element, disabled, patch }: EditorProps<ImageElement>) {
+  const editingId = useBoardStore((s) => s.editingId);
+  const setEditing = useBoardStore((s) => s.setEditing);
+  const cropping = editingId === element.id;
+  const cropLocked = disabled || isElementPinned(element) || !element.data.url;
+  const activeShape = element.data.crop?.shape ?? "rect";
+  const cropped = isImageCropped(element.data.crop);
+
   return (
     <>
+      <Section>Crop</Section>
+      <div className="flex flex-col gap-2">
+        <div className="flex items-center gap-1.5">
+          <Button
+            size="sm"
+            variant={cropping ? "primary" : "secondary"}
+            icon={<Crop size={13} />}
+            disabled={cropLocked}
+            onClick={() => setEditing(cropping ? null : element.id)}
+          >
+            {cropping ? "Done" : "Crop"}
+          </Button>
+          {cropped ? (
+            <Button
+              size="sm"
+              icon={<RotateCcw size={13} />}
+              disabled={cropLocked}
+              onClick={() => patch(resetImageCropPatch(element))}
+            >
+              Reset
+            </Button>
+          ) : null}
+        </div>
+        <div>
+          <span className="mb-1.5 block text-[12px] font-medium text-ink-soft">Shape</span>
+          <div role="group" aria-label="Crop shape" className="grid grid-cols-4 gap-1">
+            {CROP_SHAPE_OPTIONS.map(({ value, label, icon: Icon }) => {
+              const active = activeShape === value;
+              return (
+                <button
+                  key={value}
+                  type="button"
+                  title={label}
+                  aria-label={label}
+                  aria-pressed={active}
+                  disabled={cropLocked}
+                  onClick={() => patch(applyImageCropShapePatch(element, value))}
+                  className={clsx(
+                    "flex h-7 cursor-pointer items-center justify-center rounded-xs border",
+                    active
+                      ? "border-accent bg-accent-soft text-accent-ink"
+                      : "border-line bg-surface text-ink-soft hover:bg-surface-muted",
+                    cropLocked && "cursor-not-allowed opacity-50",
+                  )}
+                >
+                  <Icon size={14} aria-hidden />
+                </button>
+              );
+            })}
+          </div>
+        </div>
+      </div>
       <Section>Alt text</Section>
       <DraftInput
         value={element.data.alt}

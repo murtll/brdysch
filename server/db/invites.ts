@@ -5,6 +5,7 @@ export interface InviteRow {
   id: string;
   board_id: string;
   token_hash: string;
+  token?: string | null;
   email: string | null;
   role: InviteRole;
   created_by: string;
@@ -16,6 +17,7 @@ export interface InviteRow {
 }
 
 export function rowToInvite(row: InviteRow): Invite {
+  const token = typeof row.token === "string" && row.token.length > 0 ? row.token : null;
   return {
     id: row.id,
     boardId: row.board_id,
@@ -27,16 +29,23 @@ export function rowToInvite(row: InviteRow): Invite {
     revoked: row.revoked === true || Number(row.revoked) === 1,
     createdBy: row.created_by,
     createdAt: Number(row.created_at),
+    ...(token ? { url: `/invite/${token}` } : {}),
   };
 }
 
-export async function insertInvite(invite: Invite, tokenHash: string, conn: Db = db): Promise<void> {
+export async function insertInvite(
+  invite: Invite,
+  tokenHash: string,
+  conn: Db = db,
+  token: string | null = null,
+): Promise<void> {
   await conn
     .insertInto("invites")
     .values({
       id: invite.id,
       board_id: invite.boardId,
       token_hash: tokenHash,
+      token,
       email: invite.email,
       role: invite.role,
       created_by: invite.createdBy,

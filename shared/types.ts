@@ -73,6 +73,8 @@ export interface Invite {
   revoked: boolean;
   createdBy: Id;
   createdAt: number;
+  /** Shareable invite URL returned to board managers when the token is available. */
+  url?: string;
 }
 
 export interface InvitePreview {
@@ -251,12 +253,16 @@ export interface MediaData {
   source: "upload" | "recording";
   playback?: MediaPlayback;
 }
+export type ImageCropShape = "rect" | "square" | "circle" | "diamond";
+
 export interface ImageCrop {
   /** Normalised visible region of the source image: 0..1 in both axes. */
   x: number;
   y: number;
   width: number;
   height: number;
+  /** Optional mask shape; absent means rectangular ("rect"). */
+  shape?: ImageCropShape;
 }
 export interface ImageElement extends ElementBase {
   kind: "image";

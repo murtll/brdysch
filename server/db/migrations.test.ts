@@ -53,6 +53,7 @@ describe("migrations", () => {
       "0007_external_id_auth",
       "0008_upload_sessions",
       "0009_drop_legacy_vocab_elements",
+      "0010_invite_tokens",
     ]);
   });
 

@@ -104,7 +104,7 @@ function renderBody(element: Element, hideText: boolean): ReactElement {
     case "freehand":
       return <FreehandView element={element} />;
     case "image":
-      return <ImageView element={element} />;
+      return <ImageView element={element} editing={hideText} />;
     case "audio":
       return <AudioView element={element} />;
     case "video":

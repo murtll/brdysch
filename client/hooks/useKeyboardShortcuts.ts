@@ -1,6 +1,6 @@
-import { isElementLocked, isElementLockedForAll } from "@shared/elements";
+import { isElementLocked, isElementLockedForAll, isElementPinned } from "@shared/elements";
 import { can } from "@shared/permissions";
-import { readRichText, toggleWholeTextStyle, type TextStyle } from "@shared/richtext";
+import { readRichText, rebaseRichText, toggleWholeTextStyle, type TextStyle } from "@shared/richtext";
 import { useEffect } from "react";
 import { syncElementsToOsClipboard } from "@/lib/clipboard";
 import { selectSelectedElements, useBoardStore } from "@/store/boardStore";
@@ -97,6 +97,15 @@ export function useKeyboardShortcuts(): void {
 
       if (event.altKey) return;
 
+      if (board.editingId !== null && event.key === "Enter" && !event.shiftKey) {
+        const editing = board.elements[board.editingId];
+        if (editing?.kind === "image") {
+          event.preventDefault();
+          board.setEditing(null);
+          return;
+        }
+      }
+
       if (
         board.selectedIds.length === 1 &&
         board.editingId === null &&
@@ -107,7 +116,12 @@ export function useKeyboardShortcuts(): void {
         const canEditSelected =
           selected !== undefined && !isElementLockedForAll(selected) && (!isElementLocked(selected) || can(board.role, "element:lock"));
         if (canEditSelected && event.key === "Enter" && !event.shiftKey) {
-          if (selected.kind === "shape" || selected.kind === "sticky" || selected.kind === "text") {
+          if (
+            selected.kind === "shape" ||
+            selected.kind === "sticky" ||
+            selected.kind === "text" ||
+            (selected.kind === "image" && selected.data.url && !isElementPinned(selected))
+          ) {
             event.preventDefault();
             board.setEditing(selected.id);
             return;
@@ -121,7 +135,12 @@ export function useKeyboardShortcuts(): void {
         ) {
           event.preventDefault();
           const currentText = selected.data.text ?? "";
-          board.patchElement(selected.id, { data: { text: currentText + event.key } }, { live: true });
+          const next = rebaseRichText(readRichText(selected.data), currentText + event.key);
+          board.patchElement(
+            selected.id,
+            { data: { text: next.text, marks: next.marks, ...(next.lists !== undefined ? { lists: next.lists } : {}) } },
+            { live: true },
+          );
           board.setEditing(selected.id);
           return;
         }

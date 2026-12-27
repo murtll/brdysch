@@ -67,8 +67,9 @@ export async function createInvite(
     createdBy: actorId,
     createdAt: now,
   };
-  await insertInvite(invite, hashInviteToken(token));
-  return { ok: true, invite, token, url: `/invite/${token}` };
+  const url = `/invite/${token}`;
+  await insertInvite(invite, hashInviteToken(token), undefined, token);
+  return { ok: true, invite: { ...invite, url }, token, url };
 }
 
 export async function listInvites(actorId: string, boardId: string): Promise<{ ok: true; invites: Invite[] } | Fail> {

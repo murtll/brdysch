@@ -1069,6 +1069,7 @@ export function usePointerInteraction(
       const hit = elementId ? board.elements[elementId] : undefined;
       const hiddenFromMe = hit !== undefined && isElementLocked(hit) && !can(board.role, "element:lock");
       if (elementId && hit && !hit.deleted && !hiddenFromMe) {
+        if (board.editingId !== null && board.editingId !== elementId) board.setEditing(null);
         if (event.shiftKey) board.toggleSelection(elementId);
         else if (!board.selectedIds.includes(elementId)) board.setSelection([elementId]);
         if (editable && useBoardStore.getState().selectedIds.length > 0) {
@@ -1077,6 +1078,7 @@ export function usePointerInteraction(
         return;
       }
 
+      if (board.editingId !== null) board.setEditing(null);
       if (!event.shiftKey) board.clearSelection();
       startMarquee(world, event.shiftKey);
     },

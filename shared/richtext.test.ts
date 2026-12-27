@@ -8,6 +8,7 @@ import {
   normalizeMarks,
   parseRuns,
   readRichText,
+  rebaseRichText,
   serializeEditable,
   stripColorMarks,
   toggleWholeTextList,
@@ -204,5 +205,66 @@ describe("lists in rich text", () => {
     const cleared = toggleWholeTextList(ordered, "ordered");
     expect(cleared.lists).toBeUndefined();
     expect(readRichText({ text: "one\ntwo", marks: [], lists: cleared.lists }).lists).toBeUndefined();
+  });
+});
+
+describe("rebaseRichText", () => {
+  it("shifts partial marks when typing at the beginning of the text", () => {
+    const base = { text: "hello world", marks: [{ start: 6, end: 11, bold: true }] };
+    const next = rebaseRichText(base, "Say hello world");
+    expect(next).toEqual({
+      text: "Say hello world",
+      marks: [{ start: 10, end: 15, bold: true }],
+    });
+  });
+
+  it("shifts a leading partial mark when prepending before it", () => {
+    const base = { text: "hello world", marks: [{ start: 0, end: 5, italic: true }] };
+    const next = rebaseRichText(base, "Oh hello world");
+    expect(next).toEqual({
+      text: "Oh hello world",
+      marks: [{ start: 3, end: 8, italic: true }],
+    });
+  });
+
+  it("keeps whole-text styles covering the whole text when prepending or appending", () => {
+    const base = {
+      text: "hello",
+      marks: [{ start: 0, end: 5, bold: true, underline: true }],
+    };
+    expect(rebaseRichText(base, "Say hello")).toEqual({
+      text: "Say hello",
+      marks: [{ start: 0, end: 9, bold: true, underline: true }],
+    });
+    expect(rebaseRichText(base, "hello world")).toEqual({
+      text: "hello world",
+      marks: [{ start: 0, end: 11, bold: true, underline: true }],
+    });
+  });
+
+  it("shrinks, trims or drops partial marks on deletions", () => {
+    const base = { text: "hello world", marks: [{ start: 6, end: 11, strike: true }] };
+    expect(rebaseRichText(base, "hi world")).toEqual({
+      text: "hi world",
+      marks: [{ start: 3, end: 8, strike: true }],
+    });
+    expect(rebaseRichText(base, "hi rld")).toEqual({
+      text: "hi rld",
+      marks: [{ start: 3, end: 6, strike: true }],
+    });
+    expect(rebaseRichText(base, "hi")).toEqual({
+      text: "hi",
+      marks: [],
+    });
+  });
+
+  it("shifts list line numbers when inserting a line before a list item", () => {
+    const base = {
+      text: "item one\nitem two",
+      marks: [],
+      lists: [{ line: 0, type: "bullet" as const }],
+    };
+    const next = rebaseRichText(base, "Heading\nitem one\nitem two");
+    expect(next.lists).toEqual([{ line: 1, type: "bullet" }]);
   });
 });

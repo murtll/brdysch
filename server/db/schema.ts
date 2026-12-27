@@ -31,6 +31,7 @@ export interface InvitesTable {
   id: string;
   board_id: string;
   token_hash: string;
+  token: string | null;
   email: string | null;
   role: InviteRole;
   created_by: string;

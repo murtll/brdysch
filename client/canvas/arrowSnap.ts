@@ -2,6 +2,7 @@
 // Pure (no DOM, no stores) so the geometry is unit-testable.
 
 import type { Vec2 } from "@shared/canvas";
+import { isImageCropped } from "@shared/imageCrop";
 import type { Element, ElementKind, ImageElement, ShapeElement } from "@shared/types";
 
 export type PointSnapKind = "vertex" | "midpoint" | "edge";
@@ -51,7 +52,7 @@ export function arrowSnapThresholds(zoom: number): ArrowSnapThresholds {
 
 function imageSnapRect(element: ImageElement): { x: number; y: number; w: number; h: number } {
   const { url, naturalW, naturalH, crop } = element.data;
-  const cropped = crop && (crop.x > 0 || crop.y > 0 || crop.width < 1 || crop.height < 1);
+  const cropped = isImageCropped(crop);
   if (cropped || !url || naturalW <= 0 || naturalH <= 0) {
     return { x: element.x, y: element.y, w: element.w, h: element.h };
   }
@@ -92,10 +93,13 @@ export function toArrowSnapTarget(element: Element): ArrowSnapTarget | null {
   }
   if (element.kind === "image") {
     const rect = imageSnapRect(element);
+    const cropShape = element.data.crop?.shape;
+    const shape = cropShape === "circle" ? "ellipse" : cropShape === "diamond" ? "diamond" : undefined;
     return {
       id: element.id,
       kind: element.kind,
       ...rect,
+      ...(shape ? { shape } : {}),
     };
   }
   return {
@@ -135,7 +139,7 @@ function targetGeometry(target: ArrowSnapTarget): {
     };
   }
 
-  if (target.kind === "shape" && target.shape === "diamond") {
+  if ((target.kind === "shape" || target.kind === "image") && target.shape === "diamond") {
     const top: Vec2 = { x: x + w / 2, y };
     const right: Vec2 = { x: x + w, y: y + h / 2 };
     const bottom: Vec2 = { x: x + w / 2, y: y + h };
@@ -178,7 +182,7 @@ function targetGeometry(target: ArrowSnapTarget): {
     };
   }
 
-  if (target.kind === "shape" && target.shape === "ellipse") {
+  if ((target.kind === "shape" || target.kind === "image") && target.shape === "ellipse") {
     const top: Vec2 = { x: x + w / 2, y };
     const right: Vec2 = { x: x + w, y: y + h / 2 };
     const bottom: Vec2 = { x: x + w / 2, y: y + h };
