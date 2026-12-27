@@ -143,6 +143,26 @@ export class HistoryManager {
   private batchDepth = 0;
   private batchSteps: Map<Id, HistoryStep> = new Map();
 
+dropElement(id: Id): void {
+    const matches = (step: HistoryStep) => step.id === id || this.resolveId(step.id) === id;
+    for (const [key, step] of [...this.batchSteps.entries()]) {
+      if (matches(step)) this.batchSteps.delete(key);
+    }
+    const filterEntries = (entries: HistoryEntry[]) =>
+      entries
+        .map((entry) => ({
+          ...entry,
+          steps: entry.steps.filter((step) => !matches(step)),
+        }))
+        .filter((entry) => entry.steps.length > 0);
+    const prevPastLen = this.past.length;
+    this.past = filterEntries(this.past);
+    this.future = filterEntries(this.future);
+    if (this.past.length < prevPastLen) {
+      this.coalesceOpen = false;
+    }
+  }
+
   clear(): void {
     this.past = [];
     this.future = [];

@@ -17,6 +17,7 @@ import {
   type NotebookDeckDetail,
   type NotebookRecipient,
 } from "@/api/vocab";
+import { Checkbox, Radio, Select } from "@/components/Field";
 import { Modal } from "@/components/Modal";
 import { useAuthStore } from "@/store/authStore";
 import { useBoardStore } from "@/store/boardStore";
@@ -193,17 +194,18 @@ function DeckSettingsModal({
           <label className="mb-1 block text-[11px] font-medium uppercase tracking-wider text-ink-faint">
             Word language (TTS)
           </label>
-          <select
+          <Select
+            size="sm"
             value={language}
             onChange={(e) => setLanguage(e.target.value)}
-            className="h-8 w-full rounded border border-line bg-surface px-2 text-xs text-ink outline-none focus:border-accent"
+            className="h-8"
           >
             {LANGUAGES.map((l) => (
               <option key={l.code} value={l.code}>
                 {l.label}
               </option>
             ))}
-          </select>
+          </Select>
         </div>
 
         {isBoardDeck ? (
@@ -214,8 +216,7 @@ function DeckSettingsModal({
               </label>
               <div className="flex flex-col gap-2">
                 <label className="flex cursor-pointer items-start gap-2 rounded border border-line p-2 hover:bg-surface-sunken">
-                  <input
-                    type="radio"
+                  <Radio
                     name="nbRecipientMode"
                     checked={mode === "all_students"}
                     onChange={() => setMode("all_students")}
@@ -229,8 +230,7 @@ function DeckSettingsModal({
                   </span>
                 </label>
                 <label className="flex cursor-pointer items-start gap-2 rounded border border-line p-2 hover:bg-surface-sunken">
-                  <input
-                    type="radio"
+                  <Radio
                     name="nbRecipientMode"
                     checked={mode === "custom"}
                     onChange={() => setMode("custom")}
@@ -259,7 +259,7 @@ function DeckSettingsModal({
                         autoStudent ? "cursor-default bg-surface-sunken text-ink-muted" : "cursor-pointer hover:bg-surface-sunken",
                       )}
                     >
-                      <input type="checkbox" checked={checked} disabled={autoStudent} onChange={() => toggleUser(r)} />
+                      <Checkbox checked={checked} disabled={autoStudent} onChange={() => toggleUser(r)} />
                       <span className="min-w-0 flex-1 truncate font-medium text-ink">
                         {r.name}
                         {isSelf ? " (You)" : ""}
@@ -621,19 +621,20 @@ export function VocabNotebook() {
           </form>
         ) : (
           <div className="flex items-center gap-1.5">
-            <select
+            <Select
+              size="sm"
               aria-label="Select deck"
               value={active?.deck.id ?? ""}
               disabled={loading || decks.length === 0}
               onChange={(e) => void selectDeck(e.target.value)}
-              className="h-7 min-w-0 flex-1 rounded border border-line bg-surface px-2 text-xs font-medium text-ink outline-none focus:border-accent"
+              className="min-w-0 flex-1 font-medium"
             >
               {decks.map((d) => (
                 <option key={d.id} value={d.id}>
                   {d.title}
                 </option>
               ))}
-            </select>
+            </Select>
             <button
               type="button"
               onClick={() => setCreatingDeck(true)}

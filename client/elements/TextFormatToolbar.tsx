@@ -6,7 +6,6 @@ import {
   AlignLeft,
   AlignRight,
   ArrowUpDown,
-  Bold,
   Italic,
   List,
   ListOrdered,
@@ -22,8 +21,8 @@ import { AlphaSlider } from "@/components/AlphaSlider";
 import { ColorSwatch } from "@/components/ColorSwatch";
 import { useColorHistory } from "@/store/colorHistory";
 
-const MARK_BUTTONS: { style: TextStyle; label: string; icon: typeof Bold }[] = [
-  { style: "bold", label: "Bold", icon: Bold },
+const MARK_BUTTONS: { style: TextStyle; label: string; icon?: typeof Italic }[] = [
+  { style: "bold", label: "Bold" },
   { style: "italic", label: "Italic", icon: Italic },
   { style: "underline", label: "Underline", icon: Underline },
   { style: "strike", label: "Strikethrough", icon: Strikethrough },
@@ -215,7 +214,17 @@ export function TextFormatToolbar({
                   : "text-ink-soft hover:bg-surface-muted hover:text-ink",
               )}
             >
-              <Icon size={13} aria-hidden />
+              {Icon ? (
+                <Icon size={13} aria-hidden />
+              ) : (
+                <span
+                  className="inline-flex items-center justify-center font-sans text-[13px] font-black leading-none select-none"
+                  style={{ fontWeight: 900 }}
+                  aria-hidden
+                >
+                  B
+                </span>
+              )}
             </button>
           );
         })}

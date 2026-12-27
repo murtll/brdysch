@@ -783,4 +783,62 @@ describe("boardStore", () => {
       useViewportStore.setState({ k: initialZoom });
     }
   });
+
+  it("discards a newly placed text element if editing ends without anything written and leaves undo clean", () => {
+    const store = useBoardStore.getState();
+    const id = store.createElementAt("text", { x: 10, y: 20 });
+    expect(useBoardStore.getState().elements[id]).toBeDefined();
+    expect(useBoardStore.getState().canUndo).toBe(true);
+
+    store.setSelection([id]);
+    store.setEditing(id);
+    store.setEditing(null);
+
+    expect(useBoardStore.getState().elements[id]).toBeUndefined();
+    expect(useBoardStore.getState().selectedIds).toEqual([]);
+    expect(useBoardStore.getState().canUndo).toBe(false);
+    expect(emitElementDelete).toHaveBeenCalledWith(id);
+  });
+
+  it("discards an unwritten text element when deselected without editing", () => {
+    const store = useBoardStore.getState();
+    const id = store.createElementAt("text", { x: 10, y: 20 });
+    store.setSelection([id]);
+    expect(useBoardStore.getState().elements[id]).toBeDefined();
+
+    store.clearSelection();
+    expect(useBoardStore.getState().elements[id]).toBeUndefined();
+    expect(emitElementDelete).toHaveBeenCalledWith(id);
+  });
+
+  it("keeps a text element if text was written and then deleted back to empty", () => {
+    const store = useBoardStore.getState();
+    const id = store.createElementAt("text", { x: 10, y: 20 });
+    store.setSelection([id]);
+    store.setEditing(id);
+
+    store.patchElement(id, { data: { text: "hello", marks: [] } }, { live: true });
+    store.patchElement(id, { data: { text: "", marks: [] } });
+    store.setEditing(null);
+    store.clearSelection();
+
+    expect(useBoardStore.getState().elements[id]).toBeDefined();
+    expect((useBoardStore.getState().elements[id]?.data as { text: string }).text).toBe("");
+    expect(emitElementDelete).not.toHaveBeenCalled();
+  });
+
+  it("preserves an unwritten text element across preserveUnwritten blur until deselected or written", () => {
+    const store = useBoardStore.getState();
+    const id = store.createElementAt("text", { x: 10, y: 20 });
+    store.setSelection([id]);
+    store.setEditing(id);
+
+    // Moving focus to Inspector keeps it alive while selected
+    store.setEditing(null, { preserveUnwritten: true });
+    expect(useBoardStore.getState().elements[id]).toBeDefined();
+
+    // Deselecting without writing discards it
+    store.clearSelection();
+    expect(useBoardStore.getState().elements[id]).toBeUndefined();
+  });
 });

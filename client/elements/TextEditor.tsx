@@ -225,7 +225,7 @@ export function TextEditor({ element }: { element: StickyElement | TextElement |
     refreshActiveStyles();
   };
 
-  const close = () => {
+  const close = (preserveUnwritten = false) => {
     if (closingRef.current) return;
     closingRef.current = true;
     const value = valueRef.current;
@@ -235,7 +235,7 @@ export function TextEditor({ element }: { element: StickyElement | TextElement |
     if (!unchanged && canEdit()) {
       store.patchElement(element.id, { data: { text: value.text, marks: value.marks, lists: value.lists ?? [] } });
     }
-    store.setEditing(null);
+    store.setEditing(null, preserveUnwritten ? { preserveUnwritten: true } : undefined);
   };
 
   useEffect(() => {
@@ -371,11 +371,14 @@ export function TextEditor({ element }: { element: StickyElement | TextElement |
       spellCheck
       data-align={currentAlign}
       onInput={commitChange}
-      onBlur={() => {
+      onBlur={(event) => {
         const next = readRoot();
         valueRef.current = next;
         syncLive();
-        close();
+        const related = event.relatedTarget;
+        const preserveUnwritten =
+          related instanceof Element && related.closest("[aria-label=\"Inspector\"]") !== null;
+        close(preserveUnwritten);
       }}
       onKeyDown={(event) => {
         event.stopPropagation();

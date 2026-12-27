@@ -333,7 +333,7 @@ export function ImportDialog() {
                       className="w-40"
                     >
                       {FONT_FAMILIES.map((family) => (
-                        <option key={family.id} value={family.id}>
+                        <option key={family.id} value={family.id} style={{ fontFamily: family.stack }}>
                           {family.label}
                         </option>
                       ))}

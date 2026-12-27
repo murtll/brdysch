@@ -47,7 +47,9 @@ export interface BoardStore {
   focusElement(id: Id): void;
   /** Leaves focus and selects the whole group again. */
   exitFocus(): void;
-  setEditing(id: Id | null): void;
+  setEditing(id: Id | null, opts?: { preserveUnwritten?: boolean }): void;
+  isUnwrittenText(id: Id): boolean;
+  discardUnwrittenText(id: Id): void;
   createElementAt(kind: ElementKind, world: Vec2, seed?: Partial<Element["data"]>, size?: { w?: number; h?: number }): Id;
   /** Creates an element through REST so media uploads succeed even if the socket is reconnecting. */
   createElementViaApi(kind: ElementKind, world: Vec2, seed?: Partial<Element["data"]>, size?: { w?: number; h?: number }): Promise<Id>;
@@ -170,6 +172,7 @@ interface PatchQueue {
 
 const patchQueues = new Map<Id, PatchQueue>();
 const history = new HistoryManager();
+const unwrittenTextIds = new Set<Id>();
 
 function mergePatch(base: ElementPatch, next: ElementPatch): ElementPatch {
   return {
@@ -300,6 +303,46 @@ export const useBoardStore = create<BoardStore>((set, get) => {
         selectedIds: [...state.selectedIds, element.id],
       };
     });
+  };
+
+const discardUnwritten = (id: Id) => {
+    if (!unwrittenTextIds.has(id)) return;
+    unwrittenTextIds.delete(id);
+    const current = get().elements[id];
+    if (!current || current.kind !== "text" || current.data.text.length > 0) return;
+    patchQueues.delete(id);
+    history.dropElement(id);
+    set((state) => {
+      if (!(id in state.elements)) {
+        return {
+          canUndo: history.canUndo(),
+          canRedo: history.canRedo(),
+        };
+      }
+      const elements = { ...state.elements };
+      delete elements[id];
+      return {
+        elements,
+        ...withoutSelection(state, [id]),
+        canUndo: history.canUndo(),
+        canRedo: history.canRedo(),
+      };
+    });
+    if (get().connection === "online" && can(get().role, "element:delete")) {
+      void emitElementDelete(id).then((ack) => {
+        if (ack.ok) acceptAck(ack);
+      });
+    }
+  };
+
+  const discardDeselectedUnwritten = () => {
+    if (unwrittenTextIds.size === 0) return;
+    const state = get();
+    for (const id of [...unwrittenTextIds]) {
+      if (!state.selectedIds.includes(id) && state.editingId !== id) {
+        discardUnwritten(id);
+      }
+    }
   };
 
   const syncHistoryFlags = () => {
@@ -541,7 +584,10 @@ export const useBoardStore = create<BoardStore>((set, get) => {
       if (ack.mode === "snapshot") {
         pendingGestureCommits.clear();
         patchQueues.clear();
-        if (get().boardId !== ack.board.id) history.clear();
+        if (get().boardId !== ack.board.id) {
+          history.clear();
+          unwrittenTextIds.clear();
+        }
       }
       const state = get();
       const elements = ack.mode === "snapshot" ? {} : { ...state.elements };
@@ -585,9 +631,11 @@ export const useBoardStore = create<BoardStore>((set, get) => {
         }
         const elements = { ...state.elements };
         if (element.deleted) {
+          unwrittenTextIds.delete(element.id);
           delete elements[element.id];
           return { elements, rev: nextRev, ...withoutSelection(state, [element.id]) };
         }
+        if (element.kind === "text" && element.data.text.length > 0) unwrittenTextIds.delete(element.id);
         elements[element.id] = element;
         if (isElementLocked(element) && !can(state.role, "element:lock")) {
           return { elements, rev: nextRev, ...withoutSelection(state, [element.id]) };
@@ -612,6 +660,7 @@ export const useBoardStore = create<BoardStore>((set, get) => {
     },
 
     removeElement: (id) => {
+      unwrittenTextIds.delete(id);
       patchQueues.delete(id);
       set((state) => {
         if (!(id in state.elements)) return state;
@@ -639,9 +688,10 @@ export const useBoardStore = create<BoardStore>((set, get) => {
           canRedo: history.canRedo(),
         };
       });
+      discardDeselectedUnwritten();
     },
 
-    toggleSelection: (id) =>
+    toggleSelection: (id) => {
       set((state) => {
         const target = state.elements[id];
         if (target === undefined) return state;
@@ -673,7 +723,9 @@ export const useBoardStore = create<BoardStore>((set, get) => {
           }
         }
         return { selectedIds: next, focusedId: null };
-      }),
+      });
+      discardDeselectedUnwritten();
+    },
 
     clearSelection: () => {
       history.seal();
@@ -684,6 +736,7 @@ export const useBoardStore = create<BoardStore>((set, get) => {
         canUndo: history.canUndo(),
         canRedo: history.canRedo(),
       });
+      discardDeselectedUnwritten();
     },
 
     focusElement: (id) =>
@@ -708,10 +761,18 @@ export const useBoardStore = create<BoardStore>((set, get) => {
         };
       }),
 
-    setEditing: (id) => {
+    setEditing: (id, opts) => {
+      const prevId = get().editingId;
       if (id === null) history.seal();
       set({ editingId: id, canUndo: history.canUndo(), canRedo: history.canRedo() });
+      if (prevId !== null && prevId !== id && !opts?.preserveUnwritten && unwrittenTextIds.has(prevId)) {
+        discardUnwritten(prevId);
+      }
     },
+
+    isUnwrittenText: (id) => unwrittenTextIds.has(id),
+
+    discardUnwrittenText: (id) => discardUnwritten(id),
 
     createElementAt: (kind, world, seed, size) => {
       const state = get();
@@ -735,6 +796,9 @@ export const useBoardStore = create<BoardStore>((set, get) => {
         z: nextZ(Object.values(state.elements)),
         data: Object.keys(seedData).length > 0 ? seedData : undefined,
       });
+      if (element.kind === "text" && element.data.text.length === 0) {
+        unwrittenTextIds.add(element.id);
+      }
       history.record([{ id: element.id, before: null, after: element }]);
       set({
         elements: { ...state.elements, [element.id]: element },
@@ -781,6 +845,9 @@ export const useBoardStore = create<BoardStore>((set, get) => {
 
       const sized = withAutoTextSize(current, patch);
       const patched = applyPatch(current, sized);
+      if (patched.kind === "text" && patched.data.text.length > 0) {
+        unwrittenTextIds.delete(id);
+      }
       history.record(
         [{ id, before: current, after: patched }],
         opts?.live === true ? `live:${id}` : undefined,
@@ -899,6 +966,7 @@ export const useBoardStore = create<BoardStore>((set, get) => {
           keptIds.push(id);
           continue;
         }
+        unwrittenTextIds.delete(id);
         removed.push(element);
         delete elements[id];
       }
@@ -1104,6 +1172,7 @@ export const useBoardStore = create<BoardStore>((set, get) => {
 
     clearHistory: () => {
       history.clear();
+      unwrittenTextIds.clear();
       syncHistoryFlags();
     },
 

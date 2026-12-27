@@ -65,7 +65,6 @@ import { clsx } from "clsx";
 import {
   ArrowDownToLine,
   ArrowUpToLine,
-  Bold,
   Circle,
   Crop,
   Diamond,
@@ -94,7 +93,7 @@ import { useEffect, useRef, useState, type ReactNode } from "react";
 import { AlphaSlider } from "@/components/AlphaSlider";
 import { ColorSwatch } from "@/components/ColorSwatch";
 import { Button } from "@/components/Button";
-import { Field, Input, Select, TextArea } from "@/components/Field";
+import { Field, Input, Radio, Select, TextArea } from "@/components/Field";
 import { emitWidgetControlLive } from "@/realtime/socket";
 import { selectSelectedElements, useBoardStore } from "@/store/boardStore";
 import { useColorHistory } from "@/store/colorHistory";
@@ -440,37 +439,74 @@ function NumberField({ label, value, min, max, step = 1, decimals = 0, disabled,
     return clamped;
   };
 
+  const stepBy = (delta: number) => {
+    if (disabled) return;
+    const parsed = Number(draft);
+    const base = draft.trim() !== "" && Number.isFinite(parsed) ? parsed : value;
+    const next = roundDecimals(Math.min(max, Math.max(min, base + delta)), decimals);
+    const nextStr = String(next);
+    setDraft(nextStr);
+    commit(nextStr, false);
+  };
+
   return (
     <Field label={label}>
-      <Input
-        type="number"
-        value={draft}
-        min={min}
-        max={max}
-        step={step}
-        disabled={disabled}
-        onFocus={() => {
-          focused.current = true;
-        }}
-        onChange={(event) => {
-          const next = event.target.value;
-          setDraft(next);
-          // Spinner arrows and keystrokes both land here: settings apply to the board right away.
-          commit(next, true);
-        }}
-        onBlur={() => {
-          focused.current = false;
-          const clamped = commit(draft, false);
-          if (clamped === null) setDraft(String(roundDecimals(value, decimals)));
-          else setDraft(String(clamped));
-        }}
-        onKeyDown={(event) => {
-          if (event.key === "Enter") {
-            event.preventDefault();
-            event.currentTarget.blur();
-          }
-        }}
-      />
+      <div className="relative flex items-center">
+        <Input
+          type="number"
+          value={draft}
+          min={min}
+          max={max}
+          step={step}
+          disabled={disabled}
+          className="pr-8 [appearance:textfield] [&::-webkit-inner-spin-button]:appearance-none [&::-webkit-outer-spin-button]:appearance-none"
+          onFocus={() => {
+            focused.current = true;
+          }}
+          onChange={(event) => {
+            const next = event.target.value;
+            setDraft(next);
+            // Keystrokes land here: settings apply to the board right away.
+            commit(next, true);
+          }}
+          onBlur={() => {
+            focused.current = false;
+            const clamped = commit(draft, false);
+            if (clamped === null) setDraft(String(roundDecimals(value, decimals)));
+            else setDraft(String(clamped));
+          }}
+          onKeyDown={(event) => {
+            if (event.key === "Enter") {
+              event.preventDefault();
+              event.currentTarget.blur();
+            }
+          }}
+        />
+        <div className="absolute inset-y-px right-px flex w-6 flex-col overflow-hidden rounded-r-[5px] border-l border-line">
+          <button
+            type="button"
+            tabIndex={-1}
+            aria-label={`Increase ${label}`}
+            disabled={disabled}
+            onMouseDown={(event) => event.preventDefault()}
+            onClick={() => stepBy(step)}
+            className="flex flex-1 cursor-pointer items-center justify-center bg-surface text-ink-muted hover:bg-surface-muted hover:text-ink disabled:cursor-not-allowed disabled:bg-surface-sunken disabled:opacity-50"
+          >
+            <ChevronUp size={11} aria-hidden />
+          </button>
+          <button
+            type="button"
+            tabIndex={-1}
+            aria-label={`Decrease ${label}`}
+            disabled={disabled}
+            onMouseDown={(event) => event.preventDefault()}
+            onClick={() => stepBy(-step)}
+            className="flex flex-1 cursor-pointer items-center justify-center border-t border-line bg-surface text-ink-muted hover:bg-surface-muted hover:text-ink disabled:cursor-not-allowed disabled:bg-surface-sunken disabled:opacity-50"
+          >
+            <ChevronDown size={11} aria-hidden />
+          </button>
+        </div>
+      </div>
     </Field>
   );
 }
@@ -543,8 +579,8 @@ interface EditorProps<T extends Element> {
 
 // ---------- per-kind editors ----------
 
-const TEXT_STYLE_BUTTONS: { style: TextStyle; label: string; icon: typeof Bold }[] = [
-  { style: "bold", label: "Bold", icon: Bold },
+const TEXT_STYLE_BUTTONS: { style: TextStyle; label: string; icon?: typeof Italic }[] = [
+  { style: "bold", label: "Bold" },
   { style: "italic", label: "Italic", icon: Italic },
   { style: "underline", label: "Underline", icon: Underline },
   { style: "strike", label: "Strikethrough", icon: Strikethrough },
@@ -591,7 +627,17 @@ function WholeTextStyleRow({
                 (disabled || rich.text.length === 0) && "cursor-not-allowed opacity-50",
               )}
             >
-              <Icon size={14} aria-hidden />
+              {Icon ? (
+                <Icon size={14} aria-hidden />
+              ) : (
+                <span
+                  className="inline-flex items-center justify-center font-sans text-[14px] font-black leading-none select-none"
+                  style={{ fontWeight: 900 }}
+                  aria-hidden
+                >
+                  B
+                </span>
+              )}
             </button>
           );
         })}
@@ -686,7 +732,7 @@ function StickyEditor({ element, disabled, patch }: EditorProps<StickyElement>) 
             onChange={(event) => patch({ data: { fontFamily: event.target.value as FontFamilyId } })}
           >
             {FONT_FAMILIES.map((family) => (
-              <option key={family.id} value={family.id}>
+              <option key={family.id} value={family.id} style={{ fontFamily: family.stack }}>
                 {family.label}
               </option>
             ))}
@@ -756,7 +802,7 @@ function TextEditor({ element, disabled, patch }: EditorProps<TextElement>) {
             onChange={(event) => patch({ data: { fontFamily: event.target.value as FontFamilyId } })}
           >
             {FONT_FAMILIES.map((family) => (
-              <option key={family.id} value={family.id}>
+              <option key={family.id} value={family.id} style={{ fontFamily: family.stack }}>
                 {family.label}
               </option>
             ))}
@@ -905,7 +951,7 @@ function ShapeEditor({ element, disabled, patch }: EditorProps<ShapeElement>) {
             onChange={(event) => patch({ data: { fontFamily: event.target.value as FontFamilyId } })}
           >
             {FONT_FAMILIES.map((family) => (
-              <option key={family.id} value={family.id}>
+              <option key={family.id} value={family.id} style={{ fontFamily: family.stack }}>
                 {family.label}
               </option>
             ))}
@@ -1278,8 +1324,7 @@ placeholder="Question prompt"
             <div className="mt-1 flex flex-col gap-1">
               {question.choices.map((choice, choiceIndex) => (
                 <ListRow key={`${question.id}-${choiceIndex}`}>
-                  <input
-                    type="radio"
+                  <Radio
                     name={`correct-${question.id}`}
                     aria-label={`Choice ${choiceIndex + 1} is correct`}
                     checked={question.correctIndex === choiceIndex}
