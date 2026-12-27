@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useRef, useState, type CSSProperties, type ReactNode } from "react";
+import { clsx } from "clsx";
 import { cssColor } from "@shared/color";
 import { STICKY_COLORS } from "@shared/constants";
 import { fontFamilyStack } from "@shared/fonts";
@@ -16,7 +17,7 @@ import {
 import { isElementLocked, isElementLockedForAll } from "@shared/elements";
 import { can } from "@shared/permissions";
 import { shapeTextBox } from "@shared/textMeasure";
-import type { ShapeElement, StickyElement, TextElement } from "@shared/types";
+import type { ShapeElement, StickyElement, TextElement, TextVerticalAlign } from "@shared/types";
 import { useBoardStore } from "@/store/boardStore";
 import { useTextEditorBridge } from "./textEditorBridge";
 
@@ -334,17 +335,12 @@ export function TextEditor({ element }: { element: StickyElement | TextElement |
   let style: CSSProperties;
   if (element.kind === "sticky") {
     style = {
-      backgroundColor: element.data.fill
-        ? cssColor(element.data.fill, STICKY_COLORS[element.data.color])
-        : STICKY_COLORS[element.data.color],
+      background: "transparent",
       color: element.data.textColor ?? "#111827",
-      padding: 12,
       fontSize: element.data.fontSize ?? 16,
       lineHeight: element.data.lineHeight ?? 1.375,
-      textAlign: element.data.align ?? "left",
+      textAlign: element.data.align ?? "center",
       fontFamily: fontFamilyStack(element.data.fontFamily),
-      borderRadius: 4,
-      boxShadow: "0 4px 6px -1px rgb(0 0 0 / 0.1), 0 2px 4px -2px rgb(0 0 0 / 0.1)",
     };
   } else if (element.kind === "shape") {
     style = {
@@ -367,11 +363,17 @@ export function TextEditor({ element }: { element: StickyElement | TextElement |
   }
 
   const currentAlign =
-    element.kind === "shape"
+    element.kind === "shape" || element.kind === "sticky"
       ? (element.data.align ?? "center")
-      : element.kind === "sticky"
-        ? (element.data.align ?? "left")
-        : element.data.align;
+      : element.data.align;
+  const currentVAlign: TextVerticalAlign =
+    element.kind === "shape" || element.kind === "sticky" ? (element.data.vAlign ?? "middle") : "top";
+  const verticalClass =
+    currentVAlign === "top"
+      ? "justify-start"
+      : currentVAlign === "bottom"
+        ? "justify-end"
+        : "justify-center";
 
   const shapePadding =
     element.kind === "shape"
@@ -416,9 +418,7 @@ export function TextEditor({ element }: { element: StickyElement | TextElement |
       className={
         element.kind === "text" && element.data.nowrap !== false
           ? "rt-content h-full w-full resize-none overflow-visible whitespace-pre bg-transparent outline-none"
-          : element.kind === "shape"
-            ? "rt-content max-h-full w-full resize-none overflow-hidden whitespace-pre-wrap break-words bg-transparent outline-none [overflow-wrap:anywhere]"
-            : "rt-content h-full w-full resize-none overflow-hidden whitespace-pre-wrap break-words bg-transparent outline-none [overflow-wrap:anywhere]"
+          : "rt-content max-h-full w-full resize-none overflow-hidden whitespace-pre-wrap break-words bg-transparent outline-none [overflow-wrap:anywhere]"
       }
       style={style}
     >
@@ -432,7 +432,7 @@ export function TextEditor({ element }: { element: StickyElement | TextElement |
       style={{ left: element.x, top: element.y, width: element.w, height: element.h }}
       onPointerDown={(event) => {
         event.stopPropagation();
-        if (element.kind === "shape" && event.target !== rootRef.current) {
+        if ((element.kind === "shape" || element.kind === "sticky") && event.target !== rootRef.current) {
           rootRef.current?.focus();
         }
       }}
@@ -440,9 +440,21 @@ export function TextEditor({ element }: { element: StickyElement | TextElement |
     >
       {shapePadding ? (
         <div
-          className="flex h-full w-full flex-col justify-center overflow-hidden"
+          className={clsx("flex h-full w-full flex-col overflow-hidden", verticalClass)}
           style={{
             padding: `${shapePadding.padTop}px ${shapePadding.padRight}px ${shapePadding.padBottom}px ${shapePadding.padLeft}px`,
+          }}
+        >
+          {editableNode}
+        </div>
+      ) : element.kind === "sticky" ? (
+        <div
+          className={clsx("flex h-full w-full flex-col overflow-hidden rounded-[4px] shadow-md", verticalClass)}
+          style={{
+            backgroundColor: element.data.fill
+              ? cssColor(element.data.fill, STICKY_COLORS[element.data.color])
+              : STICKY_COLORS[element.data.color],
+            padding: 12,
           }}
         >
           {editableNode}

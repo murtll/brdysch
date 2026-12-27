@@ -12,6 +12,8 @@ import { clsx } from "clsx";
 import { ChevronDown, ChevronUp, Trash2 } from "lucide-react";
 import { normalizeColor } from "@shared/color";
 import { AlphaSlider } from "@/components/AlphaSlider";
+export { RangeSlider } from "@/components/RangeSlider";
+export { StrokeDashButtons } from "@/components/StrokeDashButtons";
 import { ColorSwatch } from "@/components/ColorSwatch";
 import { Field, Input, TextArea } from "@/components/Field";
 import { useColorHistory } from "@/store/colorHistory";
@@ -811,3 +813,4 @@ export function ReorderButtons({
     </div>
   );
 }
+

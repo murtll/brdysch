@@ -9,11 +9,13 @@ import {
   ArrowRight,
   ArrowUpDown,
   ArrowUpToLine,
-  Captions,
+  Check,
   Circle,
   Copy,
   Crop,
   Diamond,
+  Eye,
+  EyeClosed,
   EyeOff,
   Group,
   Italic,
@@ -22,16 +24,12 @@ import {
   Lock,
   LockOpen,
   Minus,
-  MoreHorizontal,
-  Palette,
   Pencil,
-  Pin,
-  PinOff,
   Play,
+  Radius,
   RectangleHorizontal,
   RefreshCw,
   RotateCcw,
-  SlidersHorizontal,
   Square,
   Strikethrough,
   Trash2,
@@ -39,7 +37,6 @@ import {
   Type,
   Underline,
   Ungroup,
-  Check,
 } from "lucide-react";
 import {
   FLASHCARD_BACK_COLOR,
@@ -72,7 +69,6 @@ import {
   type TextListType,
   type TextStyle,
 } from "@shared/richtext";
-import type { StrokeDash } from "@shared/stroke";
 import type {
   ArrowElement,
   AudioElement,
@@ -86,6 +82,7 @@ import type {
   StickyColor,
   StickyElement,
   TextElement,
+  TextVerticalAlign,
   VideoElement,
   WidgetElement,
 } from "@shared/types";
@@ -104,7 +101,8 @@ import {
   NumberField,
   PopoverMenuItem,
   PopoverSection,
-  Segmented,
+  RangeSlider,
+  StrokeDashButtons,
   ToolbarDivider,
   ToolbarDropdownButton,
   ToolbarIconButton,
@@ -126,6 +124,51 @@ const LINE_HEIGHT_PRESETS = [
   { value: 2, label: "2.0" },
   { value: 2.5, label: "2.5" },
 ] as const;
+
+const BOX_ALIGN_POSITIONS: readonly {
+  align: "left" | "center" | "right";
+  vAlign: TextVerticalAlign;
+  label: string;
+}[] = [
+  { align: "left", vAlign: "top", label: "Top left" },
+  { align: "center", vAlign: "top", label: "Top center" },
+  { align: "right", vAlign: "top", label: "Top right" },
+  { align: "left", vAlign: "middle", label: "Middle left" },
+  { align: "center", vAlign: "middle", label: "Center" },
+  { align: "right", vAlign: "middle", label: "Middle right" },
+  { align: "left", vAlign: "bottom", label: "Bottom left" },
+  { align: "center", vAlign: "bottom", label: "Bottom center" },
+  { align: "right", vAlign: "bottom", label: "Bottom right" },
+];
+
+function SquareTextAlignIcon({
+  align,
+  vAlign,
+}: {
+  align: "left" | "center" | "right";
+  vAlign: TextVerticalAlign;
+}) {
+  const x1 = align === "left" ? 7 : align === "center" ? 7.5 : 8;
+  const x2 = align === "left" ? 7 : align === "center" ? 9 : 11;
+  const y1 = vAlign === "top" ? 8 : vAlign === "middle" ? 10 : 12;
+  const y2 = y1 + 4;
+  return (
+    <svg
+      viewBox="0 0 24 24"
+      className="h-4 w-4"
+      fill="none"
+      stroke="currentColor"
+      strokeWidth="2"
+      strokeLinecap="round"
+      strokeLinejoin="round"
+      aria-hidden
+    >
+      <rect x="3" y="3" width="18" height="18" rx="2" />
+      <line x1={x1} y1={y1} x2={x1 + 9} y2={y1} />
+      <line x1={x2} y1={y2} x2={x2 + 6} y2={y2} />
+    </svg>
+  );
+}
 
 const ALIGN_ITEMS = [
   { value: "left", label: "Align left", icon: AlignLeft },
@@ -152,12 +195,6 @@ const SHAPE_OPTIONS = [
   { value: "diamond", label: "Diamond", icon: Diamond },
 ] as const;
 
-const STROKE_DASH_OPTIONS: readonly { value: StrokeDash; label: string }[] = [
-  { value: "solid", label: "Solid" },
-  { value: "dashed", label: "Dashed" },
-  { value: "dotted", label: "Dotted" },
-];
-
 const ARROWHEAD_OPTIONS = [
   { value: "end", label: "Arrow", icon: ArrowRight },
   { value: "both", label: "Double arrow", icon: ArrowLeftRight },
@@ -171,10 +208,10 @@ const CROP_SHAPE_OPTIONS: readonly { value: ImageCropShape; label: string; icon:
   { value: "diamond", label: "Diamond", icon: Diamond },
 ];
 
-const VISIBILITY_OPTIONS: readonly { value: ElementVisibility; label: string }[] = [
-  { value: "everyone", label: "Everyone" },
-  { value: "teacher", label: "Teacher" },
-  { value: "locked", label: "Locked" },
+const VISIBILITY_ITEMS: readonly { value: ElementVisibility; label: string; icon: typeof Eye }[] = [
+  { value: "everyone", label: "Visible to everyone", icon: Eye },
+  { value: "teacher", label: "Visible to teachers only", icon: EyeClosed },
+  { value: "locked", label: "Locked and hidden for everyone", icon: EyeOff },
 ];
 
 function isWidgetElement(element: Element): element is WidgetElement {
@@ -198,7 +235,6 @@ function TextFormattingControls({
   activeMenu,
   setActiveMenu,
   patch,
-  compactInSubmenu = false,
 }: {
   element: StickyElement | TextElement | ShapeElement;
   disabled: boolean;
@@ -206,16 +242,15 @@ function TextFormattingControls({
   activeMenu: string | null;
   setActiveMenu: (menu: string | null) => void;
   patch: (patch: ElementPatch, live?: boolean) => void;
-  compactInSubmenu?: boolean;
 }) {
   const textController = useTextEditorBridge((s) =>
     s.controller?.elementId === element.id ? s.controller : null,
   );
 
+  const textColorRef = useRef<HTMLButtonElement | null>(null);
   const fontRef = useRef<HTMLButtonElement | null>(null);
   const sizeRef = useRef<HTMLButtonElement | null>(null);
   const lineHeightRef = useRef<HTMLButtonElement | null>(null);
-  const textColorRef = useRef<HTMLButtonElement | null>(null);
   const alignRef = useRef<HTMLButtonElement | null>(null);
   const listRef = useRef<HTMLButtonElement | null>(null);
 
@@ -227,12 +262,9 @@ function TextFormattingControls({
   const maxFontSize = element.kind === "text" ? 400 : 96;
   const lineHeight = element.kind === "sticky" ? (element.data.lineHeight ?? 1.375) : (element.data.lineHeight ?? 1.35);
   const roundedLineHeight = Math.round(lineHeight * 100) / 100;
-  const align =
-    element.kind === "shape"
-      ? (element.data.align ?? "center")
-      : element.kind === "sticky"
-        ? (element.data.align ?? "left")
-        : element.data.align;
+  const supportsBoxAlign = element.kind === "shape" || element.kind === "sticky";
+  const align = supportsBoxAlign ? (element.data.align ?? "center") : element.data.align;
+  const vAlign: TextVerticalAlign = supportsBoxAlign ? (element.data.vAlign ?? "middle") : "top";
   const AlignIcon = ALIGN_ITEMS.find((item) => item.value === align)?.icon ?? AlignLeft;
   const baseColor = element.kind === "text" ? element.data.color : (element.data.textColor ?? "#111827");
 
@@ -305,128 +337,12 @@ function TextFormattingControls({
     if (textController && !live) textController.focusEditor();
   };
 
-  const handleAlign = (nextAlign: "left" | "center" | "right") => {
-    patch({ data: { align: nextAlign } });
+  const handleAlign = (nextAlign: "left" | "center" | "right", nextVAlign?: TextVerticalAlign) => {
+    patch({
+      data: nextVAlign === undefined ? { align: nextAlign } : { align: nextAlign, vAlign: nextVAlign },
+    });
     if (textController) textController.focusEditor();
   };
-
-  if (compactInSubmenu) {
-    return (
-      <div className="flex w-64 flex-col gap-3">
-        <Field label="Font">
-          <div className="grid grid-cols-2 gap-1">
-            {FONT_FAMILIES.map((family) => (
-              <button
-                key={family.id}
-                type="button"
-                aria-pressed={activeFamily === family.id}
-                disabled={disabled}
-                onClick={() => handleFont(family.id)}
-                style={{ fontFamily: family.stack }}
-                className={clsx(
-                  "cursor-pointer truncate rounded-xs border px-2 py-1 text-left text-[12px]",
-                  activeFamily === family.id
-                    ? "border-accent bg-accent-soft text-accent-ink"
-                    : "border-line bg-surface text-ink-soft hover:bg-surface-muted",
-                )}
-              >
-                {family.label}
-              </button>
-            ))}
-          </div>
-        </Field>
-        <div className="grid grid-cols-2 gap-2">
-          <NumberField
-            label="Font size"
-            value={fontSize}
-            min={1}
-            max={maxFontSize}
-            disabled={disabled}
-            onCommit={handleFontSize}
-          />
-          <NumberField
-            label="Line spacing"
-            value={lineHeight}
-            min={1}
-            max={4}
-            step={0.05}
-            decimals={2}
-            disabled={disabled}
-            onCommit={handleLineHeight}
-          />
-        </div>
-        <div>
-          <span className="mb-1.5 block text-[12px] font-medium text-ink-soft">Style & list</span>
-          <div className="flex flex-wrap items-center gap-1">
-            {TEXT_STYLE_BUTTONS.map(({ style, label, icon: Icon }) => {
-              const active = activeStyles[style];
-              return (
-                <button
-                  key={style}
-                  type="button"
-                  title={label}
-                  aria-label={label}
-                  aria-pressed={active}
-                  disabled={disabled || (!textController && rich.text.length === 0)}
-                  onClick={() => handleStyle(style)}
-                  className={clsx(
-                    "flex h-7 w-7 cursor-pointer items-center justify-center rounded-xs border",
-                    active
-                      ? "border-accent bg-accent-soft text-accent-ink"
-                      : "border-line bg-surface text-ink-soft hover:bg-surface-muted",
-                    (disabled || (!textController && rich.text.length === 0)) && "cursor-not-allowed opacity-50",
-                  )}
-                >
-                  {Icon ? <Icon size={14} aria-hidden /> : <span className="text-[13px] font-black">B</span>}
-                </button>
-              );
-            })}
-            <span className="mx-0.5 h-6 w-px bg-line" aria-hidden />
-            {TEXT_LIST_BUTTONS.map(({ type, label, icon: Icon }) => {
-              const active = activeLists[type];
-              return (
-                <button
-                  key={type}
-                  type="button"
-                  title={label}
-                  aria-label={label}
-                  aria-pressed={active}
-                  disabled={disabled}
-                  onClick={() => handleList(type)}
-                  className={clsx(
-                    "flex h-7 w-7 cursor-pointer items-center justify-center rounded-xs border",
-                    active
-                      ? "border-accent bg-accent-soft text-accent-ink"
-                      : "border-line bg-surface text-ink-soft hover:bg-surface-muted",
-                    disabled && "cursor-not-allowed opacity-50",
-                  )}
-                >
-                  <Icon size={14} aria-hidden />
-                </button>
-              );
-            })}
-          </div>
-        </div>
-        <Segmented
-          label="Align"
-          value={align}
-          options={ALIGN_ITEMS.map((item) => ({ value: item.value, label: item.value[0]!.toUpperCase() + item.value.slice(1) }))}
-          disabled={disabled}
-          onChange={handleAlign}
-        />
-        <div>
-          <PopoverSection>Text colour</PopoverSection>
-          <ColorPalettePanel
-            label="Text colour"
-            colors={TEXT_COLORS}
-            value={baseColor}
-            disabled={disabled}
-            onChange={handleColor}
-          />
-        </div>
-      </div>
-    );
-  }
 
   return (
     <>
@@ -518,7 +434,11 @@ function TextFormattingControls({
         preserveFocus={preserveFocus}
         onClick={() => toggleMenu("align")}
       >
-        <AlignIcon size={16} aria-hidden />
+        {supportsBoxAlign ? (
+          <SquareTextAlignIcon align={align} vAlign={vAlign} />
+        ) : (
+          <AlignIcon size={16} aria-hidden />
+        )}
       </ToolbarIconButton>
 
       <ToolbarIconButton
@@ -533,6 +453,24 @@ function TextFormattingControls({
       </ToolbarIconButton>
 
       {/* Submenus */}
+      <ToolbarPopover
+        anchorRef={textColorRef}
+        open={activeMenu === "textColor"}
+        onClose={() => setActiveMenu(null)}
+        label="Text colour"
+        preserveFocus={preserveFocus}
+        className="w-56"
+      >
+        <PopoverSection>Text colour</PopoverSection>
+        <ColorPalettePanel
+          label="Text colour"
+          colors={TEXT_COLORS}
+          value={baseColor}
+          disabled={disabled}
+          onChange={(next, commit) => handleColor(next, commit)}
+        />
+      </ToolbarPopover>
+
       <ToolbarPopover
         anchorRef={fontRef}
         open={activeMenu === "font"}
@@ -644,43 +582,48 @@ function TextFormattingControls({
       </ToolbarPopover>
 
       <ToolbarPopover
-        anchorRef={textColorRef}
-        open={activeMenu === "textColor"}
-        onClose={() => setActiveMenu(null)}
-        label="Text colour"
-        preserveFocus={preserveFocus}
-        className="w-56"
-      >
-        <PopoverSection>Text colour</PopoverSection>
-        <ColorPalettePanel
-          label="Text colour"
-          colors={TEXT_COLORS}
-          value={baseColor}
-          disabled={disabled}
-          onChange={(next, commit) => handleColor(next, commit)}
-        />
-      </ToolbarPopover>
-
-      <ToolbarPopover
         anchorRef={alignRef}
         open={activeMenu === "align"}
         onClose={() => setActiveMenu(null)}
         label="Alignment"
         preserveFocus={preserveFocus}
-        className="w-36 p-1.5"
+        className="p-1"
       >
-        {ALIGN_ITEMS.map(({ value, label, icon: Icon }) => (
-          <PopoverMenuItem
-            key={value}
-            icon={<Icon size={15} aria-hidden />}
-            label={label}
-            active={align === value}
-            onClick={() => {
-              handleAlign(value);
-              setActiveMenu(null);
-            }}
-          />
-        ))}
+        {supportsBoxAlign ? (
+          <div className="grid grid-cols-3 gap-0.5">
+            {BOX_ALIGN_POSITIONS.map((pos) => (
+              <ToolbarIconButton
+                key={`${pos.vAlign}-${pos.align}`}
+                label={pos.label}
+                active={align === pos.align && vAlign === pos.vAlign}
+                preserveFocus={preserveFocus}
+                onClick={() => {
+                  handleAlign(pos.align, pos.vAlign);
+                  setActiveMenu(null);
+                }}
+              >
+                <SquareTextAlignIcon align={pos.align} vAlign={pos.vAlign} />
+              </ToolbarIconButton>
+            ))}
+          </div>
+        ) : (
+          <div className="flex items-center gap-0.5">
+            {ALIGN_ITEMS.map(({ value, label, icon: Icon }) => (
+              <ToolbarIconButton
+                key={value}
+                label={label}
+                active={align === value}
+                preserveFocus={preserveFocus}
+                onClick={() => {
+                  handleAlign(value);
+                  setActiveMenu(null);
+                }}
+              >
+                <Icon size={16} aria-hidden />
+              </ToolbarIconButton>
+            ))}
+          </div>
+        )}
       </ToolbarPopover>
 
       <ToolbarPopover
@@ -689,20 +632,24 @@ function TextFormattingControls({
         onClose={() => setActiveMenu(null)}
         label="Lists"
         preserveFocus={preserveFocus}
-        className="w-40 p-1.5"
+        className="p-1"
       >
-        {TEXT_LIST_BUTTONS.map(({ type, label, icon: Icon }) => (
-          <PopoverMenuItem
-            key={type}
-            icon={<Icon size={15} aria-hidden />}
-            label={label}
-            active={activeLists[type]}
-            onClick={() => {
-              handleList(type);
-              setActiveMenu(null);
-            }}
-          />
-        ))}
+        <div className="flex items-center gap-0.5">
+          {TEXT_LIST_BUTTONS.map(({ type, label, icon: Icon }) => (
+            <ToolbarIconButton
+              key={type}
+              label={label}
+              active={activeLists[type]}
+              preserveFocus={preserveFocus}
+              onClick={() => {
+                handleList(type);
+                setActiveMenu(null);
+              }}
+            >
+              <Icon size={16} aria-hidden />
+            </ToolbarIconButton>
+          ))}
+        </div>
       </ToolbarPopover>
     </>
   );
@@ -775,109 +722,17 @@ function StickyControls({
   );
 }
 
-function ShapeStylePanel({
-  element,
-  disabled,
-  patch,
-}: {
-  element: ShapeElement;
-  disabled: boolean;
-  patch: (patch: ElementPatch, live?: boolean) => void;
-}) {
-  return (
-    <div className="flex w-60 flex-col gap-3">
-      <div>
-        <PopoverSection>Shape</PopoverSection>
-        <div className="grid grid-cols-4 gap-1">
-          {SHAPE_OPTIONS.map(({ value, label, icon: Icon }) => (
-            <button
-              key={value}
-              type="button"
-              title={label}
-              aria-label={label}
-              aria-pressed={element.data.shape === value}
-              disabled={disabled}
-              onClick={() => patch({ data: { shape: value } })}
-              className={clsx(
-                "flex h-8 cursor-pointer items-center justify-center rounded-xs border",
-                element.data.shape === value
-                  ? "border-accent bg-accent-soft text-accent-ink"
-                  : "border-line bg-surface text-ink-soft hover:bg-surface-muted",
-              )}
-            >
-              <Icon size={15} aria-hidden />
-            </button>
-          ))}
-        </div>
-      </div>
-      <div>
-        <PopoverSection>Fill</PopoverSection>
-        <ColorPalettePanel
-          label="Fill"
-          colors={SHAPE_FILLS}
-          value={element.data.fill}
-          disabled={disabled}
-          allowNone
-          noneSelected={element.data.fillEnabled === false}
-          onSelectNone={() => patch({ data: { fillEnabled: false } })}
-          onChange={(fill, commit) => patch({ data: { fill, fillEnabled: true } }, !commit)}
-        />
-      </div>
-      <div>
-        <PopoverSection>Stroke</PopoverSection>
-        <ColorPalettePanel
-          label="Stroke"
-          colors={STROKE_COLORS}
-          value={element.data.stroke}
-          disabled={disabled}
-          allowNone
-          noneSelected={element.data.strokeEnabled === false}
-          onSelectNone={() => patch({ data: { strokeEnabled: false } })}
-          onChange={(stroke, commit) => patch({ data: { stroke, strokeEnabled: true } }, !commit)}
-        />
-      </div>
-      <div className="grid grid-cols-2 gap-2">
-        <NumberField
-          label="Stroke width"
-          value={element.data.strokeWidth}
-          min={0}
-          max={8}
-          disabled={disabled}
-          onCommit={(strokeWidth, live) => patch({ data: { strokeWidth } }, live)}
-        />
-        {element.data.shape === "rect" ? (
-          <NumberField
-            label="Corner radius"
-            value={element.data.radius ?? 0}
-            min={0}
-            max={200}
-            disabled={disabled}
-            onCommit={(radius, live) => patch({ data: { radius } }, live)}
-          />
-        ) : null}
-      </div>
-      <Segmented
-        label="Stroke style"
-        value={element.data.strokeDash ?? "solid"}
-        options={STROKE_DASH_OPTIONS}
-        disabled={disabled}
-        onChange={(strokeDash) => patch({ data: { strokeDash } })}
-      />
-    </div>
-  );
-}
-
 function ShapeControls({
   element,
   disabled,
-  isEditingText,
+  preserveFocus,
   activeMenu,
   setActiveMenu,
   patch,
 }: {
   element: ShapeElement;
   disabled: boolean;
-  isEditingText: boolean;
+  preserveFocus: boolean;
   activeMenu: string | null;
   setActiveMenu: (menu: string | null) => void;
   patch: (patch: ElementPatch, live?: boolean) => void;
@@ -885,47 +740,9 @@ function ShapeControls({
   const shapeKindRef = useRef<HTMLButtonElement | null>(null);
   const fillRef = useRef<HTMLButtonElement | null>(null);
   const strokeRef = useRef<HTMLButtonElement | null>(null);
-  const strokeStyleRef = useRef<HTMLButtonElement | null>(null);
-  const shapeTextRef = useRef<HTMLButtonElement | null>(null);
-  const shapeStyleRef = useRef<HTMLButtonElement | null>(null);
-  const setEditing = useBoardStore((s) => s.setEditing);
+  const radiusRef = useRef<HTMLButtonElement | null>(null);
 
   const ShapeIcon = SHAPE_OPTIONS.find((opt) => opt.value === element.data.shape)?.icon ?? Square;
-
-  if (isEditingText) {
-    return (
-      <>
-        <TextFormattingControls
-          element={element}
-          disabled={disabled}
-          preserveFocus
-          activeMenu={activeMenu}
-          setActiveMenu={setActiveMenu}
-          patch={patch}
-        />
-        <ToolbarDivider />
-        <ToolbarIconButton
-          buttonRef={shapeStyleRef}
-          label="Shape style"
-          active={activeMenu === "shapeStyle"}
-          disabled={disabled}
-          preserveFocus
-          onClick={() => setActiveMenu(activeMenu === "shapeStyle" ? null : "shapeStyle")}
-        >
-          <Palette size={16} aria-hidden />
-        </ToolbarIconButton>
-        <ToolbarPopover
-          anchorRef={shapeStyleRef}
-          open={activeMenu === "shapeStyle"}
-          onClose={() => setActiveMenu(null)}
-          label="Shape style"
-          preserveFocus
-        >
-          <ShapeStylePanel element={element} disabled={disabled} patch={patch} />
-        </ToolbarPopover>
-      </>
-    );
-  }
 
   return (
     <>
@@ -934,11 +751,10 @@ function ShapeControls({
         label="Shape"
         open={activeMenu === "shapeKind"}
         disabled={disabled}
+        preserveFocus={preserveFocus}
         onClick={() => setActiveMenu(activeMenu === "shapeKind" ? null : "shapeKind")}
         leading={<ShapeIcon size={16} aria-hidden />}
       />
-
-      <ToolbarDivider />
 
       <ToolbarSwatchButton
         buttonRef={fillRef}
@@ -947,47 +763,52 @@ function ShapeControls({
         noneSelected={element.data.fillEnabled === false}
         open={activeMenu === "shapeFill"}
         disabled={disabled}
+        preserveFocus={preserveFocus}
         onClick={() => setActiveMenu(activeMenu === "shapeFill" ? null : "shapeFill")}
       />
 
       <ToolbarSwatchButton
         buttonRef={strokeRef}
-        label="Stroke colour"
+        label="Stroke"
         color={element.data.stroke}
         noneSelected={element.data.strokeEnabled === false}
         ringOnly
         open={activeMenu === "shapeStroke"}
         disabled={disabled}
+        preserveFocus={preserveFocus}
         onClick={() => setActiveMenu(activeMenu === "shapeStroke" ? null : "shapeStroke")}
       />
 
-      <ToolbarIconButton
-        buttonRef={strokeStyleRef}
-        label="Stroke & corners"
-        active={activeMenu === "shapeStrokeStyle"}
-        disabled={disabled}
-        onClick={() => setActiveMenu(activeMenu === "shapeStrokeStyle" ? null : "shapeStrokeStyle")}
-      >
-        <SlidersHorizontal size={16} aria-hidden />
-      </ToolbarIconButton>
+      {element.data.shape === "rect" ? (
+        <ToolbarIconButton
+          buttonRef={radiusRef}
+          label="Corner radius"
+          active={activeMenu === "shapeRadius"}
+          disabled={disabled}
+          preserveFocus={preserveFocus}
+          onClick={() => setActiveMenu(activeMenu === "shapeRadius" ? null : "shapeRadius")}
+        >
+          <Radius size={16} aria-hidden />
+        </ToolbarIconButton>
+      ) : null}
 
       <ToolbarDivider />
 
-      <ToolbarIconButton
-        buttonRef={shapeTextRef}
-        label="Text formatting"
-        active={activeMenu === "shapeText"}
+      <TextFormattingControls
+        element={element}
         disabled={disabled}
-        onClick={() => setActiveMenu(activeMenu === "shapeText" ? null : "shapeText")}
-      >
-        <Type size={16} aria-hidden />
-      </ToolbarIconButton>
+        preserveFocus={preserveFocus}
+        activeMenu={activeMenu}
+        setActiveMenu={setActiveMenu}
+        patch={patch}
+      />
 
       <ToolbarPopover
         anchorRef={shapeKindRef}
         open={activeMenu === "shapeKind"}
         onClose={() => setActiveMenu(null)}
         label="Shape type"
+        preserveFocus={preserveFocus}
         className="w-40 p-1.5"
       >
         {SHAPE_OPTIONS.map(({ value, label, icon: Icon }) => (
@@ -1009,6 +830,7 @@ function ShapeControls({
         open={activeMenu === "shapeFill"}
         onClose={() => setActiveMenu(null)}
         label="Shape fill"
+        preserveFocus={preserveFocus}
         className="w-56"
       >
         <PopoverSection>Fill</PopoverSection>
@@ -1029,7 +851,8 @@ function ShapeControls({
         open={activeMenu === "shapeStroke"}
         onClose={() => setActiveMenu(null)}
         label="Shape stroke"
-        className="w-56"
+        preserveFocus={preserveFocus}
+        className="w-60"
       >
         <PopoverSection>Stroke</PopoverSection>
         <ColorPalettePanel
@@ -1042,75 +865,44 @@ function ShapeControls({
           onSelectNone={() => patch({ data: { strokeEnabled: false } })}
           onChange={(stroke, commit) => patch({ data: { stroke, strokeEnabled: true } }, !commit)}
         />
-      </ToolbarPopover>
-
-      <ToolbarPopover
-        anchorRef={strokeStyleRef}
-        open={activeMenu === "shapeStrokeStyle"}
-        onClose={() => setActiveMenu(null)}
-        label="Stroke and corner style"
-        className="w-56"
-      >
-        <div className="flex flex-col gap-3">
-          <NumberField
-            label="Stroke width"
+        <div className="mt-3 flex flex-col gap-2.5 border-t border-line pt-2.5">
+          <RangeSlider
+            label="Width"
             value={element.data.strokeWidth}
             min={0}
             max={8}
+            unit="px"
             disabled={disabled}
-            onCommit={(strokeWidth, live) => patch({ data: { strokeWidth } }, live)}
+            onChange={(strokeWidth, live) => patch({ data: { strokeWidth } }, live)}
           />
-          {element.data.shape === "rect" ? (
-            <NumberField
-              label="Corner radius"
-              value={element.data.radius ?? 0}
-              min={0}
-              max={200}
-              disabled={disabled}
-              onCommit={(radius, live) => patch({ data: { radius } }, live)}
-            />
-          ) : null}
-          <Segmented
-            label="Stroke style"
+          <StrokeDashButtons
             value={element.data.strokeDash ?? "solid"}
-            options={STROKE_DASH_OPTIONS}
             disabled={disabled}
             onChange={(strokeDash) => patch({ data: { strokeDash } })}
           />
         </div>
       </ToolbarPopover>
 
-      <ToolbarPopover
-        anchorRef={shapeTextRef}
-        open={activeMenu === "shapeText"}
-        onClose={() => setActiveMenu(null)}
-        label="Shape text"
-      >
-        <div className="mb-2 flex items-center justify-between border-b border-line pb-2">
-          <span className="text-[12px] font-semibold text-ink">Shape text</span>
-          <button
-            type="button"
+      {element.data.shape === "rect" ? (
+        <ToolbarPopover
+          anchorRef={radiusRef}
+          open={activeMenu === "shapeRadius"}
+          onClose={() => setActiveMenu(null)}
+          label="Corner radius"
+          preserveFocus={preserveFocus}
+          className="w-60"
+        >
+          <RangeSlider
+            label="Radius"
+            value={element.data.radius ?? 0}
+            min={0}
+            max={200}
+            unit="px"
             disabled={disabled}
-            onClick={() => {
-              setActiveMenu(null);
-              setEditing(element.id);
-            }}
-            className="inline-flex cursor-pointer items-center gap-1 rounded-xs bg-accent-soft px-2 py-1 text-[11px] font-medium text-accent-ink hover:opacity-90 disabled:opacity-40"
-          >
-            <Pencil size={11} aria-hidden />
-            <span>Edit text</span>
-          </button>
-        </div>
-        <TextFormattingControls
-          element={element}
-          disabled={disabled}
-          preserveFocus={false}
-          activeMenu={activeMenu}
-          setActiveMenu={setActiveMenu}
-          patch={patch}
-          compactInSubmenu
-        />
-      </ToolbarPopover>
+            onChange={(radius, live) => patch({ data: { radius } }, live)}
+          />
+        </ToolbarPopover>
+      ) : null}
     </>
   );
 }
@@ -1131,7 +923,6 @@ function StrokeControls({
   patch: (patch: ElementPatch, live?: boolean) => void;
 }) {
   const strokeRef = useRef<HTMLButtonElement | null>(null);
-  const styleRef = useRef<HTMLButtonElement | null>(null);
   const arrowheadRef = useRef<HTMLButtonElement | null>(null);
 
   const activeArrowhead =
@@ -1143,24 +934,13 @@ function StrokeControls({
     <>
       <ToolbarSwatchButton
         buttonRef={strokeRef}
-        label="Stroke colour"
+        label="Stroke"
         color={element.data.stroke}
         ringOnly
         open={activeMenu === "strokeColor"}
         disabled={disabled}
         onClick={() => setActiveMenu(activeMenu === "strokeColor" ? null : "strokeColor")}
       />
-
-      <ToolbarDropdownButton
-        buttonRef={styleRef}
-        label="Stroke style"
-        open={activeMenu === "strokeStyle"}
-        disabled={disabled}
-        onClick={() => setActiveMenu(activeMenu === "strokeStyle" ? null : "strokeStyle")}
-        leading={<SlidersHorizontal size={15} aria-hidden />}
-      >
-        <span className="tabular-nums">{element.data.strokeWidth}px</span>
-      </ToolbarDropdownButton>
 
       {element.kind === "arrow" && activeArrowhead ? (
         <ToolbarDropdownButton
@@ -1177,8 +957,8 @@ function StrokeControls({
         anchorRef={strokeRef}
         open={activeMenu === "strokeColor"}
         onClose={() => setActiveMenu(null)}
-        label="Stroke colour"
-        className="w-56"
+        label="Stroke"
+        className="w-60"
       >
         <PopoverSection>Stroke</PopoverSection>
         <ColorPalettePanel
@@ -1188,28 +968,18 @@ function StrokeControls({
           disabled={disabled}
           onChange={(stroke, commit) => patch({ data: { stroke } }, !commit)}
         />
-      </ToolbarPopover>
-
-      <ToolbarPopover
-        anchorRef={styleRef}
-        open={activeMenu === "strokeStyle"}
-        onClose={() => setActiveMenu(null)}
-        label="Stroke width and style"
-        className="w-52"
-      >
-        <div className="flex flex-col gap-3">
-          <NumberField
-            label="Stroke width"
+        <div className="mt-3 flex flex-col gap-2.5 border-t border-line pt-2.5">
+          <RangeSlider
+            label="Width"
             value={element.data.strokeWidth}
             min={1}
             max={maxWidth}
+            unit="px"
             disabled={disabled}
-            onCommit={(strokeWidth, live) => patch({ data: { strokeWidth } }, live)}
+            onChange={(strokeWidth, live) => patch({ data: { strokeWidth } }, live)}
           />
-          <Segmented
-            label="Stroke style"
+          <StrokeDashButtons
             value={element.data.strokeDash ?? "solid"}
-            options={STROKE_DASH_OPTIONS}
             disabled={disabled}
             onChange={(strokeDash) => patch({ data: { strokeDash } })}
           />
@@ -1256,7 +1026,6 @@ function ImageControls({
   patch: (patch: ElementPatch, live?: boolean) => void;
 }) {
   const shapeRef = useRef<HTMLButtonElement | null>(null);
-  const altRef = useRef<HTMLButtonElement | null>(null);
   const setEditing = useBoardStore((s) => s.setEditing);
   const openMediaDialog = useUiStore((s) => s.openMediaDialog);
 
@@ -1304,16 +1073,6 @@ function ImageControls({
         <RefreshCw size={16} aria-hidden />
       </ToolbarIconButton>
 
-      <ToolbarIconButton
-        buttonRef={altRef}
-        label="Alt text"
-        active={activeMenu === "alt"}
-        disabled={disabled}
-        onClick={() => setActiveMenu(activeMenu === "alt" ? null : "alt")}
-      >
-        <Captions size={16} aria-hidden />
-      </ToolbarIconButton>
-
       <ToolbarPopover
         anchorRef={shapeRef}
         open={activeMenu === "cropShape"}
@@ -1335,22 +1094,6 @@ function ImageControls({
         ))}
       </ToolbarPopover>
 
-      <ToolbarPopover
-        anchorRef={altRef}
-        open={activeMenu === "alt"}
-        onClose={() => setActiveMenu(null)}
-        label="Alt text"
-        className="w-60"
-      >
-        <PopoverSection>Alt text</PopoverSection>
-        <DraftInput
-          value={element.data.alt}
-          disabled={disabled}
-          placeholder="Describe the image"
-          live
-          onCommit={(alt, live) => patch({ data: { alt } }, live)}
-        />
-      </ToolbarPopover>
     </>
   );
 }
@@ -1555,9 +1298,9 @@ function WidgetControls({
   );
 }
 
-// ---------- Common Lock & More Submenus ----------
+// ---------- Separate Visibility & Position Lock Controls ----------
 
-function LockVisibilityMenu({
+function VisibilityAndPinButtons({
   sharedVisibility,
   pinned,
   groupId,
@@ -1588,7 +1331,7 @@ function LockVisibilityMenu({
   onSetVisibility: (next: ElementVisibility) => void;
   onTogglePin: (next: boolean) => void;
 }) {
-  const lockRef = useRef<HTMLButtonElement | null>(null);
+  const visRef = useRef<HTMLButtonElement | null>(null);
 
   if (!canLock) {
     if (!locked && !anyPinned) return null;
@@ -1610,76 +1353,65 @@ function LockVisibilityMenu({
     );
   }
 
-  const isRestricted = pinned || (sharedVisibility !== null && sharedVisibility !== "everyone") || sharedVisibility === null;
-  const Icon =
-    sharedVisibility === "locked"
-      ? Lock
-      : sharedVisibility === "teacher"
-        ? EyeOff
-        : pinned
-          ? Lock
-          : LockOpen;
+  const VisIcon =
+    sharedVisibility === "locked" ? EyeOff : sharedVisibility === "teacher" ? EyeClosed : Eye;
+  const visRestricted = sharedVisibility !== "everyone";
+  const pinLabel =
+    groupId !== null
+      ? pinned
+        ? "Unlock group position"
+        : "Lock group position"
+      : pinned
+        ? "Unlock position"
+        : "Lock position";
 
   return (
     <>
       <ToolbarIconButton
-        buttonRef={lockRef}
-        label="Lock & visibility"
-        active={activeMenu === "lock" || isRestricted}
+        buttonRef={visRef}
+        label="Visibility"
+        active={activeMenu === "visibility" || visRestricted}
         disabled={!online}
         preserveFocus={preserveFocus}
-        onClick={() => setActiveMenu(activeMenu === "lock" ? null : "lock")}
+        onClick={() => setActiveMenu(activeMenu === "visibility" ? null : "visibility")}
       >
-        <Icon size={16} aria-hidden />
+        <VisIcon size={16} aria-hidden />
+      </ToolbarIconButton>
+
+      <ToolbarIconButton
+        label={pinLabel}
+        active={pinned}
+        disabled={!online || blockedForMe}
+        preserveFocus={preserveFocus}
+        onClick={() => onTogglePin(!pinned)}
+      >
+        {pinned ? <Lock size={16} aria-hidden /> : <LockOpen size={16} aria-hidden />}
       </ToolbarIconButton>
 
       <ToolbarPopover
-        anchorRef={lockRef}
-        open={activeMenu === "lock"}
+        anchorRef={visRef}
+        open={activeMenu === "visibility"}
         onClose={() => setActiveMenu(null)}
-        label="Lock and visibility"
+        label="Visibility"
         preserveFocus={preserveFocus}
-        className="w-64"
+        className="p-1"
       >
-        <Segmented
-          label="Visibility"
-          value={sharedVisibility}
-          options={VISIBILITY_OPTIONS}
-          disabled={!online}
-          onChange={onSetVisibility}
-        />
-        <p className="mt-1.5 text-[11px] text-ink-faint">
-          {sharedVisibility === "everyone"
-            ? groupId !== null
-              ? "Every element in the group is visible to everyone."
-              : "Visible and interactive for everyone."
-            : sharedVisibility === "teacher"
-              ? groupId !== null
-                ? "Group is hidden from students."
-                : "Hidden from students. Teachers can view and edit."
-              : sharedVisibility === "locked"
-                ? groupId !== null
-                  ? "Group is locked and hidden for everyone."
-                  : "Locked and hidden for everyone."
-                : "Mixed visibility across selected elements."}
-        </p>
-
-        <div className="mt-3 border-t border-line pt-2.5">
-          <PopoverMenuItem
-            icon={pinned ? <PinOff size={15} aria-hidden /> : <Pin size={15} aria-hidden />}
-            label={
-              groupId !== null
-                ? pinned
-                  ? "Unlock group position"
-                  : "Lock group position"
-                : pinned
-                  ? "Unlock position"
-                  : "Lock position"
-            }
-            active={pinned}
-            disabled={!online || blockedForMe}
-            onClick={() => onTogglePin(!pinned)}
-          />
+        <div className="flex items-center gap-0.5">
+          {VISIBILITY_ITEMS.map(({ value, label, icon: Icon }) => (
+            <ToolbarIconButton
+              key={value}
+              label={label}
+              active={sharedVisibility === value}
+              disabled={!online}
+              preserveFocus={preserveFocus}
+              onClick={() => {
+                onSetVisibility(value);
+                setActiveMenu(null);
+              }}
+            >
+              <Icon size={16} aria-hidden />
+            </ToolbarIconButton>
+          ))}
         </div>
       </ToolbarPopover>
     </>
@@ -1713,7 +1445,6 @@ export function SelectionToolbar({ surfaceSize }: { surfaceSize: { w: number; h:
   const imageCropController = useImageCropBridge((s) => s.controller);
 
   const barRef = useRef<HTMLDivElement | null>(null);
-  const moreRef = useRef<HTMLButtonElement | null>(null);
   const [barSize, setBarSize] = useState({ w: 320, h: 44 });
   const [activeMenu, setActiveMenu] = useState<string | null>(null);
 
@@ -1855,7 +1586,7 @@ export function SelectionToolbar({ surfaceSize }: { surfaceSize: { w: number; h:
     patchElement(element.id, next, live ? { live: true } : undefined);
 
   const lockNode = (
-    <LockVisibilityMenu
+    <VisibilityAndPinButtons
       sharedVisibility={sharedVisibility}
       pinned={pinned}
       groupId={groupId}
@@ -1871,6 +1602,46 @@ export function SelectionToolbar({ surfaceSize }: { surfaceSize: { w: number; h:
       onSetVisibility={setSelectionVisibility}
       onTogglePin={pinSelection}
     />
+  );
+
+  const showLockSection = canLock || locked || anyPinned;
+
+  const baseArrangeButtons = (
+    <>
+      <ToolbarIconButton
+        label="Bring to front"
+        disabled={!editable}
+        preserveFocus={isEditingText}
+        onClick={() => bringToFront(selected.map((item) => item.id))}
+      >
+        <ArrowUpToLine size={16} aria-hidden />
+      </ToolbarIconButton>
+      <ToolbarIconButton
+        label="Send to back"
+        disabled={!editable}
+        preserveFocus={isEditingText}
+        onClick={() => sendToBack(selected.map((item) => item.id))}
+      >
+        <ArrowDownToLine size={16} aria-hidden />
+      </ToolbarIconButton>
+      <ToolbarIconButton
+        label="Duplicate"
+        disabled={!canCreate}
+        preserveFocus={isEditingText}
+        onClick={duplicateSelected}
+      >
+        <Copy size={16} aria-hidden />
+      </ToolbarIconButton>
+      <ToolbarIconButton
+        label="Delete"
+        danger
+        disabled={!canDelete}
+        preserveFocus={isEditingText}
+        onClick={deleteSelected}
+      >
+        <Trash2 size={16} aria-hidden />
+      </ToolbarIconButton>
+    </>
   );
 
   return (
@@ -1889,16 +1660,18 @@ export function SelectionToolbar({ surfaceSize }: { surfaceSize: { w: number; h:
     >
       {allLockedForAll ? (
         <>
-          <span className="flex items-center gap-1.5 px-2 text-[12px] font-medium text-ink-muted">
+          <span className="flex items-center gap-1.5 px-2 text-[12px] font-medium text-ink-muted whitespace-nowrap">
             <Lock size={14} aria-hidden />
             <span>Locked for everyone</span>
           </span>
-          {lockNode ? (
+          {showLockSection ? (
             <>
               <ToolbarDivider />
               {lockNode}
             </>
           ) : null}
+          <ToolbarDivider />
+          {baseArrangeButtons}
         </>
       ) : !single ? (
         <>
@@ -1915,33 +1688,14 @@ export function SelectionToolbar({ surfaceSize }: { surfaceSize: { w: number; h:
               <Group size={16} aria-hidden />
             </ToolbarIconButton>
           )}
-          {lockNode ? (
+          {showLockSection ? (
             <>
               <ToolbarDivider />
               {lockNode}
             </>
           ) : null}
           <ToolbarDivider />
-          <ToolbarIconButton
-            label="Bring to front"
-            disabled={!editable}
-            onClick={() => bringToFront(selected.map((item) => item.id))}
-          >
-            <ArrowUpToLine size={16} aria-hidden />
-          </ToolbarIconButton>
-          <ToolbarIconButton
-            label="Send to back"
-            disabled={!editable}
-            onClick={() => sendToBack(selected.map((item) => item.id))}
-          >
-            <ArrowDownToLine size={16} aria-hidden />
-          </ToolbarIconButton>
-          <ToolbarIconButton label="Duplicate" disabled={!canCreate} onClick={duplicateSelected}>
-            <Copy size={16} aria-hidden />
-          </ToolbarIconButton>
-          <ToolbarIconButton label="Delete" danger disabled={!canDelete} onClick={deleteSelected}>
-            <Trash2 size={16} aria-hidden />
-          </ToolbarIconButton>
+          {baseArrangeButtons}
         </>
       ) : (
         <>
@@ -1967,7 +1721,7 @@ export function SelectionToolbar({ surfaceSize }: { surfaceSize: { w: number; h:
             <ShapeControls
               element={element}
               disabled={!editable}
-              isEditingText={isEditingText}
+              preserveFocus={isEditingText}
               activeMenu={activeMenu}
               setActiveMenu={setActiveMenu}
               patch={patch}
@@ -2042,7 +1796,7 @@ export function SelectionToolbar({ surfaceSize }: { surfaceSize: { w: number; h:
             </>
           ) : null}
 
-          {lockNode ? (
+          {showLockSection ? (
             <>
               <ToolbarDivider />
               {lockNode}
@@ -2050,127 +1804,7 @@ export function SelectionToolbar({ surfaceSize }: { surfaceSize: { w: number; h:
           ) : null}
 
           <ToolbarDivider />
-
-          <ToolbarIconButton
-            buttonRef={moreRef}
-            label="More actions"
-            active={activeMenu === "more"}
-            preserveFocus={isEditingText}
-            onClick={() => setActiveMenu(activeMenu === "more" ? null : "more")}
-          >
-            <MoreHorizontal size={16} aria-hidden />
-          </ToolbarIconButton>
-
-          <ToolbarPopover
-            anchorRef={moreRef}
-            open={activeMenu === "more"}
-            onClose={() => setActiveMenu(null)}
-            label="More actions"
-            preserveFocus={isEditingText}
-            className="w-60 p-1.5"
-          >
-            {!online ? (
-              <p className="mb-1.5 rounded-xs bg-warn-soft px-2 py-1 text-[11px] text-warn">
-                Reconnecting — editing is disabled.
-              </p>
-            ) : null}
-            <PopoverMenuItem
-              icon={<ArrowUpToLine size={15} aria-hidden />}
-              label="Bring to front"
-              shortcut="⌘⇧]"
-              disabled={!editable}
-              onClick={() => {
-                bringToFront([element.id]);
-                setActiveMenu(null);
-              }}
-            />
-            <PopoverMenuItem
-              icon={<ArrowDownToLine size={15} aria-hidden />}
-              label="Send to back"
-              shortcut="⌘⇧["
-              disabled={!editable}
-              onClick={() => {
-                sendToBack([element.id]);
-                setActiveMenu(null);
-              }}
-            />
-            <PopoverMenuItem
-              icon={<Copy size={15} aria-hidden />}
-              label="Duplicate"
-              shortcut="⌘D"
-              disabled={!canCreate}
-              onClick={() => {
-                duplicateSelected();
-                setActiveMenu(null);
-              }}
-            />
-            <div className="my-1.5 border-t border-line px-1.5 pt-2">
-              <PopoverSection>Position & size</PopoverSection>
-              {element.kind === "text" ? (
-                <>
-                  <NumberField
-                    label="Width"
-                    value={element.w}
-                    min={40}
-                    max={100000}
-                    disabled={!editable || isElementPinned(element)}
-                    onCommit={(w, live) => patch({ w }, live)}
-                  />
-                  <p className="mt-1 text-[11px] text-ink-faint">
-                    Set a width to wrap text; height stays automatic.
-                  </p>
-                </>
-              ) : (
-                <div className="grid grid-cols-2 gap-2">
-                  <NumberField
-                    label="X"
-                    value={element.x}
-                    min={-100000}
-                    max={100000}
-                    disabled={!editable || isElementPinned(element)}
-                    onCommit={(x, live) => patch({ x }, live)}
-                  />
-                  <NumberField
-                    label="Y"
-                    value={element.y}
-                    min={-100000}
-                    max={100000}
-                    disabled={!editable || isElementPinned(element)}
-                    onCommit={(y, live) => patch({ y }, live)}
-                  />
-                  <NumberField
-                    label="Width"
-                    value={element.w}
-                    min={1}
-                    max={100000}
-                    disabled={!editable || isElementPinned(element)}
-                    onCommit={(w, live) => patch({ w }, live)}
-                  />
-                  <NumberField
-                    label="Height"
-                    value={element.h}
-                    min={1}
-                    max={100000}
-                    disabled={!editable || isElementPinned(element)}
-                    onCommit={(h, live) => patch({ h }, live)}
-                  />
-                </div>
-              )}
-            </div>
-            <div className="mt-1 border-t border-line pt-1">
-              <PopoverMenuItem
-                icon={<Trash2 size={15} aria-hidden />}
-                label="Delete"
-                shortcut="Del"
-                danger
-                disabled={!canDelete}
-                onClick={() => {
-                  deleteSelected();
-                  setActiveMenu(null);
-                }}
-              />
-            </div>
-          </ToolbarPopover>
+          {baseArrangeButtons}
         </>
       )}
     </div>

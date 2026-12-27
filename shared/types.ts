@@ -17,6 +17,7 @@ export type StickyColor = "yellow" | "green" | "blue" | "pink" | "orange" | "pur
 export type Tool = "select" | "hand" | "sticky" | "text" | "shape" | "arrow" | "pencil";
 export type SidebarPosition = "left" | "right" | "top" | "bottom";
 export type ElementVisibility = "everyone" | "teacher" | "locked";
+export type TextVerticalAlign = "top" | "middle" | "bottom";
 
 export interface UserPublic {
   id: Id;
@@ -181,6 +182,7 @@ export interface StickyElement extends ElementBase {
     fontSize?: number;
     lineHeight?: number;
     align?: "left" | "center" | "right";
+    vAlign?: TextVerticalAlign;
     fontFamily?: FontFamilyId;
   };
 }
@@ -220,6 +222,7 @@ export interface ShapeElement extends ElementBase {
     fontSize?: number;
     lineHeight?: number;
     align?: "left" | "center" | "right";
+    vAlign?: TextVerticalAlign;
     marks?: TextMark[];
     lists?: TextListItem[];
     fontFamily?: FontFamilyId;

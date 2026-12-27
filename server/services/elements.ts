@@ -115,6 +115,10 @@ function validateTextData(kind: ElementKind, data: Record<string, unknown>): voi
   if (align !== undefined && align !== "left" && align !== "center" && align !== "right") {
     throw new ApiError("validation_error", "align must be left, center or right");
   }
+  const vAlign = data["vAlign"];
+  if (vAlign !== undefined && vAlign !== "top" && vAlign !== "middle" && vAlign !== "bottom") {
+    throw new ApiError("validation_error", "vAlign must be top, middle or bottom");
+  }
   if (kind === "text" && data["nowrap"] !== undefined && typeof data["nowrap"] !== "boolean") {
     throw new ApiError("validation_error", "nowrap must be a boolean");
   }

@@ -1,10 +1,11 @@
 import type { SVGProps } from "react";
+import { clsx } from "clsx";
 import { cssColor } from "@shared/color";
 import { shapeHasFill } from "@shared/elements";
 import { fontFamilyStack } from "@shared/fonts";
 import { strokePaintStyle } from "@shared/stroke";
 import { shapeTextBox } from "@shared/textMeasure";
-import type { ShapeElement } from "@shared/types";
+import type { ShapeElement, TextVerticalAlign } from "@shared/types";
 import { useViewportStore } from "@/store/viewportStore";
 import { RichText } from "./TextView";
 
@@ -53,7 +54,7 @@ function renderShapePrimitive(
 }
 
 export function ShapeView({ element, hideText }: { element: ShapeElement; hideText?: boolean }) {
-  const { shape, strokeWidth, strokeDash, radius, text, marks, lists, fontSize, lineHeight, align, fontFamily, textColor } =
+  const { shape, strokeWidth, strokeDash, radius, text, marks, lists, fontSize, lineHeight, align, vAlign, fontFamily, textColor } =
     element.data;
   const k = useViewportStore((s) => s.k);
   // Absent flags mean enabled, so elements stored before the toggles keep their look.
@@ -81,6 +82,13 @@ export function ShapeView({ element, hideText }: { element: ShapeElement; hideTe
   const hasText = !hideText && typeof text === "string" && text.length > 0;
   const box = hasText ? shapeTextBox(shape, w, h, strokeWidth) : null;
   const effectiveAlign = align ?? "center";
+  const effectiveVAlign: TextVerticalAlign = vAlign ?? "middle";
+  const verticalClass =
+    effectiveVAlign === "top"
+      ? "justify-start"
+      : effectiveVAlign === "bottom"
+        ? "justify-end"
+        : "justify-center";
 
   return (
     <div className="relative h-full w-full">
@@ -104,7 +112,7 @@ export function ShapeView({ element, hideText }: { element: ShapeElement; hideTe
       </svg>
       {hasText && box ? (
         <div
-          className="pointer-events-none absolute inset-0 flex flex-col justify-center overflow-hidden"
+          className={clsx("pointer-events-none absolute inset-0 flex flex-col overflow-hidden", verticalClass)}
           style={{
             padding: `${box.padTop}px ${box.padRight}px ${box.padBottom}px ${box.padLeft}px`,
           }}

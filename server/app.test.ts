@@ -1124,9 +1124,22 @@ describe("server app", () => {
       y: 0,
       w: 100,
       h: 80,
-      data: { shape: "rect", fill: "#ffffff", stroke: "#111827", strokeWidth: 2, radius: 12, strokeDash: "dashed" },
+      data: { shape: "rect", fill: "#ffffff", stroke: "#111827", strokeWidth: 2, radius: 12, strokeDash: "dashed", align: "center", vAlign: "bottom" },
     });
     expect(valid.statusCode).toBe(201);
+
+    const badVAlign = await post({
+      ...base,
+      id: "import-bad-valign",
+      kind: "sticky",
+      x: 0,
+      y: 0,
+      w: 120,
+      h: 120,
+      data: { text: "hi", color: "yellow", vAlign: "baseline" },
+    });
+    expect(badVAlign.statusCode).toBe(400);
+    expect(badVAlign.json()).toMatchObject({ error: { code: "validation_error" } });
 
     const badRadius = await post({
       ...base,

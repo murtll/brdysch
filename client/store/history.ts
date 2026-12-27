@@ -56,7 +56,9 @@ function defaultMissingDataField(key: string, target: Element): unknown {
     case "fontSize":
       return target.kind === "sticky" ? 16 : 24;
     case "align":
-      return "left";
+      return target.kind === "sticky" || target.kind === "shape" ? "center" : "left";
+    case "vAlign":
+      return "middle";
     case "fillEnabled":
     case "strokeEnabled":
       return true;

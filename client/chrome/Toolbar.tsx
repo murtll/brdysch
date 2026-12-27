@@ -1,5 +1,4 @@
 import { STROKE_COLORS } from "@shared/constants";
-import { STROKE_DASHES, type StrokeDash } from "@shared/stroke";
 import { can } from "@shared/permissions";
 import type { Tool } from "@shared/types";
 import { clsx } from "clsx";
@@ -46,6 +45,8 @@ import {
 import { useEffect, useLayoutEffect, useRef, useState, type CSSProperties, type ReactNode, type RefObject } from "react";
 import { createPortal } from "react-dom";
 import { AlphaSlider } from "@/components/AlphaSlider";
+import { RangeSlider } from "@/components/RangeSlider";
+import { StrokeDashButtons } from "@/components/StrokeDashButtons";
 import { ColorSwatch } from "@/components/ColorSwatch";
 import { useNavigate } from "react-router-dom";
 import { useBoardStore } from "@/store/boardStore";
@@ -180,9 +181,6 @@ const ARROW_KINDS: { kind: ArrowKind; icon: LucideIcon; label: string }[] = [
   { kind: "both", icon: ArrowUpRight, label: "Double arrow" },
   { kind: "none", icon: Minus, label: "Line" },
 ];
-
-const DASH_LABELS: Record<StrokeDash, string> = { solid: "Solid", dashed: "Dashed", dotted: "Dotted" };
-const WIDTH_OPTIONS = [1, 2, 3, 4, 6, 8] as const;
 
 const SHAPES: { kind: ShapeKind; icon: LucideIcon; label: string }[] = [
   { kind: "rect", icon: Square, label: "Square" },
@@ -465,49 +463,20 @@ export function Toolbar() {
   const dashRow = (
     <div className="px-2 pb-2">
       {sectionLabel("Style")}
-      <div role="group" aria-label="Stroke style" className="flex gap-1">
-        {STROKE_DASHES.map((dash) => (
-          <button
-            key={dash}
-            type="button"
-            aria-pressed={drawStrokeDash === dash}
-            onClick={() => setDrawStrokeDash(dash)}
-            className={clsx(
-              "flex-1 cursor-pointer rounded-xs border px-1.5 py-1 text-[11px]",
-              drawStrokeDash === dash
-                ? "border-accent bg-accent-soft text-accent-ink"
-                : "border-line text-ink-soft hover:bg-surface-muted",
-            )}
-          >
-            {DASH_LABELS[dash]}
-          </button>
-        ))}
-      </div>
+      <StrokeDashButtons value={drawStrokeDash} onChange={setDrawStrokeDash} />
     </div>
   );
 
   const widthRow = (
     <div className="px-2 pb-2">
-      {sectionLabel("Width")}
-      <div role="group" aria-label="Stroke width" className="flex gap-1">
-        {WIDTH_OPTIONS.map((width) => (
-          <button
-            key={width}
-            type="button"
-            aria-label={`Stroke width ${width}`}
-            aria-pressed={drawStrokeWidth === width}
-            onClick={() => setDrawStrokeWidth(width)}
-            className={clsx(
-              "flex h-6 w-6 cursor-pointer items-center justify-center rounded-xs border",
-              drawStrokeWidth === width
-                ? "border-accent bg-accent-soft text-accent-ink"
-                : "border-line text-ink-soft hover:bg-surface-muted",
-            )}
-          >
-            <span className="block rounded-full bg-current" style={{ width: 14, height: Math.min(6, width) }} />
-          </button>
-        ))}
-      </div>
+      <RangeSlider
+        label="Width"
+        value={drawStrokeWidth}
+        min={1}
+        max={menu === "arrow" ? 8 : 12}
+        unit="px"
+        onChange={(width) => setDrawStrokeWidth(width)}
+      />
     </div>
   );
 

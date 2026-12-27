@@ -30,10 +30,13 @@ export function AlphaSlider({ label = "Opacity", color, disabled, onChange, onCo
 
   return (
     <div
-      className={clsx("flex items-center gap-2 text-[11px] text-ink-muted", disabled && "opacity-50")}
+      className={clsx("flex flex-col gap-1 text-[11px] text-ink-muted", disabled && "opacity-50")}
       title="Colour opacity"
     >
-      <span className="w-12 shrink-0 select-none">{label}</span>
+      <div className="flex items-center justify-between gap-2">
+        <span className="select-none text-[10px] font-semibold uppercase tracking-wide text-ink-muted">{label}</span>
+        <span className="tabular-nums select-none">{alpha}%</span>
+      </div>
       <div
         ref={trackRef}
         role="slider"
@@ -81,7 +84,7 @@ export function AlphaSlider({ label = "Opacity", color, disabled, onChange, onCo
           onCommit?.(nextColor);
         }}
         className={clsx(
-          "relative flex h-5 min-w-0 flex-1 items-center select-none touch-none rounded-xs focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-accent",
+          "relative flex h-5 w-full items-center select-none touch-none rounded-xs focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-accent",
           disabled ? "cursor-not-allowed" : "cursor-pointer",
         )}
       >
@@ -96,7 +99,6 @@ export function AlphaSlider({ label = "Opacity", color, disabled, onChange, onCo
           style={{ left: `${alpha}%` }}
         />
       </div>
-      <span className="w-9 shrink-0 text-right tabular-nums select-none">{alpha}%</span>
     </div>
   );
 }
