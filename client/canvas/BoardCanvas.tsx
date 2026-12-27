@@ -117,6 +117,7 @@ export function BoardCanvas() {
   const theme = useThemeStore((state) => state.theme);
   const guideLines = useGuidesStore((state) => state.lines);
   const guideSpacings = useGuidesStore((state) => state.spacings);
+  const guidePointSnap = useGuidesStore((state) => state.pointSnap);
 
   const viewport = useMemo<Viewport>(() => ({ tx, ty, k }), [tx, ty, k]);
   const pattern = useMemo(
@@ -300,7 +301,7 @@ export function BoardCanvas() {
         !isElementPinned(singleSelected) &&
         !isElementLockedForAll(singleSelected) &&
         (!isElementLocked(singleSelected) || can(role, "element:lock")) ? (
-          <SelectionHandles element={singleSelected} zoom={k} onStartResize={interaction.startResize} />
+          <SelectionHandles element={singleSelected} zoom={k} onStartResize={interaction.startResize} onStartArrowEndpoint={interaction.startArrowEndpoint} />
         ) : null}
         {selectedText ? <SelectedTextToolbar element={selectedText} /> : null}
         {textEditing ? <TextEditor key={textEditing.id} element={textEditing} /> : null}
@@ -309,7 +310,7 @@ export function BoardCanvas() {
       </div>
 
       {interaction.marquee ? <MarqueeRect rect={screenRect(interaction.marquee, viewport)} /> : null}
-      <GuidesOverlay lines={guideLines} spacings={guideSpacings} />
+      <GuidesOverlay lines={guideLines} spacings={guideSpacings} pointSnap={guidePointSnap} />
 
       {status === "ready" && elements.length === 0 ? (
         <div className="pointer-events-none absolute inset-0 flex items-center justify-center text-sm text-ink-faint">

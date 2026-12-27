@@ -1,7 +1,8 @@
-// Smart-guide lines and equal-spacing markers, painted in screen space (sibling of the transformed
-// world layer) so stroke widths stay constant regardless of zoom.
+// Smart-guide lines, equal-spacing markers, and arrow/line snap indicators, painted in screen space
+// (sibling of the transformed world layer) so stroke widths stay constant regardless of zoom.
 
 import { useViewportStore } from "@/store/viewportStore";
+import type { PointSnapFeedback } from "./arrowSnap";
 import type { GuideLine, SpacingSegment } from "./guides";
 
 const GUIDE_COLOR = "#ec4899";
@@ -15,14 +16,16 @@ function screen(value: number, offset: number, zoom: number): number {
 export function GuidesOverlay({
   lines,
   spacings,
+  pointSnap = null,
 }: {
   lines: readonly GuideLine[];
   spacings: readonly SpacingSegment[];
+  pointSnap?: PointSnapFeedback | null;
 }) {
   const tx = useViewportStore((s) => s.tx);
   const ty = useViewportStore((s) => s.ty);
   const k = useViewportStore((s) => s.k);
-  if (lines.length === 0 && spacings.length === 0) return null;
+  if (lines.length === 0 && spacings.length === 0 && pointSnap === null) return null;
 
   return (
     <svg className="pointer-events-none absolute inset-0 h-full w-full overflow-visible" aria-hidden>
@@ -80,6 +83,30 @@ export function GuidesOverlay({
           </g>
         );
       })}
+      {pointSnap ? (
+        <g>
+          {pointSnap.anchors.map((anchor, index) => (
+            <circle
+              key={`anchor-${index}`}
+              cx={screen(anchor.x, tx, k)}
+              cy={screen(anchor.y, ty, k)}
+              r={2.5}
+              fill="#ffffff"
+              stroke={GUIDE_COLOR}
+              strokeWidth={1}
+              opacity={0.75}
+            />
+          ))}
+          <circle
+            cx={screen(pointSnap.point.x, tx, k)}
+            cy={screen(pointSnap.point.y, ty, k)}
+            r={pointSnap.kind === "edge" ? 3.5 : 4.5}
+            fill="#ffffff"
+            stroke={GUIDE_COLOR}
+            strokeWidth={2}
+          />
+        </g>
+      ) : null}
     </svg>
   );
 }

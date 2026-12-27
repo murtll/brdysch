@@ -15,25 +15,41 @@ import {
   scalePoints,
   screenToWorld,
   snap,
+  worldToScreen,
   type Handle,
   type Rect,
   type Vec2,
 } from "@shared/canvas";
 import { DRAG_PATCH_MS, GRID_SIZE } from "@shared/constants";
 import type { DrawPreviewPayload } from "@shared/socket";
-import { DEFAULT_SIZE, MIN_SIZE, isElementLocked, isElementLockedForAll, isElementPinned } from "@shared/elements";
+import {
+  clampGeometry,
+  DEFAULT_SIZE,
+  MIN_SIZE,
+  isElementLocked,
+  isElementLockedForAll,
+  isElementPinned,
+} from "@shared/elements";
 import { fitTextBox, shapeMinTextHeight, type TextMeasure } from "@shared/textMeasure";
 import { canvasTextMeasure } from "@/lib/textSize";
 import { can } from "@shared/permissions";
-import type { Element, ElementPatch, Id, TextElement } from "@shared/types";
+import type { ArrowElement, Element, ElementPatch, Id, Role, TextElement } from "@shared/types";
 import { selectSortedElements, setGestureIds, useBoardStore } from "@/store/boardStore";
 import { useGestureStore, type GestureRect } from "@/store/gestureStore";
 import { useGuidesStore } from "@/store/guidesStore";
 import { useUiStore } from "@/store/uiStore";
-import { surfaceOrigin, useViewportStore } from "@/store/viewportStore";
+import { surfaceOrigin, useViewportStore, viewportSize } from "@/store/viewportStore";
 import { nextPreview, useDrawingStore, type DrawPreview } from "@/store/drawingStore";
 import { emitDrawPreview } from "@/realtime/socket";
 import { arrowGeometry } from "./arrowGeometry";
+import {
+  arrowSnapThresholds,
+  snapMovedArrowEndpoints,
+  snapPointToObjects,
+  toArrowSnapTarget,
+  type ArrowSnapTarget,
+  type PointSnapFeedback,
+} from "./arrowSnap";
 import { dragOffsets } from "./dragOffsets";
 import { guideThreshold, selectionBox, snapToGuides, type GuideRect, type GuideSnap } from "./guides";
 import { sampleStroke, strokeEventSamples } from "./strokeSampling";
@@ -42,6 +58,7 @@ const INTERACTIVE_SELECTOR =
   "input, textarea, select, button, a, label, audio, video, [contenteditable='true'], [data-interactive]";
 const CLICK_SLOP_PX = 4;
 const MIN_ARROW_PX = 8;
+const SNAP_VIEWPORT_PAD_PX = 160;
 
 export type { DrawPreview };
 
@@ -94,6 +111,11 @@ export interface PointerInteraction {
   spaceHeld: boolean;
   onPointerDown: (event: ReactPointerEvent<HTMLDivElement>) => void;
   startResize: (event: ReactPointerEvent<HTMLElement>, element: Element, handle: Handle) => void;
+  startArrowEndpoint: (
+    event: ReactPointerEvent<HTMLElement>,
+    element: ArrowElement,
+    endpoint: "start" | "end",
+  ) => void;
 }
 
 function roundPoints(points: number[]): number[] {
@@ -103,6 +125,44 @@ function roundPoints(points: number[]): number[] {
 function editableNow(): boolean {
   const board = useBoardStore.getState();
   return board.role !== null && can(board.role, "element:update") && board.connection === "online";
+}
+
+function isRectInSnapViewport(rect: Rect): boolean {
+  const size = viewportSize();
+  if (size.w <= 0 || size.h <= 0) return true;
+  const viewport = useViewportStore.getState();
+  const origin = worldToScreen(viewport, rect.x, rect.y);
+  return rectsIntersect(
+    { x: origin.x, y: origin.y, w: rect.w * viewport.k, h: rect.h * viewport.k },
+    {
+      x: -SNAP_VIEWPORT_PAD_PX,
+      y: -SNAP_VIEWPORT_PAD_PX,
+      w: size.w + 2 * SNAP_VIEWPORT_PAD_PX,
+      h: size.h + 2 * SNAP_VIEWPORT_PAD_PX,
+    },
+  );
+}
+
+function collectArrowSnapTargets(
+  elements: Record<Id, Element>,
+  role: Role | null,
+  excludeIds: ReadonlySet<Id> | Id | null,
+): ArrowSnapTarget[] {
+  const canSeeLocked = can(role, "element:lock");
+  const out: ArrowSnapTarget[] = [];
+  for (const element of Object.values(elements)) {
+    if (element.deleted) continue;
+    if (typeof excludeIds === "string") {
+      if (element.id === excludeIds) continue;
+    } else if (excludeIds !== null && excludeIds.has(element.id)) {
+      continue;
+    }
+    if (isElementLocked(element) && !canSeeLocked) continue;
+    if (!isRectInSnapViewport(element)) continue;
+    const target = toArrowSnapTarget(element);
+    if (target) out.push(target);
+  }
+  return out;
 }
 
 export function usePointerInteraction(
@@ -146,6 +206,7 @@ export function usePointerInteraction(
       if (network.timer !== null) clearTimeout(network.timer);
       useGestureStore.getState().end();
       useDrawingStore.getState().setShapePreview(null);
+      useGuidesStore.getState().clear();
       setGestureIds([]);
     };
   }, []);
@@ -278,16 +339,54 @@ export function usePointerInteraction(
       if (origin.length === 0) return;
       const movingIds = new Set(origin.map((item) => item.id));
       const targets: GuideRect[] = Object.values(board.elements)
-        .filter((element) => !element.deleted && !movingIds.has(element.id))
+        .filter(
+          (element) =>
+            !element.deleted &&
+            !movingIds.has(element.id) &&
+            (canLock || !isElementLocked(element)) &&
+            isRectInSnapViewport(element),
+        )
         .map((element) => ({ id: element.id, x: element.x, y: element.y, w: element.w, h: element.h }));
+      const singleArrow =
+        origin.length === 1 && origin[0]?.snapshot.kind === "arrow"
+          ? (origin[0].snapshot as ArrowElement)
+          : null;
+      const arrowTargets = singleArrow ? collectArrowSnapTargets(board.elements, board.role, movingIds) : [];
       setGestureIds(origin.map((item) => item.id));
       const sizeById = new Map(origin.map((item) => [item.id, { w: item.w, h: item.h }]));
       let moved = false;
       let latest: { world: Vec2; noSnap: boolean } = { world: startWorld, noSnap: false };
 
       // Grid snap first, then smart guides can nudge the delta onto another element's edge/centre or
-      // an equal-gap position. Alt disables both.
-      const computeDrag = (world: Vec2, noSnap: boolean): { offsets: ReturnType<typeof dragOffsets>; snap: GuideSnap } => {
+      // an equal-gap position. For a single line/arrow, endpoints snap to nearby object vertices,
+      // side midpoints, or borders first. Alt disables all snapping.
+      const computeDrag = (
+        world: Vec2,
+        noSnap: boolean,
+      ): { offsets: ReturnType<typeof dragOffsets>; snap: GuideSnap; pointSnap: PointSnapFeedback | null } => {
+        if (!noSnap && singleArrow && arrowTargets.length > 0) {
+          const rawDx = world.x - startWorld.x;
+          const rawDy = world.y - startWorld.y;
+          const pts = singleArrow.data.points;
+          const p1 = { x: singleArrow.x + (pts[0] ?? 0) + rawDx, y: singleArrow.y + (pts[1] ?? 0) + rawDy };
+          const p2 = { x: singleArrow.x + (pts[2] ?? 0) + rawDx, y: singleArrow.y + (pts[3] ?? 0) + rawDy };
+          const arrowSnap = snapMovedArrowEndpoints(
+            p1,
+            p2,
+            arrowTargets,
+            arrowSnapThresholds(useViewportStore.getState().k),
+          );
+          if (arrowSnap) {
+            const dx = rawDx + arrowSnap.dx;
+            const dy = rawDy + arrowSnap.dy;
+            return {
+              offsets: [{ id: singleArrow.id, x: singleArrow.x + dx, y: singleArrow.y + dy, dx, dy }],
+              snap: { dx: 0, dy: 0, lines: [], spacings: [] },
+              pointSnap: arrowSnap.feedback,
+            };
+          }
+        }
+
         const base = dragOffsets(origin, startWorld, world, noSnap);
         const gridDx = base[0]?.dx ?? 0;
         const gridDy = base[0]?.dy ?? 0;
@@ -307,19 +406,19 @@ export function usePointerInteraction(
           dx: entry.dx + snap.dx,
           dy: entry.dy + snap.dy,
         }));
-        return { offsets, snap };
+        return { offsets, snap, pointSnap: null };
       };
 
       // Both ElementView and SelectionFrame subscribe to gestureStore, so they move in lockstep.
       const pushGesture = (world: Vec2, noSnap: boolean): { id: Id; patch: ElementPatch }[] => {
-        const { offsets, snap } = computeDrag(world, noSnap);
+        const { offsets, snap, pointSnap } = computeDrag(world, noSnap);
         useGestureStore.getState().update(
           offsets.map((entry) => {
             const size = sizeById.get(entry.id);
             return { id: entry.id, x: entry.x, y: entry.y, w: size?.w ?? 0, h: size?.h ?? 0 };
           }),
         );
-        useGuidesStore.getState().setGuides(snap.lines, snap.spacings);
+        useGuidesStore.getState().setGuides(snap.lines, snap.spacings, pointSnap);
         return offsets.map((entry) => ({ id: entry.id, patch: { x: entry.x, y: entry.y } }));
       };
 
@@ -554,10 +653,21 @@ export function usePointerInteraction(
   );
 
   const startArrow = useCallback(
-    (startWorld: Vec2) => {
-      let current: Vec2 = { ...startWorld };
-      const points: number[] = [startWorld.x, startWorld.y, current.x, current.y];
+    (startWorld: Vec2, noSnap = false) => {
+      const board = useBoardStore.getState();
+      const snapTargets = collectArrowSnapTargets(board.elements, board.role, null);
+      const snapPoint = (raw: Vec2, altKey: boolean) =>
+        altKey || snapTargets.length === 0
+          ? null
+          : snapPointToObjects(raw, snapTargets, arrowSnapThresholds(useViewportStore.getState().k));
+
+      const startSnap = snapPoint(startWorld, noSnap);
+      const originPoint = startSnap?.snapped ? startSnap.point : startWorld;
+      let current: Vec2 = { ...originPoint };
+      const points: number[] = [originPoint.x, originPoint.y, current.x, current.y];
       useDrawingStore.getState().setPreview(nextPreview("arrow", points));
+      useGuidesStore.getState().setGuides([], [], startSnap?.feedback ?? null);
+
       const peers = makePreviewBroadcaster();
       const broadcast = () => {
         const ui = useUiStore.getState();
@@ -573,17 +683,24 @@ export function usePointerInteraction(
       broadcast();
       attach(
         (event) => {
-          current = worldPoint(event);
+          const raw = worldPoint(event);
+          const endSnap = snapPoint(raw, event.altKey);
+          current = endSnap?.snapped ? endSnap.point : raw;
           points[2] = current.x;
           points[3] = current.y;
           useDrawingStore.getState().setPreview(nextPreview("arrow", points));
+          useGuidesStore.getState().setGuides([], [], endSnap?.feedback ?? null);
           broadcast();
         },
-        () => {
+        (upEvent) => {
+          const raw = worldPoint(upEvent);
+          const endSnap = snapPoint(raw, upEvent.altKey);
+          current = endSnap?.snapped ? endSnap.point : raw;
           useDrawingStore.getState().setPreview(null);
+          useGuidesStore.getState().clear();
           peers.clear();
-          if (Math.hypot(current.x - startWorld.x, current.y - startWorld.y) < MIN_ARROW_PX) return;
-          const geometry = arrowGeometry(startWorld, current);
+          if (Math.hypot(current.x - originPoint.x, current.y - originPoint.y) < MIN_ARROW_PX) return;
+          const geometry = arrowGeometry(originPoint, current);
           const store = useBoardStore.getState();
           const ui = useUiStore.getState();
           const id = store.createElementAt(
@@ -601,11 +718,102 @@ export function usePointerInteraction(
         },
         () => {
           useDrawingStore.getState().setPreview(null);
+          useGuidesStore.getState().clear();
           peers.clear();
         },
       );
     },
     [attach, worldPoint],
+  );
+
+  const startArrowEndpoint = useCallback(
+    (event: ReactPointerEvent<HTMLElement>, element: ArrowElement, endpoint: "start" | "end") => {
+      event.preventDefault();
+      event.stopPropagation();
+      const boardState = useBoardStore.getState();
+      if (
+        !editableNow() ||
+        isElementPinned(element) ||
+        isElementLockedForAll(element) ||
+        (isElementLocked(element) && !can(boardState.role, "element:lock"))
+      ) {
+        return;
+      }
+
+      const [x1 = 0, y1 = 0, x2 = 0, y2 = 0] = element.data.points;
+      const fixedWorld: Vec2 =
+        endpoint === "start" ? { x: element.x + x2, y: element.y + y2 } : { x: element.x + x1, y: element.y + y1 };
+      const snapTargets = collectArrowSnapTargets(boardState.elements, boardState.role, element.id);
+      const startWorld = worldPoint(event);
+      let moved = false;
+      let latest: { world: Vec2; noSnap: boolean } = { world: startWorld, noSnap: event.altKey };
+      setGestureIds([element.id]);
+
+      const buildGestureAndPatch = (
+        world: Vec2,
+        noSnap: boolean,
+      ): { gesture: GestureRect; patch: ElementPatch; pointSnap: PointSnapFeedback | null } => {
+        const snapHit =
+          noSnap || snapTargets.length === 0
+            ? null
+            : snapPointToObjects(world, snapTargets, arrowSnapThresholds(useViewportStore.getState().k));
+        const movingWorld = snapHit?.snapped ? snapHit.point : world;
+        const startPt = endpoint === "start" ? movingWorld : fixedWorld;
+        const endPt = endpoint === "start" ? fixedWorld : movingWorld;
+        const geom = arrowGeometry(startPt, endPt);
+        const clamped = clampGeometry("arrow", geom);
+        const points = roundPoints(geom.points);
+        return {
+          gesture: { id: element.id, x: clamped.x, y: clamped.y, w: clamped.w, h: clamped.h, points },
+          patch: { x: clamped.x, y: clamped.y, w: clamped.w, h: clamped.h, data: { points } },
+          pointSnap: snapHit?.feedback ?? null,
+        };
+      };
+
+      const scheduleUpdate = () => {
+        if (!moved || rafRef.current !== null) return;
+        rafRef.current = requestAnimationFrame(() => {
+          rafRef.current = null;
+          const { gesture, pointSnap } = buildGestureAndPatch(latest.world, latest.noSnap);
+          useGestureStore.getState().update([gesture]);
+          useGuidesStore.getState().setGuides([], [], pointSnap);
+        });
+      };
+
+      attach(
+        (moveEvent) => {
+          moved = true;
+          latest = { world: worldPoint(moveEvent), noSnap: moveEvent.altKey };
+          scheduleUpdate();
+          sendThrottled(() => {
+            useBoardStore
+              .getState()
+              .gestureUpdate(element.id, buildGestureAndPatch(latest.world, latest.noSnap).patch);
+          });
+        },
+        (upEvent) => {
+          if (!moved) {
+            setGestureIds([]);
+            useGuidesStore.getState().clear();
+            return;
+          }
+          cancelFrames();
+          latest = { world: worldPoint(upEvent), noSnap: upEvent.altKey };
+          const { patch } = buildGestureAndPatch(latest.world, latest.noSnap);
+          useBoardStore.getState().commitGesture(element.id, patch, element);
+          useGestureStore.getState().end();
+          useGuidesStore.getState().clear();
+          setGestureIds([]);
+        },
+        () => {
+          cancelFrames();
+          useGestureStore.getState().end();
+          useGuidesStore.getState().clear();
+          setGestureIds([]);
+        },
+      );
+    },
+    [attach, cancelFrames, sendThrottled, worldPoint],
   );
 
   const startResize = useCallback(
@@ -829,7 +1037,7 @@ export function usePointerInteraction(
         return;
       }
       if (editable && tool === "arrow") {
-        startArrow(world);
+        startArrow(world, event.altKey);
         return;
       }
 
@@ -853,5 +1061,5 @@ export function usePointerInteraction(
     [localPoint, spaceHeld, startArrow, startCreateShape, startDraw, startMarquee, startMove, startPan],
   );
 
-  return { marquee, panning, spaceHeld, onPointerDown, startResize };
+  return { marquee, panning, spaceHeld, onPointerDown, startResize, startArrowEndpoint };
 }
