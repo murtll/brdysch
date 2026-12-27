@@ -398,7 +398,7 @@ export function PlayPauseButton({
           : "h-7 w-7 border border-line bg-surface text-ink hover:bg-surface-muted",
       )}
     >
-      {playing ? <Pause size={13} aria-hidden /> : <Play size={13} className="translate-x-px" aria-hidden />}
+      {playing ? <Pause size={13} aria-hidden /> : <Play size={13} aria-hidden />}
     </button>
   );
 }

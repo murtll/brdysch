@@ -105,7 +105,7 @@ export function VideoView({ element }: { element: VideoElement }) {
                   aria-label="Play video"
                   className="absolute top-1/2 left-1/2 flex h-10 w-10 -translate-x-1/2 -translate-y-1/2 cursor-pointer items-center justify-center rounded-sm border border-white/25 bg-black/60 text-white transition-colors hover:bg-black/80"
                 >
-                  <Play size={18} className="translate-x-0.5" aria-hidden />
+                  <Play size={18} aria-hidden />
                 </button>
               ) : null}
 
