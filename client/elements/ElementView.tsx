@@ -81,7 +81,7 @@ export const ElementView = memo(function ElementView({ element, editing }: { ele
       {teacherCover ? (
         <div
           className="pointer-events-none absolute bottom-full left-1/2 z-10 mb-1 flex -translate-x-1/2 items-center gap-1 whitespace-nowrap rounded-sm border border-line bg-surface/90 px-2 py-0.5 text-[11px] font-medium text-ink-soft shadow-sm backdrop-blur-sm"
-          title="Visible to teachers only — change visibility in the inspector"
+          title="Visible to teachers only — change visibility in the selection toolbar"
         >
           <Lock size={11} className="text-ink-muted" aria-hidden />
           <span>Teacher only</span>

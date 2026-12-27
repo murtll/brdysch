@@ -833,7 +833,7 @@ describe("boardStore", () => {
     store.setSelection([id]);
     store.setEditing(id);
 
-    // Moving focus to Inspector keeps it alive while selected
+    // Moving focus to the selection toolbar keeps it alive while selected
     store.setEditing(null, { preserveUnwritten: true });
     expect(useBoardStore.getState().elements[id]).toBeDefined();
 

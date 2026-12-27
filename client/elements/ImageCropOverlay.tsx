@@ -1,6 +1,4 @@
 import { useEffect, useRef, useState, type PointerEvent as ReactPointerEvent } from "react";
-import { clsx } from "clsx";
-import { Check, Circle, Crop, Diamond, RectangleHorizontal, RotateCcw, Square } from "lucide-react";
 import { HANDLES, screenToWorld, type Handle, type Rect, type Vec2 } from "@shared/canvas";
 import {
   applyCropShapePreset,
@@ -15,6 +13,7 @@ import {
 import type { ImageCropShape, ImageElement } from "@shared/types";
 import { useBoardStore } from "@/store/boardStore";
 import { surfaceOrigin, useViewportStore } from "@/store/viewportStore";
+import { useImageCropBridge } from "./imageCropBridge";
 
 const HANDLE_CURSOR: Record<Handle, string> = {
   n: "ns-resize",
@@ -26,122 +25,6 @@ const HANDLE_CURSOR: Record<Handle, string> = {
   nw: "nwse-resize",
   se: "nwse-resize",
 };
-
-const SHAPE_BUTTONS: readonly { shape: ImageCropShape; label: string; icon: typeof Square }[] = [
-  { shape: "rect", label: "Rectangle", icon: RectangleHorizontal },
-  { shape: "square", label: "Square (1:1)", icon: Square },
-  { shape: "circle", label: "Circle", icon: Circle },
-  { shape: "diamond", label: "Diamond", icon: Diamond },
-];
-
-export interface ImageCropToolbarProps {
-  activeShape: ImageCropShape;
-  cropped: boolean;
-  cropping: boolean;
-  onStartCrop?: () => void;
-  onSelectShape: (shape: ImageCropShape) => void;
-  onReset: () => void;
-  onDone?: () => void;
-  className?: string;
-}
-
-export function ImageCropToolbar({
-  activeShape,
-  cropped,
-  cropping,
-  onStartCrop,
-  onSelectShape,
-  onReset,
-  onDone,
-  className,
-}: ImageCropToolbarProps) {
-  return (
-    <div
-      data-interactive
-      role="toolbar"
-      aria-label="Image crop"
-      className={clsx(
-        "flex items-center gap-0.5 whitespace-nowrap rounded-sm border border-line bg-surface p-0.5 shadow-md",
-        className,
-      )}
-      onPointerDown={(event) => event.stopPropagation()}
-      onDoubleClick={(event) => event.stopPropagation()}
-    >
-      {!cropping && onStartCrop ? (
-        <>
-          <button
-            type="button"
-            title="Crop image"
-            aria-label="Crop image"
-            onMouseDown={(event) => event.preventDefault()}
-            onClick={onStartCrop}
-            className="inline-flex h-6 cursor-pointer items-center gap-1 rounded-xs px-1.5 text-[11px] font-medium text-ink-soft hover:bg-surface-muted hover:text-ink"
-          >
-            <Crop size={13} aria-hidden />
-            <span>Crop</span>
-          </button>
-          <span className="mx-0.5 h-4 w-px bg-line" aria-hidden />
-        </>
-      ) : null}
-
-      {SHAPE_BUTTONS.map(({ shape, label, icon: Icon }) => {
-        const active = activeShape === shape;
-        return (
-          <button
-            key={shape}
-            type="button"
-            title={label}
-            aria-label={label}
-            aria-pressed={active}
-            onMouseDown={(event) => event.preventDefault()}
-            onClick={() => onSelectShape(shape)}
-            className={clsx(
-              "inline-flex h-6 w-6 cursor-pointer items-center justify-center rounded-xs",
-              active
-                ? "bg-accent-soft text-accent-ink"
-                : "text-ink-soft hover:bg-surface-muted hover:text-ink",
-            )}
-          >
-            <Icon size={13} aria-hidden />
-          </button>
-        );
-      })}
-
-      {cropped ? (
-        <>
-          <span className="mx-0.5 h-4 w-px bg-line" aria-hidden />
-          <button
-            type="button"
-            title="Reset crop"
-            aria-label="Reset crop"
-            onMouseDown={(event) => event.preventDefault()}
-            onClick={onReset}
-            className="inline-flex h-6 w-6 cursor-pointer items-center justify-center rounded-xs text-ink-soft hover:bg-surface-muted hover:text-ink"
-          >
-            <RotateCcw size={13} aria-hidden />
-          </button>
-        </>
-      ) : null}
-
-      {cropping && onDone ? (
-        <>
-          <span className="mx-0.5 h-4 w-px bg-line" aria-hidden />
-          <button
-            type="button"
-            title="Done cropping"
-            aria-label="Done cropping"
-            onMouseDown={(event) => event.preventDefault()}
-            onClick={onDone}
-            className="inline-flex h-6 cursor-pointer items-center gap-1 rounded-xs bg-accent-soft px-1.5 text-[11px] font-medium text-accent-ink hover:opacity-90"
-          >
-            <Check size={13} aria-hidden />
-            <span>Done</span>
-          </button>
-        </>
-      ) : null}
-    </div>
-  );
-}
 
 interface CropDraft {
   full: Rect;
@@ -288,6 +171,11 @@ export function ImageCropOverlay({ element }: { element: ImageElement }) {
     patchElement(element.id, resetImageCropPatch(element));
   };
 
+  const selectShapeRef = useRef(selectShape);
+  selectShapeRef.current = selectShape;
+  const resetRef = useRef(reset);
+  resetRef.current = reset;
+
   const { full, crop, shape } = draft;
   const k = Math.max(0.01, zoom);
   const outline = 1.5 / k;
@@ -299,6 +187,26 @@ export function ImageCropOverlay({ element }: { element: ImageElement }) {
     crop.y - full.y > 0.5 ||
     full.w - crop.w > 0.5 ||
     full.h - crop.h > 0.5;
+
+  useEffect(() => {
+    useImageCropBridge.getState().setController({
+      elementId: element.id,
+      cropRect: crop,
+      activeShape: shape,
+      cropped,
+      dragging,
+      onSelectShape: (nextShape) => selectShapeRef.current(nextShape),
+      onReset: () => resetRef.current(),
+      onDone: () => setEditing(null),
+    });
+  }, [element.id, crop, shape, cropped, dragging, setEditing]);
+
+  useEffect(() => {
+    return () => {
+      const bridge = useImageCropBridge.getState();
+      if (bridge.controller?.elementId === element.id) bridge.setController(null);
+    };
+  }, [element.id]);
 
   return (
     <div
@@ -414,16 +322,6 @@ export function ImageCropOverlay({ element }: { element: ImageElement }) {
             />
           );
         })}
-
-        <ImageCropToolbar
-          className="pointer-events-auto absolute -top-9 left-0 z-20"
-          activeShape={shape}
-          cropped={cropped}
-          cropping
-          onSelectShape={selectShape}
-          onReset={reset}
-          onDone={() => setEditing(null)}
-        />
       </div>
     </div>
   );

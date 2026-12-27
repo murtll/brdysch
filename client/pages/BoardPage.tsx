@@ -4,7 +4,6 @@ import { BoardCanvas } from "@/canvas/BoardCanvas";
 import { FullPageSpinner } from "@/components/Spinner";
 import { BrandCorner } from "@/components/Brand";
 import { Button } from "@/components/Button";
-import { Inspector } from "@/chrome/Inspector";
 import { ParticipantsPanel } from "@/chrome/ParticipantsPanel";
 import { PresenceLayer } from "@/chrome/PresenceLayer";
 import { ShareDialog } from "@/chrome/ShareDialog";
@@ -138,7 +137,6 @@ export function BoardPage() {
             </div>
             <ParticipantsPanel />
           </div>
-          <Inspector />
         </div>
         {sidebarPosition === "bottom" || sidebarPosition === "right" ? <Toolbar /> : null}
       </div>

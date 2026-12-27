@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useRef, useState, type CSSProperties, type ReactNode } from "react";
 import { cssColor } from "@shared/color";
 import { STICKY_COLORS } from "@shared/constants";
-import { fontFamilyStack, type FontFamilyId } from "@shared/fonts";
+import { fontFamilyStack } from "@shared/fonts";
 import {
   groupRichTextBlocks,
   readRichText,
@@ -18,7 +18,7 @@ import { can } from "@shared/permissions";
 import { shapeTextBox } from "@shared/textMeasure";
 import type { ShapeElement, StickyElement, TextElement } from "@shared/types";
 import { useBoardStore } from "@/store/boardStore";
-import { TextFormatToolbar } from "./TextFormatToolbar";
+import { useTextEditorBridge } from "./textEditorBridge";
 
 function runsToNodes(runs: readonly TextRun[]): ReactNode {
   if (runs.length === 0) return <br />;
@@ -302,11 +302,34 @@ export function TextEditor({ element }: { element: StickyElement | TextElement |
     refreshActiveStyles();
   };
 
-  const applyPatchData = (data: Record<string, unknown>) => {
-    if (canEdit()) editorStore().patchElement(element.id, { data });
-    rootRef.current?.focus();
-    refreshActiveStyles();
-  };
+  const styleActionRef = useRef(applyStyle);
+  styleActionRef.current = applyStyle;
+  const colorActionRef = useRef(applyColor);
+  colorActionRef.current = applyColor;
+  const listActionRef = useRef(applyList);
+  listActionRef.current = applyList;
+
+  useEffect(() => {
+    useTextEditorBridge.getState().setController({
+      elementId: element.id,
+      activeStyles,
+      activeLists,
+      onStyle: (style) => styleActionRef.current(style),
+      onColor: (color) => colorActionRef.current(color),
+      onList: (type) => listActionRef.current(type),
+      focusEditor: () => {
+        rootRef.current?.focus();
+        refreshActiveStyles();
+      },
+    });
+  }, [element.id, activeStyles, activeLists, refreshActiveStyles]);
+
+  useEffect(() => {
+    return () => {
+      const bridge = useTextEditorBridge.getState();
+      if (bridge.controller?.elementId === element.id) bridge.setController(null);
+    };
+  }, [element.id]);
 
   let style: CSSProperties;
   if (element.kind === "sticky") {
@@ -343,18 +366,12 @@ export function TextEditor({ element }: { element: StickyElement | TextElement |
     };
   }
 
-  const baseColor =
-    element.kind === "text" ? element.data.color : (element.data.textColor ?? "#111827");
-  const currentFontSize =
-    element.kind === "text" ? element.data.fontSize : (element.data.fontSize ?? 16);
   const currentAlign =
     element.kind === "shape"
       ? (element.data.align ?? "center")
       : element.kind === "sticky"
         ? (element.data.align ?? "left")
         : element.data.align;
-  const currentLineHeight =
-    element.kind === "sticky" ? (element.data.lineHeight ?? 1.375) : (element.data.lineHeight ?? 1.35);
 
   const shapePadding =
     element.kind === "shape"
@@ -377,7 +394,8 @@ export function TextEditor({ element }: { element: StickyElement | TextElement |
         syncLive();
         const related = event.relatedTarget;
         const preserveUnwritten =
-          related instanceof Element && related.closest("[aria-label=\"Inspector\"]") !== null;
+          related instanceof Element &&
+          related.closest("[data-selection-toolbar=\"true\"], [data-toolbar-submenu=\"true\"]") !== null;
         close(preserveUnwritten);
       }}
       onKeyDown={(event) => {
@@ -432,23 +450,6 @@ export function TextEditor({ element }: { element: StickyElement | TextElement |
       ) : (
         editableNode
       )}
-      <TextFormatToolbar
-        className="absolute -top-9 left-0 z-10"
-        activeStyles={activeStyles}
-        activeLists={activeLists}
-        color={baseColor}
-        onStyle={applyStyle}
-        onColor={(color) => applyColor(color)}
-        fontFamily={element.data.fontFamily}
-        onFont={(fontFamily: FontFamilyId) => applyPatchData({ fontFamily })}
-        fontSize={currentFontSize}
-        onFontSize={(fontSize) => applyPatchData({ fontSize })}
-        align={currentAlign}
-        onAlign={(align) => applyPatchData({ align })}
-        lineHeight={currentLineHeight}
-        onLineHeight={(lineHeight) => applyPatchData({ lineHeight })}
-        onList={applyList}
-      />
     </div>
   );
 }
