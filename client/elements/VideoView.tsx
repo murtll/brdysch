@@ -20,6 +20,7 @@ export function VideoView({ element }: { element: VideoElement }) {
   const sync = useMediaSync(element, ref);
   const player = useMediaPlayerState(ref, durationMs, url);
   const [fullscreen, setFullscreen] = useState(false);
+  const [volumeOpen, setVolumeOpen] = useState(false);
 
   useEffect(() => {
     const onFsChange = () => {
@@ -114,7 +115,7 @@ export function VideoView({ element }: { element: VideoElement }) {
                 onPointerDown={(event) => event.stopPropagation()}
                 className={clsx(
                   "absolute inset-x-0 bottom-0 flex items-center gap-1.5 bg-black/75 px-2 py-1 text-white transition-opacity",
-                  player.playing ? "opacity-0 group-hover:opacity-100 group-focus-within:opacity-100" : "opacity-100",
+                  player.playing && !volumeOpen ? "opacity-0 group-hover:opacity-100 group-focus-within:opacity-100" : "opacity-100",
                 )}
               >
                 <PlayPauseButton playing={player.playing} variant="overlay" onClick={player.togglePlay} />
@@ -145,6 +146,7 @@ export function VideoView({ element }: { element: VideoElement }) {
                   variant="overlay"
                   onToggleMute={player.toggleMute}
                   onVolumeChange={player.setVolume}
+                  onPopoverOpenChange={setVolumeOpen}
                 />
                 <button
                   type="button"

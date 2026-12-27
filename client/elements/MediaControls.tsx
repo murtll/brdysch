@@ -265,6 +265,7 @@ export interface VolumeSliderProps {
   variant?: "surface" | "overlay";
   onToggleMute: () => void;
   onVolumeChange: (volume: number) => void;
+  onPopoverOpenChange?: (open: boolean) => void;
 }
 
 export function VolumeControl({
@@ -273,6 +274,7 @@ export function VolumeControl({
   variant = "surface",
   onToggleMute,
   onVolumeChange,
+  onPopoverOpenChange,
 }: VolumeSliderProps) {
   const buttonRef = useRef<HTMLButtonElement | null>(null);
   const inlineSliderRef = useRef<HTMLDivElement | null>(null);
@@ -317,6 +319,10 @@ export function VolumeControl({
   useEffect(() => {
     return () => clearCloseTimer();
   }, [clearCloseTimer]);
+
+  useEffect(() => {
+    onPopoverOpenChange?.(popoverPos !== null);
+  }, [onPopoverOpenChange, popoverPos]);
 
   useEffect(() => {
     if (popoverPos === null) return;
