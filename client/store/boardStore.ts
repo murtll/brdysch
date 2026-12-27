@@ -1,5 +1,5 @@
 import type { Vec2 } from "@shared/canvas";
-import { applyPatch, createElement, duplicateElement, isElementLocked, isElementLockedForAll, isElementPinned, nextZ, sortByZ } from "@shared/elements";
+import { applyPatch, createElement, defaultTextFontSizeForZoom, duplicateElement, isElementLocked, isElementLockedForAll, isElementPinned, nextZ, sortByZ } from "@shared/elements";
 import { expandSelection, selectionGroupId } from "@shared/groups";
 import { can } from "@shared/permissions";
 import type { JoinAck, MutAck } from "@shared/socket";
@@ -14,6 +14,7 @@ import { useAuthStore } from "@/store/authStore";
 import { diffElementPatch, HistoryManager, isPatchEmpty, type HistoryEntry, type HistoryStep } from "@/store/history";
 import { useUiStore } from "@/store/uiStore";
 import { useUploadPlaceholderStore } from "@/store/uploadPlaceholderStore";
+import { useViewportStore } from "@/store/viewportStore";
 
 export interface BoardStore {
   boardId: Id | null;
@@ -719,6 +720,10 @@ export const useBoardStore = create<BoardStore>((set, get) => {
       if (!boardId || !userId) return "";
       if (state.connection !== "online" || !can(state.role, "element:create")) return "";
 
+      const seedData = seed ? { ...(seed as Record<string, unknown>) } : {};
+      if (kind === "text" && seedData["fontSize"] === undefined) {
+        seedData["fontSize"] = defaultTextFontSizeForZoom(useViewportStore.getState().k);
+      }
       const element = createElement(kind, {
         id: crypto.randomUUID(),
         boardId,
@@ -728,7 +733,7 @@ export const useBoardStore = create<BoardStore>((set, get) => {
         w: size?.w,
         h: size?.h,
         z: nextZ(Object.values(state.elements)),
-        data: seed ? { ...(seed as Record<string, unknown>) } : undefined,
+        data: Object.keys(seedData).length > 0 ? seedData : undefined,
       });
       history.record([{ id: element.id, before: null, after: element }]);
       set({

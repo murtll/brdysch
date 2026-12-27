@@ -158,7 +158,7 @@ export interface TextBoxSize {
  * and only refit their height. Height always fits the rendered line count exactly (grow and shrink).
  */
 export function fitTextBox(input: AutoTextInput, measure: TextMeasure, min: TextBoxSize): TextBoxSize {
-  const fontSize = Number.isFinite(input.fontSize) && input.fontSize > 0 ? input.fontSize : 24;
+  const fontSize = Number.isFinite(input.fontSize) && input.fontSize > 0 ? input.fontSize : 16;
   const lineHeight = input.lineHeight ?? DEFAULT_TEXT_LINE_HEIGHT;
   const autoWidth = input.nowrap !== false;
   const naturalWidth = Math.ceil(

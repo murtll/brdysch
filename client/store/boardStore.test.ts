@@ -23,6 +23,7 @@ import { emitElementCreate, emitElementDelete, emitElementUpdate } from "@/realt
 import { useAuthStore } from "@/store/authStore";
 import { setGestureIds, useBoardStore } from "@/store/boardStore";
 import { useUiStore } from "@/store/uiStore";
+import { useViewportStore } from "@/store/viewportStore";
 
 const BOARD: Board = {
   id: "b1",
@@ -759,5 +760,27 @@ describe("boardStore", () => {
     useBoardStore.setState({ role: "student" });
     useBoardStore.getState().setSelection(["lock-vis"]);
     expect(useBoardStore.getState().selectedIds).toEqual([]);
+  });
+
+  it("creates text elements with default fontSize proportional to the current zoom (16 at 100%)", () => {
+    const initialZoom = useViewportStore.getState().k;
+    try {
+      useViewportStore.setState({ k: 1 });
+      const id100 = useBoardStore.getState().createElementAt("text", { x: 0, y: 0 });
+      expect((useBoardStore.getState().elements[id100]?.data as { fontSize: number }).fontSize).toBe(16);
+
+      useViewportStore.setState({ k: 0.5 });
+      const id50 = useBoardStore.getState().createElementAt("text", { x: 0, y: 0 });
+      expect((useBoardStore.getState().elements[id50]?.data as { fontSize: number }).fontSize).toBe(32);
+
+      useViewportStore.setState({ k: 2 });
+      const id200 = useBoardStore.getState().createElementAt("text", { x: 0, y: 0 });
+      expect((useBoardStore.getState().elements[id200]?.data as { fontSize: number }).fontSize).toBe(8);
+
+      const idExplicit = useBoardStore.getState().createElementAt("text", { x: 0, y: 0 }, { fontSize: 42 });
+      expect((useBoardStore.getState().elements[idExplicit]?.data as { fontSize: number }).fontSize).toBe(42);
+    } finally {
+      useViewportStore.setState({ k: initialZoom });
+    }
   });
 });

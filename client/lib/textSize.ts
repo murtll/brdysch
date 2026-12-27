@@ -109,3 +109,66 @@ export function withAutoTextSize(
   if (manualWidth) next.data = { ...(next.data ?? {}), nowrap: false };
   return next;
 }
+
+const MAX_TEXT_FONT_SIZE = 400;
+
+export interface VerticalTextScaleResult {
+  x: number;
+  y: number;
+  w: number;
+  h: number;
+  fontSize: number;
+}
+
+/**
+ * Scales a text element's fontSize proportionally to vertical handle drag (`n` or `s`) while
+ * keeping the opposite edge anchored and auto-fitting the box to the resulting fontSize.
+ */
+export function scaleTextFromVerticalResize(
+  element: TextElement,
+  handle: "n" | "s",
+  dyWorld: number,
+  measure: TextMeasure | undefined = canvasTextMeasure(),
+): VerticalTextScaleResult {
+  const startH = Math.max(1, element.h);
+  const startFontSize =
+    Number.isFinite(element.data.fontSize) && element.data.fontSize > 0 ? element.data.fontSize : 16;
+  const rawTargetH = handle === "s" ? element.h + dyWorld : element.h - dyWorld;
+  const ratio = Math.max(0, rawTargetH) / startH;
+  const fontSize = Math.max(1, Math.min(MAX_TEXT_FONT_SIZE, Math.round(startFontSize * ratio)));
+
+  const autoWidth = element.data.nowrap !== false;
+  let w: number;
+  let h: number;
+  if (measure) {
+    const size = fitTextBox(
+      {
+        text: element.data.text,
+        marks: element.data.marks,
+        lists: element.data.lists,
+        fontSize,
+        lineHeight: element.data.lineHeight,
+        fontFamily: element.data.fontFamily,
+        nowrap: autoWidth,
+        w: element.w,
+        h: element.h,
+      },
+      measure,
+      MIN_SIZE.text,
+    );
+    w = size.w;
+    h = size.h;
+  } else {
+    const scale = fontSize / startFontSize;
+    w = autoWidth ? Math.max(MIN_SIZE.text.w, Math.round(element.w * scale)) : Math.max(MIN_SIZE.text.w, element.w);
+    h = Math.max(MIN_SIZE.text.h, Math.ceil(element.h * scale));
+  }
+
+  let x = element.x;
+  if (autoWidth) {
+    if (element.data.align === "center") x = element.x + (element.w - w) / 2;
+    else if (element.data.align === "right") x = element.x + (element.w - w);
+  }
+  const y = handle === "n" ? element.y + element.h - h : element.y;
+  return { x, y, w, h, fontSize };
+}

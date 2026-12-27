@@ -5,6 +5,7 @@ import {
   applyPatch,
   clampGeometry,
   createElement,
+  defaultTextFontSizeForZoom,
   duplicateElement,
   elementVisibility,
   isElementLocked,
@@ -58,9 +59,9 @@ describe("createElement", () => {
     expect(sticky.data).toEqual({ text: "", color: "yellow", marks: [] });
 
     const text = make("text");
-    // New text boxes start at the auto-width minimum and one 24px line tall (24 × 1.35).
-    expect({ w: text.w, h: text.h }).toEqual({ w: 40, h: 33 });
-    expect(text.data).toMatchObject({ fontSize: 24, align: "left", text: "", marks: [] });
+    // New text boxes start at the auto-width minimum and one 16px line tall (16 × 1.35).
+    expect({ w: text.w, h: text.h }).toEqual({ w: 40, h: 22 });
+    expect(text.data).toMatchObject({ fontSize: 16, align: "left", text: "", marks: [] });
 
     const shape = make("shape");
     expect({ w: shape.w, h: shape.h }).toEqual({ w: 160, h: 160 });
@@ -285,5 +286,23 @@ describe("visibility and position lock helpers", () => {
     expect(validatePatch({ data: { pinned: true, visibility: "teacher" } })).toEqual({ ok: true });
     expect(validatePatch({ data: { pinned: "yes" } }).ok).toBe(false);
     expect(validatePatch({ data: { visibility: "admin" } }).ok).toBe(false);
+  });
+});
+
+describe("defaultTextFontSizeForZoom", () => {
+  it("returns 16 at 100% zoom and scales inversely with zoom to keep 16px visual size", () => {
+    expect(defaultTextFontSizeForZoom(1)).toBe(16);
+    expect(defaultTextFontSizeForZoom(0.5)).toBe(32);
+    expect(defaultTextFontSizeForZoom(2)).toBe(8);
+    expect(defaultTextFontSizeForZoom(0.25)).toBe(64);
+    expect(defaultTextFontSizeForZoom(4)).toBe(4);
+    expect(defaultTextFontSizeForZoom(0.1)).toBe(160);
+  });
+
+  it("clamps extreme zoom values and falls back to 16 for invalid inputs", () => {
+    expect(defaultTextFontSizeForZoom(0.01)).toBe(400);
+    expect(defaultTextFontSizeForZoom(100)).toBe(1);
+    expect(defaultTextFontSizeForZoom(0)).toBe(16);
+    expect(defaultTextFontSizeForZoom(Number.NaN)).toBe(16);
   });
 });

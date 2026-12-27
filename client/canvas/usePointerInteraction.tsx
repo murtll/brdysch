@@ -31,7 +31,7 @@ import {
   isElementPinned,
 } from "@shared/elements";
 import { fitTextBox, shapeMinTextHeight, type TextMeasure } from "@shared/textMeasure";
-import { canvasTextMeasure } from "@/lib/textSize";
+import { canvasTextMeasure, scaleTextFromVerticalResize } from "@/lib/textSize";
 import { can } from "@shared/permissions";
 import type { ArrowElement, Element, ElementPatch, Id, Role, TextElement } from "@shared/types";
 import { selectSortedElements, setGestureIds, useBoardStore } from "@/store/boardStore";
@@ -631,7 +631,7 @@ export function usePointerInteraction(
           const normalized = normalizePoints(points);
           const store = useBoardStore.getState();
           const ui = useUiStore.getState();
-          const id = store.createElementAt(
+          store.createElementAt(
             "freehand",
             { x: normalized.rect.x, y: normalized.rect.y },
             {
@@ -641,7 +641,6 @@ export function usePointerInteraction(
               strokeDash: ui.drawStrokeDash,
             },
           );
-          if (id !== "") store.setSelection([id]);
         },
         () => {
           useDrawingStore.getState().setPreview(null);
@@ -829,8 +828,8 @@ export function usePointerInteraction(
       ) {
         return;
       }
-      // Text height is always auto-fit: only the side handles act, and they change width only.
-      if (element.kind === "text" && handle !== "e" && handle !== "w") return;
+      // Text height is always auto-fit: e/w wrap width, n/s scale fontSize.
+      if (element.kind === "text" && handle !== "n" && handle !== "s" && handle !== "e" && handle !== "w") return;
       const startWorld = worldPoint(event);
       const start: Rect = { x: element.x, y: element.y, w: element.w, h: element.h };
       const min = MIN_SIZE[element.kind];
@@ -872,6 +871,27 @@ export function usePointerInteraction(
         noSnap: boolean,
         keepAspect: boolean,
       ): { gesture: GestureRect; patch: ElementPatch } => {
+        if (element.kind === "text" && (handle === "n" || handle === "s")) {
+          const scaled = scaleTextFromVerticalResize(element, handle, world.y - startWorld.y, measure);
+          const textPatch: ElementPatch = {
+            x: scaled.x,
+            y: scaled.y,
+            w: scaled.w,
+            h: scaled.h,
+            data: { fontSize: scaled.fontSize },
+          };
+          return {
+            gesture: {
+              id: element.id,
+              x: scaled.x,
+              y: scaled.y,
+              w: scaled.w,
+              h: scaled.h,
+              data: { fontSize: scaled.fontSize },
+            },
+            patch: textPatch,
+          };
+        }
         const next = resizeRectFromHandle(
           start,
           handle,
@@ -1033,6 +1053,7 @@ export function usePointerInteraction(
         return;
       }
       if (editable && tool === "pencil") {
+        if (board.selectedIds.length > 0) board.clearSelection();
         startDraw(world);
         return;
       }

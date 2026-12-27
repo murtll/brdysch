@@ -10,8 +10,8 @@ import { useGestureStore } from "@/store/gestureStore";
 const OUTLINE_SCREEN_PX = 1.5;
 const HANDLE_SCREEN_PX = 9;
 
-// Text height is always auto-fit, so only the two width handles are offered.
-const TEXT_HANDLES: Handle[] = ["e", "w"];
+// Horizontal handles wrap width; vertical handles scale fontSize while height stays auto-fit.
+const TEXT_HANDLES: Handle[] = ["n", "s", "e", "w"];
 
 function handlesFor(element: Element): Handle[] {
   return element.kind === "text" ? TEXT_HANDLES : HANDLES;

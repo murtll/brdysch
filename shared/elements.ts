@@ -26,7 +26,7 @@ export const MIN_SIZE: Record<ElementKind, { w: number; h: number }> = {
 // arrow/freehand start at their points' bounding box; the degenerate default is the minimum.
 export const DEFAULT_SIZE: Record<ElementKind, { w: number; h: number }> = {
   sticky: { w: 200, h: 200 },
-  text: { w: 40, h: 33 },
+  text: { w: 40, h: 22 },
   shape: { w: 160, h: 160 },
   arrow: { w: 8, h: 8 },
   freehand: { w: 4, h: 4 },
@@ -42,6 +42,8 @@ export const DEFAULT_SIZE: Record<ElementKind, { w: number; h: number }> = {
   timer: { w: 260, h: 160 },
 };
 
+export const BASE_TEXT_FONT_SIZE = 16;
+const MAX_TEXT_FONT_SIZE = 400;
 const IMAGE_DEFAULT_WIDTH = 320;
 const DUPLICATE_OFFSET = 16;
 const MAX_DATA_BYTES = 128 * 1024;
@@ -54,7 +56,7 @@ function defaultData(kind: ElementKind): Element["data"] {
     case "sticky":
       return { text: "", color: "yellow", marks: [] };
     case "text":
-      return { text: "", fontSize: 24, align: "left", color: "#111827", marks: [] };
+      return { text: "", fontSize: BASE_TEXT_FONT_SIZE, align: "left", color: "#111827", marks: [] };
     case "shape":
       return { shape: "rect", fill: "#ffffff", stroke: "#111827", strokeWidth: 2 };
     case "arrow":
@@ -101,7 +103,7 @@ function resolveSize(
   }
   if (kind === "text") {
     // A new text box starts one line tall, matching the font's line box.
-    const fontSize = numberAt(data["fontSize"]) ?? 24;
+    const fontSize = numberAt(data["fontSize"]) ?? BASE_TEXT_FONT_SIZE;
     const lineHeight = numberAt(data["lineHeight"]) ?? 1.35;
     return clampSize(kind, w ?? DEFAULT_SIZE.text.w, h ?? Math.ceil(fontSize * lineHeight));
   }
@@ -331,4 +333,9 @@ export function duplicateElement(element: Element, opts: DuplicateOptions): Elem
     updatedAt: now,
     data: structuredClone(element.data),
   } as Element;
+}
+
+export function defaultTextFontSizeForZoom(zoom: number): number {
+  const k = Number.isFinite(zoom) && zoom > 0 ? zoom : 1;
+  return Math.max(1, Math.min(MAX_TEXT_FONT_SIZE, Math.round(BASE_TEXT_FONT_SIZE / k)));
 }

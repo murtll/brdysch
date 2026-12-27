@@ -735,7 +735,7 @@ function TextEditor({ element, disabled, patch }: EditorProps<TextElement>) {
           label="Font size"
           value={element.data.fontSize}
           min={1}
-          max={96}
+          max={400}
           disabled={disabled}
           onCommit={(fontSize, live) => patch({ data: { fontSize } }, live)}
         />

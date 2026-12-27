@@ -2,7 +2,7 @@
 // Pure (no DOM, no stores) so the geometry is unit-testable.
 
 import type { Vec2 } from "@shared/canvas";
-import type { Element, ElementKind, ShapeElement } from "@shared/types";
+import type { Element, ElementKind, ImageElement, ShapeElement } from "@shared/types";
 
 export type PointSnapKind = "vertex" | "midpoint" | "edge";
 
@@ -49,6 +49,23 @@ export function arrowSnapThresholds(zoom: number): ArrowSnapThresholds {
   };
 }
 
+function imageSnapRect(element: ImageElement): { x: number; y: number; w: number; h: number } {
+  const { url, naturalW, naturalH, crop } = element.data;
+  const cropped = crop && (crop.x > 0 || crop.y > 0 || crop.width < 1 || crop.height < 1);
+  if (cropped || !url || naturalW <= 0 || naturalH <= 0) {
+    return { x: element.x, y: element.y, w: element.w, h: element.h };
+  }
+  const scale = Math.min(element.w / naturalW, element.h / naturalH);
+  const w = naturalW * scale;
+  const h = naturalH * scale;
+  return {
+    x: element.x + (element.w - w) / 2,
+    y: element.y + (element.h - h) / 2,
+    w,
+    h,
+  };
+}
+
 export function toArrowSnapTarget(element: Element): ArrowSnapTarget | null {
   if (element.kind === "freehand") return null;
   if (element.kind === "shape") {
@@ -71,6 +88,14 @@ export function toArrowSnapTarget(element: Element): ArrowSnapTarget | null {
       w: element.w,
       h: element.h,
       points: element.data.points,
+    };
+  }
+  if (element.kind === "image") {
+    const rect = imageSnapRect(element);
+    return {
+      id: element.id,
+      kind: element.kind,
+      ...rect,
     };
   }
   return {

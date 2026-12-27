@@ -127,7 +127,7 @@ describe("snapPointToObjects", () => {
 });
 
 describe("toArrowSnapTarget", () => {
-  it("ignores freehand doodles and converts shapes/arrows", () => {
+  it("ignores freehand doodles and converts shapes, arrows, and images", () => {
     const freehand = createElement("freehand", {
       id: "f1",
       boardId: "b",
@@ -144,8 +144,78 @@ describe("toArrowSnapTarget", () => {
       y: 20,
       data: { shape: "diamond" },
     });
+    const image = createElement("image", {
+      id: "i1",
+      boardId: "b",
+      createdBy: "u",
+      x: 50,
+      y: 60,
+      w: 320,
+      h: 240,
+      data: { uploadId: "u1", url: "/uploads/u1.png", naturalW: 800, naturalH: 600, alt: "pic" },
+    });
     expect(toArrowSnapTarget(freehand)).toBeNull();
     expect(toArrowSnapTarget(shape)).toMatchObject({ id: "s1", kind: "shape", shape: "diamond" });
+    expect(toArrowSnapTarget(image)).toEqual({ id: "i1", kind: "image", x: 50, y: 60, w: 320, h: 240 });
+  });
+
+  it("uses the rendered object-contain bounds for uncropped letterboxed images and full box for cropped ones", () => {
+    const letterboxed = createElement("image", {
+      id: "i2",
+      boardId: "b",
+      createdBy: "u",
+      x: 0,
+      y: 0,
+      w: 500,
+      h: 240,
+      data: { uploadId: "u2", url: "/uploads/u2.png", naturalW: 320, naturalH: 240, alt: "wide" },
+    });
+    expect(toArrowSnapTarget(letterboxed)).toEqual({ id: "i2", kind: "image", x: 90, y: 0, w: 320, h: 240 });
+
+    const cropped = createElement("image", {
+      id: "i3",
+      boardId: "b",
+      createdBy: "u",
+      x: 0,
+      y: 0,
+      w: 500,
+      h: 240,
+      data: {
+        uploadId: "u3",
+        url: "/uploads/u3.png",
+        naturalW: 320,
+        naturalH: 240,
+        alt: "cropped",
+        crop: { x: 0.1, y: 0.1, width: 0.8, height: 0.8 },
+      },
+    });
+    expect(toArrowSnapTarget(cropped)).toEqual({ id: "i3", kind: "image", x: 0, y: 0, w: 500, h: 240 });
+  });
+
+  it("snaps arrow endpoints and moved arrows to image corners, midpoints, and borders", () => {
+    const image = createElement("image", {
+      id: "img",
+      boardId: "b",
+      createdBy: "u",
+      x: 100,
+      y: 100,
+      w: 200,
+      h: 100,
+      data: { uploadId: "u4", url: "/uploads/u4.png", naturalW: 400, naturalH: 200, alt: "pic" },
+    });
+    const target = toArrowSnapTarget(image)!;
+    const corner = snapPointToObjects({ x: 96, y: 103 }, [target], thresholds);
+    expect(corner.kind).toBe("vertex");
+    expect(corner.point).toEqual({ x: 100, y: 100 });
+
+    const mid = snapPointToObjects({ x: 202, y: 204 }, [target], thresholds);
+    expect(mid.kind).toBe("midpoint");
+    expect(mid.point).toEqual({ x: 200, y: 200 });
+
+    const moved = snapMovedArrowEndpoints({ x: 296, y: 148 }, { x: 400, y: 250 }, [target], thresholds);
+    expect(moved).not.toBeNull();
+    expect(moved?.dx).toBe(4);
+    expect(moved?.dy).toBe(2);
   });
 });
 
