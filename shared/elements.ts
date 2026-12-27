@@ -1,9 +1,18 @@
 // Element construction, geometry clamping and patch application. Pure, no DOM.
 
-import { pointsBounds, type Rect } from "./canvas";
+import {
+  ellipseContourWithinRect,
+  pointsBounds,
+  polylineWithinRect,
+  rectsIntersect,
+  roundedRectContourWithinRect,
+  segmentWithinRect,
+  type Rect,
+} from "./canvas";
+import { colorAlpha } from "./color";
 import { Z_BASE } from "./constants";
 import { createWidgetData } from "./widgets";
-import type { ApiErrorCode, Element, ElementKind, ElementPatch, ElementVisibility, Id } from "./types";
+import type { ApiErrorCode, Element, ElementKind, ElementPatch, ElementVisibility, Id, ShapeElement } from "./types";
 
 export const MIN_SIZE: Record<ElementKind, { w: number; h: number }> = {
   sticky: { w: 60, h: 60 },
@@ -338,4 +347,109 @@ export function duplicateElement(element: Element, opts: DuplicateOptions): Elem
 export function defaultTextFontSizeForZoom(zoom: number): number {
   const k = Number.isFinite(zoom) && zoom > 0 ? zoom : 1;
   return Math.max(1, Math.min(MAX_TEXT_FONT_SIZE, Math.round(BASE_TEXT_FONT_SIZE / k)));
+}
+
+/** True when a shape paints a visible interior fill (not switched off and non-zero alpha). */
+export function shapeHasFill(data: Pick<ShapeElement["data"], "fillEnabled" | "fill">): boolean {
+  if (data.fillEnabled === false) return false;
+  if (data.fill === "none" || data.fill === "transparent") return false;
+  return colorAlpha(data.fill) > 0;
+}
+
+/** Elements whose interior must stay click-through so only their contour catches pointer events. */
+export function isContourOnlyElement(element: Pick<Element, "kind" | "data">): boolean {
+  if (element.kind === "arrow" || element.kind === "freehand") return true;
+  if (element.kind === "shape") return !shapeHasFill((element as ShapeElement).data);
+  return false;
+}
+
+function shapeContourIntersectsRect(element: ShapeElement, rect: Rect): boolean {
+  const { shape, strokeWidth, strokeEnabled, radius } = element.data;
+  const hasStroke = strokeEnabled !== false && strokeWidth > 0;
+  const pad = hasStroke ? strokeWidth / 2 : 1;
+  const w = Math.max(1, element.w);
+  const h = Math.max(1, element.h);
+  if (
+    element.x - pad > rect.x + rect.w ||
+    rect.x > element.x + w + pad ||
+    element.y - pad > rect.y + rect.h ||
+    rect.y > element.y + h + pad
+  ) {
+    return false;
+  }
+  const inset = Math.min(strokeWidth / 2, Math.min(w, h) / 2);
+  const innerW = Math.max(0, w - inset * 2);
+  const innerH = Math.max(0, h - inset * 2);
+  switch (shape) {
+    case "rect":
+      return roundedRectContourWithinRect(
+        element.x + inset,
+        element.y + inset,
+        innerW,
+        innerH,
+        radius ?? 0,
+        rect,
+        pad,
+      );
+    case "ellipse":
+      return ellipseContourWithinRect(
+        element.x + w / 2,
+        element.y + h / 2,
+        innerW / 2,
+        innerH / 2,
+        rect,
+        pad,
+      );
+    case "triangle": {
+      const top = { x: element.x + w / 2, y: element.y + inset };
+      const br = { x: element.x + w - inset, y: element.y + h - inset };
+      const bl = { x: element.x + inset, y: element.y + h - inset };
+      return (
+        segmentWithinRect(top, br, rect, pad) ||
+        segmentWithinRect(br, bl, rect, pad) ||
+        segmentWithinRect(bl, top, rect, pad)
+      );
+    }
+    case "diamond": {
+      const top = { x: element.x + w / 2, y: element.y + inset };
+      const right = { x: element.x + w - inset, y: element.y + h / 2 };
+      const bottom = { x: element.x + w / 2, y: element.y + h - inset };
+      const left = { x: element.x + inset, y: element.y + h / 2 };
+      return (
+        segmentWithinRect(top, right, rect, pad) ||
+        segmentWithinRect(right, bottom, rect, pad) ||
+        segmentWithinRect(bottom, left, rect, pad) ||
+        segmentWithinRect(left, top, rect, pad)
+      );
+    }
+  }
+}
+
+/** Marquee hit-test: contour-only elements only match when the marquee touches or encloses their stroke. */
+export function elementIntersectsMarquee(
+  element: Element,
+  rect: Rect,
+  canSeeLocked: boolean,
+): boolean {
+  if (isElementLockedForAll(element) && canSeeLocked) {
+    return rectsIntersect(element, rect);
+  }
+  if (element.kind === "shape" && !shapeHasFill(element.data)) {
+    return shapeContourIntersectsRect(element, rect);
+  }
+  if (element.kind === "arrow" && element.data.points.length >= 4) {
+    const pts = element.data.points;
+    const pad = Math.max(0.5, element.data.strokeWidth / 2);
+    return segmentWithinRect(
+      { x: element.x + (pts[0] ?? 0), y: element.y + (pts[1] ?? 0) },
+      { x: element.x + (pts[2] ?? 0), y: element.y + (pts[3] ?? 0) },
+      rect,
+      pad,
+    );
+  }
+  if (element.kind === "freehand" && element.data.points.length >= 2) {
+    const pad = Math.max(0.5, element.data.strokeWidth / 2);
+    return polylineWithinRect(element.x, element.y, element.data.points, rect, pad);
+  }
+  return rectsIntersect(element, rect);
 }

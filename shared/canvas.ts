@@ -286,3 +286,211 @@ export function normalizePoints(points: number[]): { rect: Rect; points: number[
   }
   return { rect: bounds, points: shifted };
 }
+
+function clampRange(value: number, min: number, max: number): number {
+  return Math.max(min, Math.min(max, value));
+}
+
+function distSqPointToRect(px: number, py: number, r: Rect): number {
+  const dx = px < r.x ? r.x - px : px > r.x + r.w ? px - (r.x + r.w) : 0;
+  const dy = py < r.y ? r.y - py : py > r.y + r.h ? py - (r.y + r.h) : 0;
+  return dx * dx + dy * dy;
+}
+
+function distSqPointToSegment(px: number, py: number, a: Vec2, b: Vec2): number {
+  const abx = b.x - a.x;
+  const aby = b.y - a.y;
+  const lenSq = abx * abx + aby * aby;
+  if (lenSq === 0) return (px - a.x) ** 2 + (py - a.y) ** 2;
+  const t = clampRange(((px - a.x) * abx + (py - a.y) * aby) / lenSq, 0, 1);
+  const cx = a.x + t * abx;
+  const cy = a.y + t * aby;
+  return (px - cx) ** 2 + (py - cy) ** 2;
+}
+
+export function segmentIntersectsRect(a: Vec2, b: Vec2, r: Rect): boolean {
+  let t0 = 0;
+  let t1 = 1;
+  const dx = b.x - a.x;
+  const dy = b.y - a.y;
+  const checks: [number, number][] = [
+    [-dx, a.x - r.x],
+    [dx, r.x + r.w - a.x],
+    [-dy, a.y - r.y],
+    [dy, r.y + r.h - a.y],
+  ];
+  for (const [p, q] of checks) {
+    if (p === 0) {
+      if (q < 0) return false;
+    } else {
+      const t = q / p;
+      if (p < 0) {
+        if (t > t1) return false;
+        if (t > t0) t0 = t;
+      } else {
+        if (t < t0) return false;
+        if (t < t1) t1 = t;
+      }
+    }
+  }
+  return t0 <= t1;
+}
+
+export function segmentWithinRect(a: Vec2, b: Vec2, r: Rect, pad = 0): boolean {
+  if (segmentIntersectsRect(a, b, r)) return true;
+  if (pad <= 0) return false;
+  const padSq = pad * pad;
+  if (distSqPointToRect(a.x, a.y, r) <= padSq) return true;
+  if (distSqPointToRect(b.x, b.y, r) <= padSq) return true;
+  const rx2 = r.x + r.w;
+  const ry2 = r.y + r.h;
+  return (
+    distSqPointToSegment(r.x, r.y, a, b) <= padSq ||
+    distSqPointToSegment(rx2, r.y, a, b) <= padSq ||
+    distSqPointToSegment(r.x, ry2, a, b) <= padSq ||
+    distSqPointToSegment(rx2, ry2, a, b) <= padSq
+  );
+}
+
+export function polylineWithinRect(
+  originX: number,
+  originY: number,
+  points: readonly number[],
+  r: Rect,
+  pad = 0,
+): boolean {
+  if (points.length < 2) return false;
+  if (points.length < 4) {
+    const px = originX + (points[0] ?? 0);
+    const py = originY + (points[1] ?? 0);
+    return distSqPointToRect(px, py, r) <= Math.max(0, pad) ** 2;
+  }
+  for (let i = 0; i + 3 < points.length; i += 2) {
+    const a: Vec2 = { x: originX + (points[i] ?? 0), y: originY + (points[i + 1] ?? 0) };
+    const b: Vec2 = { x: originX + (points[i + 2] ?? 0), y: originY + (points[i + 3] ?? 0) };
+    if (segmentWithinRect(a, b, r, pad)) return true;
+  }
+  return false;
+}
+
+function pointInEllipse(px: number, py: number, cx: number, cy: number, rx: number, ry: number): boolean {
+  if (rx <= 0 || ry <= 0) return false;
+  const nx = (px - cx) / rx;
+  const ny = (py - cy) / ry;
+  return nx * nx + ny * ny <= 1;
+}
+
+function ellipseBoundaryCrossesOrInsideRect(cx: number, cy: number, rx: number, ry: number, r: Rect): boolean {
+  if (rx <= 0 || ry <= 0) return false;
+  const rx2 = r.x + r.w;
+  const ry2 = r.y + r.h;
+  if (cx + rx >= r.x && cx + rx <= rx2 && cy >= r.y && cy <= ry2) return true;
+  for (const y of [r.y, ry2]) {
+    const ny = (y - cy) / ry;
+    if (Math.abs(ny) <= 1) {
+      const dx = rx * Math.sqrt(Math.max(0, 1 - ny * ny));
+      if ((cx - dx >= r.x && cx - dx <= rx2) || (cx + dx >= r.x && cx + dx <= rx2)) return true;
+    }
+  }
+  for (const x of [r.x, rx2]) {
+    const nx = (x - cx) / rx;
+    if (Math.abs(nx) <= 1) {
+      const dy = ry * Math.sqrt(Math.max(0, 1 - nx * nx));
+      if ((cy - dy >= r.y && cy - dy <= ry2) || (cy + dy >= r.y && cy + dy <= ry2)) return true;
+    }
+  }
+  return false;
+}
+
+export function ellipseContourWithinRect(
+  cx: number,
+  cy: number,
+  rx: number,
+  ry: number,
+  r: Rect,
+  pad = 0,
+): boolean {
+  if (rx <= 0) return segmentWithinRect({ x: cx, y: cy - Math.max(0, ry) }, { x: cx, y: cy + Math.max(0, ry) }, r, pad);
+  if (ry <= 0) return segmentWithinRect({ x: cx - rx, y: cy }, { x: cx + rx, y: cy }, r, pad);
+  const p = Math.max(0, pad);
+  const outerRx = rx + p;
+  const outerRy = ry + p;
+  const innerRx = Math.max(0, rx - p);
+  const innerRy = Math.max(0, ry - p);
+  if (ellipseBoundaryCrossesOrInsideRect(cx, cy, outerRx, outerRy, r)) return true;
+  if (innerRx > 0 && innerRy > 0 && ellipseBoundaryCrossesOrInsideRect(cx, cy, innerRx, innerRy, r)) return true;
+  if (ellipseBoundaryCrossesOrInsideRect(cx, cy, rx, ry, r)) return true;
+  const rx2 = r.x + r.w;
+  const ry2 = r.y + r.h;
+  const corners: [number, number][] = [
+    [r.x, r.y],
+    [rx2, r.y],
+    [r.x, ry2],
+    [rx2, ry2],
+  ];
+  for (const [px, py] of corners) {
+    if (pointInEllipse(px, py, cx, cy, outerRx, outerRy) && !pointInEllipse(px, py, cx, cy, innerRx, innerRy)) {
+      return true;
+    }
+  }
+  return false;
+}
+
+const CORNER_ARC_STEPS = 12;
+
+export function roundedRectContourWithinRect(
+  x: number,
+  y: number,
+  w: number,
+  h: number,
+  radius: number,
+  r: Rect,
+  pad = 0,
+): boolean {
+  const right = x + w;
+  const bottom = y + h;
+  const rx = radius > 0 ? Math.min(radius, w / 2, h / 2) : 0;
+  if (rx <= 0) {
+    const nw: Vec2 = { x, y };
+    const ne: Vec2 = { x: right, y };
+    const se: Vec2 = { x: right, y: bottom };
+    const sw: Vec2 = { x, y: bottom };
+    return (
+      segmentWithinRect(nw, ne, r, pad) ||
+      segmentWithinRect(ne, se, r, pad) ||
+      segmentWithinRect(se, sw, r, pad) ||
+      segmentWithinRect(sw, nw, r, pad)
+    );
+  }
+  const straights: [Vec2, Vec2][] = [
+    [{ x: x + rx, y }, { x: right - rx, y }],
+    [{ x: right, y: y + rx }, { x: right, y: bottom - rx }],
+    [{ x: right - rx, y: bottom }, { x: x + rx, y: bottom }],
+    [{ x, y: bottom - rx }, { x, y: y + rx }],
+  ];
+  for (const [a, b] of straights) {
+    if (segmentWithinRect(a, b, r, pad)) return true;
+  }
+  const arcs: { cx: number; cy: number; start: number }[] = [
+    { cx: x + rx, cy: y + rx, start: Math.PI },
+    { cx: right - rx, cy: y + rx, start: 1.5 * Math.PI },
+    { cx: right - rx, cy: bottom - rx, start: 0 },
+    { cx: x + rx, cy: bottom - rx, start: 0.5 * Math.PI },
+  ];
+  for (const arc of arcs) {
+    let prev: Vec2 = {
+      x: arc.cx + rx * Math.cos(arc.start),
+      y: arc.cy + rx * Math.sin(arc.start),
+    };
+    for (let step = 1; step <= CORNER_ARC_STEPS; step += 1) {
+      const angle = arc.start + (step / CORNER_ARC_STEPS) * (Math.PI / 2);
+      const next: Vec2 = {
+        x: arc.cx + rx * Math.cos(angle),
+        y: arc.cy + rx * Math.sin(angle),
+      };
+      if (segmentWithinRect(prev, next, r, pad)) return true;
+      prev = next;
+    }
+  }
+  return false;
+}

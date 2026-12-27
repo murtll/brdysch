@@ -3,6 +3,7 @@ import {
   IDENTITY_VIEWPORT,
   clampZoom,
   dragCreateRect,
+  ellipseContourWithinRect,
   fitRect,
   normalizeRect,
   normalizePoints,
@@ -10,7 +11,10 @@ import {
   rectsIntersect,
   resizeRectFromHandle,
   scalePoints,
+  polylineWithinRect,
+  roundedRectContourWithinRect,
   scaleRectFromHandle,
+  segmentWithinRect,
   screenToWorld,
   snap,
   worldToScreen,
@@ -298,5 +302,38 @@ describe("dragCreateRect", () => {
       w: 88,
       h: 56,
     });
+  });
+});
+
+describe("contourWithinRect helpers", () => {
+  it("segmentWithinRect detects crossings, enclosing, and padded proximity", () => {
+    const r: Rect = { x: 10, y: 10, w: 20, h: 20 };
+    expect(segmentWithinRect({ x: 0, y: 20 }, { x: 40, y: 20 }, r, 0)).toBe(true);
+    expect(segmentWithinRect({ x: 15, y: 15 }, { x: 25, y: 25 }, r, 0)).toBe(true);
+    expect(segmentWithinRect({ x: 0, y: 0 }, { x: 40, y: 0 }, r, 5)).toBe(false);
+    expect(segmentWithinRect({ x: 0, y: 8 }, { x: 40, y: 8 }, r, 2)).toBe(true);
+    expect(segmentWithinRect({ x: 0, y: 7 }, { x: 40, y: 7 }, r, 2)).toBe(false);
+  });
+
+  it("ellipseContourWithinRect excludes interior and outer corners while hitting contour and enclosing rect", () => {
+    // Ellipse centered at (100, 100), rx = 80, ry = 50.
+    expect(ellipseContourWithinRect(100, 100, 80, 50, { x: 70, y: 80, w: 60, h: 40 }, 1)).toBe(false);
+    expect(ellipseContourWithinRect(100, 100, 80, 50, { x: 20, y: 50, w: 10, h: 10 }, 1)).toBe(false);
+    expect(ellipseContourWithinRect(100, 100, 80, 50, { x: 15, y: 90, w: 20, h: 20 }, 1)).toBe(true);
+    expect(ellipseContourWithinRect(100, 100, 80, 50, { x: 10, y: 40, w: 180, h: 120 }, 1)).toBe(true);
+    // Tiny marquee inside a thick stroke ring still matches.
+    expect(ellipseContourWithinRect(100, 100, 80, 50, { x: 179, y: 99, w: 2, h: 2 }, 4)).toBe(true);
+  });
+
+  it("roundedRectContourWithinRect respects corner radius", () => {
+    expect(roundedRectContourWithinRect(0, 0, 200, 200, 40, { x: 2, y: 2, w: 5, h: 5 }, 1)).toBe(false);
+    expect(roundedRectContourWithinRect(0, 0, 200, 200, 40, { x: 50, y: 50, w: 80, h: 80 }, 1)).toBe(false);
+    expect(roundedRectContourWithinRect(0, 0, 200, 200, 40, { x: -5, y: 80, w: 20, h: 20 }, 1)).toBe(true);
+  });
+
+  it("polylineWithinRect hits segments and ignores empty interior of a loop", () => {
+    const loop = [0, 0, 100, 0, 100, 100, 0, 100, 0, 0];
+    expect(polylineWithinRect(0, 0, loop, { x: 20, y: 20, w: 60, h: 60 }, 1)).toBe(false);
+    expect(polylineWithinRect(0, 0, loop, { x: 90, y: 40, w: 20, h: 20 }, 1)).toBe(true);
   });
 });

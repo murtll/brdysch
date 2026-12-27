@@ -1,7 +1,7 @@
 import { Lock } from "lucide-react";
 import { memo, type ReactElement } from "react";
 import { clsx } from "clsx";
-import { elementVisibility } from "@shared/elements";
+import { elementVisibility, isContourOnlyElement } from "@shared/elements";
 import { can } from "@shared/permissions";
 import type { Element } from "@shared/types";
 import { useBoardStore } from "@/store/boardStore";
@@ -31,9 +31,6 @@ export const ElementView = memo(function ElementView({ element, editing }: { ele
   // "teacher" hides content from students while teachers see it normally with a non-blocking cover behind it.
   const hidden = lockedForAll || (visibility === "teacher" && !canLock);
   const teacherCover = visibility === "teacher" && canLock;
-  // Arrows and freehand are thin strokes: their bounding box must not catch clicks unless locked for all (teacher clicks cover).
-  const contourOnly = (element.kind === "arrow" || element.kind === "freehand") && !(lockedForAll && canLock);
-
   const x = gestureRect ? gestureRect.x : element.x;
   const y = gestureRect ? gestureRect.y : element.y;
   const w = gestureRect ? gestureRect.w : element.w;
@@ -58,6 +55,8 @@ export const ElementView = memo(function ElementView({ element, editing }: { ele
             : {}),
         } as Element)
       : element;
+  // Arrows, freehand, and unfilled shapes are contour-only: their bounding box must not catch clicks unless locked for all (teacher clicks cover).
+  const contourOnly = isContourOnlyElement(bodyElement) && !(lockedForAll && canLock);
 
   return (
     <div

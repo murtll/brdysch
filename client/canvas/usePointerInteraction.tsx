@@ -25,6 +25,7 @@ import type { DrawPreviewPayload } from "@shared/socket";
 import {
   clampGeometry,
   DEFAULT_SIZE,
+  elementIntersectsMarquee,
   MIN_SIZE,
   isElementLocked,
   isElementLockedForAll,
@@ -580,7 +581,7 @@ export function usePointerInteraction(
           const canSeeLocked = can(store.role, "element:lock");
           const hits = selectSortedElements(store)
             .filter((element) => canSeeLocked || !isElementLocked(element))
-            .filter((element) => rectsIntersect(element, rect))
+            .filter((element) => elementIntersectsMarquee(element, rect, canSeeLocked))
             .map((element) => element.id);
           if (additive) {
             const merged = [...new Set([...store.selectedIds, ...hits])];

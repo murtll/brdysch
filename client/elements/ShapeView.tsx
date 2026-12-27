@@ -1,15 +1,64 @@
+import type { SVGProps } from "react";
 import { cssColor } from "@shared/color";
+import { shapeHasFill } from "@shared/elements";
 import { fontFamilyStack } from "@shared/fonts";
 import { strokePaintStyle } from "@shared/stroke";
 import { shapeTextBox } from "@shared/textMeasure";
 import type { ShapeElement } from "@shared/types";
+import { useViewportStore } from "@/store/viewportStore";
 import { RichText } from "./TextView";
+
+interface ShapeDims {
+  w: number;
+  h: number;
+  inset: number;
+  innerW: number;
+  innerH: number;
+  rx: number | undefined;
+}
+
+function renderShapePrimitive(
+  shape: ShapeElement["data"]["shape"],
+  { w, h, inset, innerW, innerH, rx }: ShapeDims,
+  props: SVGProps<SVGElement>,
+) {
+  switch (shape) {
+    case "rect":
+      return <rect x={inset} y={inset} width={innerW} height={innerH} rx={rx} {...(props as SVGProps<SVGRectElement>)} />;
+    case "ellipse":
+      return (
+        <ellipse
+          cx={w / 2}
+          cy={h / 2}
+          rx={innerW / 2}
+          ry={innerH / 2}
+          {...(props as SVGProps<SVGEllipseElement>)}
+        />
+      );
+    case "triangle":
+      return (
+        <polygon
+          points={`${w / 2},${inset} ${w - inset},${h - inset} ${inset},${h - inset}`}
+          {...(props as SVGProps<SVGPolygonElement>)}
+        />
+      );
+    case "diamond":
+      return (
+        <polygon
+          points={`${w / 2},${inset} ${w - inset},${h / 2} ${w / 2},${h - inset} ${inset},${h / 2}`}
+          {...(props as SVGProps<SVGPolygonElement>)}
+        />
+      );
+  }
+}
 
 export function ShapeView({ element, hideText }: { element: ShapeElement; hideText?: boolean }) {
   const { shape, strokeWidth, strokeDash, radius, text, marks, lists, fontSize, lineHeight, align, fontFamily, textColor } =
     element.data;
+  const k = useViewportStore((s) => s.k);
   // Absent flags mean enabled, so elements stored before the toggles keep their look.
-  const fill = element.data.fillEnabled === false ? "none" : element.data.fill;
+  const hasFill = shapeHasFill(element.data);
+  const fill = hasFill ? element.data.fill : "none";
   const hasStroke = element.data.strokeEnabled !== false && strokeWidth > 0;
   const stroke = element.data.stroke;
   const w = Math.max(1, element.w);
@@ -17,6 +66,8 @@ export function ShapeView({ element, hideText }: { element: ShapeElement; hideTe
   const inset = Math.min(strokeWidth / 2, Math.min(w, h) / 2);
   const innerW = Math.max(0, w - inset * 2);
   const innerH = Math.max(0, h - inset * 2);
+  const rx = radius && radius > 0 ? Math.min(radius, innerW / 2, innerH / 2) : undefined;
+  const dims: ShapeDims = { w, h, inset, innerW, innerH, rx };
   const paint = {
     fill,
     stroke: hasStroke ? stroke : "none",
@@ -24,6 +75,8 @@ export function ShapeView({ element, hideText }: { element: ShapeElement; hideTe
     strokeLinejoin: "round" as const,
     ...strokePaintStyle(strokeDash, strokeWidth),
   };
+  // Unfilled shapes behave like outlines: only the contour (plus a ~7 px screen-space buffer on each side) catches clicks.
+  const hitWidth = (hasStroke ? strokeWidth : 0) + 14 / Math.max(0.1, k);
 
   const hasText = !hideText && typeof text === "string" && text.length > 0;
   const box = hasText ? shapeTextBox(shape, w, h, strokeWidth) : null;
@@ -36,30 +89,18 @@ export function ShapeView({ element, hideText }: { element: ShapeElement; hideTe
         height="100%"
         viewBox={`0 0 ${w} ${h}`}
         preserveAspectRatio="none"
-        style={{ display: "block", overflow: "visible" }}
+        style={{ display: "block", overflow: "visible", pointerEvents: hasFill ? undefined : "none" }}
       >
-        {shape === "rect" ? (
-          <rect
-            x={inset}
-            y={inset}
-            width={innerW}
-            height={innerH}
-            rx={radius && radius > 0 ? Math.min(radius, innerW / 2, innerH / 2) : undefined}
-            {...paint}
-          />
-        ) : null}
-        {shape === "ellipse" ? (
-          <ellipse cx={w / 2} cy={h / 2} rx={innerW / 2} ry={innerH / 2} {...paint} />
-        ) : null}
-        {shape === "triangle" ? (
-          <polygon points={`${w / 2},${inset} ${w - inset},${h - inset} ${inset},${h - inset}`} {...paint} />
-        ) : null}
-        {shape === "diamond" ? (
-          <polygon
-            points={`${w / 2},${inset} ${w - inset},${h / 2} ${w / 2},${h - inset} ${inset},${h / 2}`}
-            {...paint}
-          />
-        ) : null}
+        {!hasFill
+          ? renderShapePrimitive(shape, dims, {
+              fill: "none",
+              stroke: "transparent",
+              strokeWidth: hitWidth,
+              strokeLinejoin: "round",
+              pointerEvents: "stroke",
+            })
+          : null}
+        {renderShapePrimitive(shape, dims, hasFill ? paint : { ...paint, pointerEvents: "visibleStroke" })}
       </svg>
       {hasText && box ? (
         <div

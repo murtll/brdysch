@@ -7,12 +7,15 @@ import {
   createElement,
   defaultTextFontSizeForZoom,
   duplicateElement,
+  elementIntersectsMarquee,
   elementVisibility,
   isElementLocked,
   isElementLockedForAll,
+  isContourOnlyElement,
   isElementPinned,
   nextZ,
   pinPatch,
+  shapeHasFill,
   visibilityPatch,
   sortByZ,
   validatePatch,
@@ -304,5 +307,65 @@ describe("defaultTextFontSizeForZoom", () => {
     expect(defaultTextFontSizeForZoom(100)).toBe(1);
     expect(defaultTextFontSizeForZoom(0)).toBe(16);
     expect(defaultTextFontSizeForZoom(Number.NaN)).toBe(16);
+  });
+});
+
+describe("shapeHasFill, isContourOnlyElement, and elementIntersectsMarquee", () => {
+  it("treats fillEnabled=false and zero-alpha fills as unfilled outlines", () => {
+    const filled = make("shape", { data: { shape: "rect", fill: "#ffffff", stroke: "#111827", strokeWidth: 2 } });
+    const noFillFlag = applyPatch(filled, { data: { fillEnabled: false } });
+    const alphaZero = applyPatch(filled, { data: { fill: "#ffffff00" } });
+    const semiAlpha = applyPatch(filled, { data: { fill: "#ffffff80" } });
+
+    expect(shapeHasFill((filled as Extract<Element, { kind: "shape" }>).data)).toBe(true);
+    expect(shapeHasFill((noFillFlag as Extract<Element, { kind: "shape" }>).data)).toBe(false);
+    expect(shapeHasFill((alphaZero as Extract<Element, { kind: "shape" }>).data)).toBe(false);
+    expect(shapeHasFill((semiAlpha as Extract<Element, { kind: "shape" }>).data)).toBe(true);
+
+    expect(isContourOnlyElement(filled)).toBe(false);
+    expect(isContourOnlyElement(noFillFlag)).toBe(true);
+    expect(isContourOnlyElement(alphaZero)).toBe(true);
+    expect(isContourOnlyElement(make("arrow", { data: { points: [0, 0, 10, 10], stroke: "#111827", strokeWidth: 2, arrowhead: "end" } }))).toBe(true);
+    expect(isContourOnlyElement(make("freehand", { data: { points: [0, 0, 10, 10], stroke: "#111827", strokeWidth: 2 } }))).toBe(true);
+  });
+
+  it("ignores marquee boxes and zero-area clicks strictly inside an unfilled shape", () => {
+    for (const shapeKind of ["rect", "ellipse", "triangle", "diamond"] as const) {
+      const outer = make("shape", {
+        x: 0,
+        y: 0,
+        w: 400,
+        h: 400,
+        data: { shape: shapeKind, fill: "#ffffff", fillEnabled: false, stroke: "#111827", strokeWidth: 2 },
+      });
+      // Click / marquee strictly inside the center does not select the outline shape.
+      expect(elementIntersectsMarquee(outer, { x: 180, y: 180, w: 0, h: 0 }, false)).toBe(false);
+      expect(elementIntersectsMarquee(outer, { x: 160, y: 160, w: 80, h: 80 }, false)).toBe(false);
+      // Enclosing marquee selects it.
+      expect(elementIntersectsMarquee(outer, { x: -10, y: -10, w: 420, h: 420 }, false)).toBe(true);
+    }
+
+    // Crossing an edge of an unfilled rect selects it, while a filled rect is still selected from inside.
+    const hollowRect = make("shape", {
+      x: 0,
+      y: 0,
+      w: 300,
+      h: 300,
+      data: { shape: "rect", fill: "#ffffff", fillEnabled: false, stroke: "#111827", strokeWidth: 2 },
+    });
+    expect(elementIntersectsMarquee(hollowRect, { x: -10, y: 100, w: 20, h: 40 }, false)).toBe(true);
+
+    const filledRect = make("shape", {
+      x: 0,
+      y: 0,
+      w: 300,
+      h: 300,
+      data: { shape: "rect", fill: "#ffffff", fillEnabled: true, stroke: "#111827", strokeWidth: 2 },
+    });
+    expect(elementIntersectsMarquee(filledRect, { x: 100, y: 100, w: 50, h: 50 }, false)).toBe(true);
+
+    // Locked-for-all cover fills the bounding box for teachers so they can still marquee it from inside.
+    const lockedHollow = applyPatch(hollowRect, visibilityPatch("locked"));
+    expect(elementIntersectsMarquee(lockedHollow, { x: 100, y: 100, w: 50, h: 50 }, true)).toBe(true);
   });
 });
