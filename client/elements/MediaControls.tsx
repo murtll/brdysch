@@ -1,6 +1,7 @@
 import { clsx } from "clsx";
 import { Pause, Play, Volume1, Volume2, VolumeX } from "lucide-react";
 import { useCallback, useEffect, useRef, useState, type RefObject } from "react";
+import { createPortal } from "react-dom";
 import { formatDuration } from "@shared/widgets";
 
 const PLAYBACK_RATES = [1, 1.25, 1.5, 2, 0.75] as const;
@@ -273,27 +274,105 @@ export function VolumeControl({
   onToggleMute,
   onVolumeChange,
 }: VolumeSliderProps) {
-  const sliderRef = useRef<HTMLDivElement | null>(null);
-  const [dragging, setDragging] = useState(false);
+  const buttonRef = useRef<HTMLButtonElement | null>(null);
+  const inlineSliderRef = useRef<HTMLDivElement | null>(null);
+  const verticalSliderRef = useRef<HTMLDivElement | null>(null);
+  const closeTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const hoveredTriggerRef = useRef(false);
+  const hoveredPopoverRef = useRef(false);
+  const [draggingInline, setDraggingInline] = useState(false);
+  const [draggingPopover, setDraggingPopover] = useState(false);
+  const [popoverPos, setPopoverPos] = useState<{ left: number; bottom: number } | null>(null);
+
   const effective = muted ? 0 : volume;
   const pct = Math.round(effective * 100);
   const VolumeIcon = effective === 0 ? VolumeX : effective < 0.5 ? Volume1 : Volume2;
 
+  const clearCloseTimer = useCallback(() => {
+    if (closeTimerRef.current !== null) {
+      clearTimeout(closeTimerRef.current);
+      closeTimerRef.current = null;
+    }
+  }, []);
+
+  const openPopoverIfNarrow = useCallback(() => {
+    clearCloseTimer();
+    const inlineEl = inlineSliderRef.current;
+    if (inlineEl && window.getComputedStyle(inlineEl).display !== "none") return;
+    const rect = buttonRef.current?.getBoundingClientRect();
+    if (!rect) return;
+    const center = Math.max(20, Math.min(window.innerWidth - 20, rect.left + rect.width / 2));
+    setPopoverPos({ left: center, bottom: window.innerHeight - rect.top });
+  }, [clearCloseTimer]);
+
+  const scheduleClosePopover = useCallback(() => {
+    clearCloseTimer();
+    closeTimerRef.current = setTimeout(() => {
+      if (!hoveredTriggerRef.current && !hoveredPopoverRef.current && !draggingPopover) {
+        setPopoverPos(null);
+      }
+    }, 100);
+  }, [clearCloseTimer, draggingPopover]);
+
+  useEffect(() => {
+    return () => clearCloseTimer();
+  }, [clearCloseTimer]);
+
+  useEffect(() => {
+    if (popoverPos === null) return;
+    const onResize = () => setPopoverPos(null);
+    const onKeyDown = (event: KeyboardEvent) => {
+      if (event.key === "Escape") setPopoverPos(null);
+    };
+    window.addEventListener("resize", onResize);
+    window.addEventListener("keydown", onKeyDown);
+    return () => {
+      window.removeEventListener("resize", onResize);
+      window.removeEventListener("keydown", onKeyDown);
+    };
+  }, [popoverPos]);
+
   const volFromClientX = (clientX: number): number => {
-    const rect = sliderRef.current?.getBoundingClientRect();
+    const rect = inlineSliderRef.current?.getBoundingClientRect();
     if (!rect || rect.width <= 0) return effective;
     return Math.max(0, Math.min(1, (clientX - rect.left) / rect.width));
+  };
+
+  const volFromClientY = (clientY: number): number => {
+    const rect = verticalSliderRef.current?.getBoundingClientRect();
+    if (!rect || rect.height <= 0) return effective;
+    return 1 - Math.max(0, Math.min(1, (clientY - rect.top) / rect.height));
+  };
+
+  const handleVolumeKeyDown = (event: React.KeyboardEvent<HTMLDivElement>) => {
+    let next: number | null = null;
+    if (event.key === "ArrowLeft" || event.key === "ArrowDown") next = effective - 0.1;
+    else if (event.key === "ArrowRight" || event.key === "ArrowUp") next = effective + 0.1;
+    else if (event.key === "Home") next = 0;
+    else if (event.key === "End") next = 1;
+    if (next === null) return;
+    event.preventDefault();
+    event.stopPropagation();
+    onVolumeChange(Math.max(0, Math.min(1, next)));
   };
 
   return (
     <div className="flex shrink-0 items-center gap-1" data-interactive>
       <button
+        ref={buttonRef}
         type="button"
+        onMouseEnter={() => {
+          hoveredTriggerRef.current = true;
+          openPopoverIfNarrow();
+        }}
+        onMouseLeave={() => {
+          hoveredTriggerRef.current = false;
+          scheduleClosePopover();
+        }}
         onClick={(event) => {
           event.stopPropagation();
           onToggleMute();
         }}
-        title={muted || volume === 0 ? "Unmute" : "Mute"}
         aria-label={muted || volume === 0 ? "Unmute" : "Mute"}
         className={clsx(
           "inline-flex shrink-0 cursor-pointer items-center justify-center rounded-xs transition-colors",
@@ -305,7 +384,7 @@ export function VolumeControl({
         <VolumeIcon size={13} aria-hidden />
       </button>
       <div
-        ref={sliderRef}
+        ref={inlineSliderRef}
         role="slider"
         tabIndex={0}
         aria-label={`Volume ${pct}%`}
@@ -318,39 +397,29 @@ export function VolumeControl({
           event.stopPropagation();
           event.currentTarget.focus();
           event.currentTarget.setPointerCapture(event.pointerId);
-          setDragging(true);
+          setDraggingInline(true);
           onVolumeChange(volFromClientX(event.clientX));
         }}
         onPointerMove={(event) => {
-          if (!dragging) return;
+          if (!draggingInline) return;
           onVolumeChange(volFromClientX(event.clientX));
         }}
         onPointerUp={(event) => {
-          if (!dragging) return;
-          setDragging(false);
+          if (!draggingInline) return;
+          setDraggingInline(false);
           if (event.currentTarget.hasPointerCapture(event.pointerId)) {
             event.currentTarget.releasePointerCapture(event.pointerId);
           }
           onVolumeChange(volFromClientX(event.clientX));
         }}
-        onPointerCancel={() => setDragging(false)}
-        onKeyDown={(event) => {
-          let next: number | null = null;
-          if (event.key === "ArrowLeft" || event.key === "ArrowDown") next = effective - 0.1;
-          else if (event.key === "ArrowRight" || event.key === "ArrowUp") next = effective + 0.1;
-          else if (event.key === "Home") next = 0;
-          else if (event.key === "End") next = 1;
-          if (next === null) return;
-          event.preventDefault();
-          event.stopPropagation();
-          onVolumeChange(Math.max(0, Math.min(1, next)));
-        }}
+        onPointerCancel={() => setDraggingInline(false)}
+        onKeyDown={handleVolumeKeyDown}
         className="relative hidden h-5 w-11 cursor-pointer items-center select-none touch-none rounded-xs @[280px]:flex focus-visible:outline-2 focus-visible:outline-accent"
       >
         <div
           className={clsx(
             "relative h-1 w-full overflow-hidden rounded-xs",
-            variant === "overlay" ? "bg-white/25" : "bg-surface-muted border border-line",
+            variant === "overlay" ? "bg-white/25" : "border border-line bg-surface-muted",
           )}
         >
           <div
@@ -366,6 +435,99 @@ export function VolumeControl({
           style={{ left: `${pct}%` }}
         />
       </div>
+
+      {popoverPos !== null
+        ? createPortal(
+            <div
+              data-interactive
+              style={{ left: popoverPos.left, bottom: popoverPos.bottom }}
+              className="fixed z-[70] -translate-x-1/2 pb-1.5"
+              onMouseEnter={() => {
+                hoveredPopoverRef.current = true;
+                clearCloseTimer();
+              }}
+              onMouseLeave={() => {
+                hoveredPopoverRef.current = false;
+                scheduleClosePopover();
+              }}
+              onPointerDown={(event) => event.stopPropagation()}
+            >
+              <div
+                className={clsx(
+                  "rounded-sm border p-2 shadow-md",
+                  variant === "overlay"
+                    ? "border-white/20 bg-black/85 text-white"
+                    : "border-line bg-surface text-ink",
+                )}
+              >
+                <div
+                  ref={verticalSliderRef}
+                  role="slider"
+                  tabIndex={0}
+                  aria-label={`Volume ${pct}%`}
+                  aria-valuemin={0}
+                  aria-valuemax={100}
+                  aria-valuenow={pct}
+                  onPointerDown={(event) => {
+                    if (event.button !== 0) return;
+                    event.preventDefault();
+                    event.stopPropagation();
+                    event.currentTarget.focus();
+                    event.currentTarget.setPointerCapture(event.pointerId);
+                    setDraggingPopover(true);
+                    onVolumeChange(volFromClientY(event.clientY));
+                  }}
+                  onPointerMove={(event) => {
+                    if (!draggingPopover) return;
+                    onVolumeChange(volFromClientY(event.clientY));
+                  }}
+                  onPointerUp={(event) => {
+                    if (!draggingPopover) return;
+                    setDraggingPopover(false);
+                    if (event.currentTarget.hasPointerCapture(event.pointerId)) {
+                      event.currentTarget.releasePointerCapture(event.pointerId);
+                    }
+                    onVolumeChange(volFromClientY(event.clientY));
+                    if (!hoveredTriggerRef.current && !hoveredPopoverRef.current) {
+                      setPopoverPos(null);
+                    }
+                  }}
+                  onPointerCancel={() => {
+                    setDraggingPopover(false);
+                    if (!hoveredTriggerRef.current && !hoveredPopoverRef.current) {
+                      setPopoverPos(null);
+                    }
+                  }}
+                  onKeyDown={handleVolumeKeyDown}
+                  className="relative flex h-16 w-4 cursor-pointer justify-center select-none touch-none rounded-xs focus-visible:outline-2 focus-visible:outline-accent"
+                >
+                  <div
+                    className={clsx(
+                      "relative h-full w-1.5 overflow-hidden rounded-xs",
+                      variant === "overlay" ? "bg-white/25" : "border border-line bg-surface-muted",
+                    )}
+                  >
+                    <div
+                      className={clsx(
+                        "absolute inset-x-0 bottom-0 rounded-xs",
+                        variant === "overlay" ? "bg-white" : "bg-accent",
+                      )}
+                      style={{ height: `${pct}%` }}
+                    />
+                  </div>
+                  <div
+                    className={clsx(
+                      "pointer-events-none absolute left-1/2 h-3 w-3 -translate-x-1/2 translate-y-1/2 rounded-xs border shadow-xs",
+                      variant === "overlay" ? "border-black/30 bg-white" : "border-line-strong bg-surface",
+                    )}
+                    style={{ bottom: `${pct}%` }}
+                  />
+                </div>
+              </div>
+            </div>,
+            document.body,
+          )
+        : null}
     </div>
   );
 }
