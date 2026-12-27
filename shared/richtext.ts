@@ -685,3 +685,357 @@ export function serializeEditable(nodes: readonly EditableNode[]): RichTextValue
   }
   return lists.length > 0 ? { text, marks, lists } : { text, marks };
 }
+
+// ---------- Clipboard HTML -> RichText & clean insert HTML ----------
+
+const SKIP_HTML_TAGS = new Set(["STYLE", "SCRIPT", "HEAD", "TITLE", "NOSCRIPT", "TEMPLATE", "SVG"]);
+const VOID_HTML_TAGS = new Set([
+  "AREA", "BASE", "BR", "COL", "EMBED", "HR", "IMG", "INPUT",
+  "LINK", "META", "PARAM", "SOURCE", "TRACK", "WBR",
+]);
+const EXTRA_BLOCK_TAGS = new Set(["TR", "FIGCAPTION", "ADDRESS", "DT", "DD", "MAIN", "ASIDE", "NAV"]);
+const BOLD_HTML_TAGS = new Set(["B", "STRONG", "H1", "H2", "H3", "H4", "H5", "H6"]);
+const ITALIC_HTML_TAGS = new Set(["I", "EM", "CITE", "VAR", "DFN"]);
+const UNDERLINE_HTML_TAGS = new Set(["U", "INS"]);
+const STRIKE_HTML_TAGS = new Set(["S", "STRIKE", "DEL"]);
+
+const NAMED_HTML_ENTITIES: Readonly<Record<string, string>> = {
+  amp: "&",
+  lt: "<",
+  gt: ">",
+  quot: "\"",
+  apos: "\x27",
+  "#39": "\x27",
+  nbsp: " ",
+};
+
+function decodeHtmlEntities(input: string): string {
+  return input
+    .replace(/&(#x[0-9a-fA-F]+|#[0-9]+|[a-zA-Z]+);/g, (full, entity: string) => {
+      if (entity.startsWith("#x") || entity.startsWith("#X")) {
+        const code = Number.parseInt(entity.slice(2), 16);
+        return Number.isFinite(code) && code > 0 ? String.fromCodePoint(code) : full;
+      }
+      if (entity.startsWith("#")) {
+        const code = Number.parseInt(entity.slice(1), 10);
+        return Number.isFinite(code) && code > 0 ? String.fromCodePoint(code) : full;
+      }
+      const mapped = NAMED_HTML_ENTITIES[entity.toLowerCase()];
+      return mapped ?? full;
+    })
+    .replace(/\u00a0/g, " ");
+}
+
+function cssColorToHex(value: string): string | null {
+  const trimmed = value.trim();
+  if (isColor(trimmed)) return normalizeColor(trimmed);
+  const match = trimmed.match(/^rgba?\(\s*(\d+)\s*,\s*(\d+)\s*,\s*(\d+)(?:\s*,\s*([\d.]+))?\s*\)$/i);
+  if (!match) return null;
+  const hex = (part: string | undefined): string =>
+    Math.max(0, Math.min(255, Number(part ?? 0))).toString(16).padStart(2, "0");
+  const alphaRaw = match[4] === undefined ? 1 : Number(match[4]);
+  const alpha = Number.isFinite(alphaRaw) ? Math.max(0, Math.min(1, alphaRaw)) : 1;
+  const rgb = `#${hex(match[1])}${hex(match[2])}${hex(match[3])}`;
+  if (alpha >= 1) return rgb;
+  return `${rgb}${Math.round(alpha * 255).toString(16).padStart(2, "0")}`;
+}
+
+function readAttr(attrs: string, name: string): string | null {
+  const re = new RegExp(`(?:^|\\s)${name}\\s*=\\s*(?:"([^"]*)"|\x27([^\x27]*)\x27|([^\\s>]+))`, "i");
+  const match = re.exec(attrs);
+  if (!match) return null;
+  return decodeHtmlEntities(match[1] ?? match[2] ?? match[3] ?? "");
+}
+
+function hasAttr(attrs: string, name: string): boolean {
+  const re = new RegExp(`(?:^|\\s)${name}(?=$|\\s|=)`, "i");
+  return re.test(attrs);
+}
+
+function applyHtmlElementStyle(
+  tag: string,
+  attrs: string,
+  parentStyle: EditableTextStyle,
+  parentPreserveWs: boolean,
+): { style: EditableTextStyle; preserveWs: boolean } {
+  let bold = parentStyle.bold || BOLD_HTML_TAGS.has(tag);
+  let italic = parentStyle.italic || ITALIC_HTML_TAGS.has(tag);
+  let underline = parentStyle.underline || UNDERLINE_HTML_TAGS.has(tag);
+  let strike = parentStyle.strike || STRIKE_HTML_TAGS.has(tag);
+  let color = parentStyle.color;
+  let preserveWs = parentPreserveWs || tag === "PRE";
+
+  const styleAttr = readAttr(attrs, "style");
+  if (styleAttr !== null) {
+    const hasDataRun = hasAttr(attrs, "data-run");
+    for (const decl of styleAttr.split(";")) {
+      const colon = decl.indexOf(":");
+      if (colon === -1) continue;
+      const prop = decl.slice(0, colon).trim().toLowerCase();
+      const val = decl.slice(colon + 1).trim().toLowerCase();
+      if (!val) continue;
+      if (prop === "font-weight") {
+        const numeric = Number(val);
+        if (val === "bold" || val === "bolder" || (Number.isFinite(numeric) && numeric >= 600)) {
+          bold = true;
+        } else if (val === "normal" || val === "lighter" || (Number.isFinite(numeric) && numeric < 600)) {
+          bold = false;
+        }
+      } else if (prop === "font-style") {
+        if (val === "italic" || val === "oblique") italic = true;
+        else if (val === "normal") italic = false;
+      } else if (prop === "text-decoration" || prop === "text-decoration-line") {
+        if (val === "none") {
+          underline = false;
+          strike = false;
+        } else {
+          if (val.includes("underline")) underline = true;
+          if (val.includes("line-through")) strike = true;
+        }
+      } else if (prop === "white-space") {
+        if (val === "pre" || val === "pre-wrap" || val === "break-spaces") preserveWs = true;
+        else if (val === "normal" || val === "nowrap" || val === "pre-line") preserveWs = false;
+      } else if (prop === "color" && hasDataRun) {
+        const parsed = cssColorToHex(decl.slice(colon + 1));
+        if (parsed) color = parsed;
+      }
+    }
+  }
+
+  return { style: { bold, italic, underline, strike, color }, preserveWs };
+}
+
+type ParsedHtmlNode =
+  | { type: "text"; text: string; style: EditableTextStyle; preserveWs: boolean }
+  | { type: "element"; tag: string; children: ParsedHtmlNode[] };
+
+function isHtmlBlockTag(tag: string): boolean {
+  return BLOCK_TAGS.has(tag) || EXTRA_BLOCK_TAGS.has(tag) || tag === "BR" || tag === "HR";
+}
+
+function normalizeParsedHtmlNodes(nodes: readonly ParsedHtmlNode[], insideBlock: boolean): EditableNode[] {
+  const out: EditableNode[] = [];
+  for (let i = 0; i < nodes.length; i += 1) {
+    const node = nodes[i]!;
+    if (node.type === "text") {
+      if (node.preserveWs) {
+        const parts = node.text.split("\n");
+        for (let p = 0; p < parts.length; p += 1) {
+          if (p > 0) out.push({ type: "element", tag: "BR", children: [] });
+          const segment = parts[p] ?? "";
+          if (segment.length > 0) out.push({ type: "text", text: segment, style: node.style });
+        }
+        continue;
+      }
+      let collapsed = node.text.replace(/[\n\t ]+/g, " ");
+      if (insideBlock) {
+        const prev = nodes[i - 1];
+        const next = nodes[i + 1];
+        const prevIsBreak = prev === undefined || (prev.type === "element" && isHtmlBlockTag(prev.tag));
+        const nextIsBreak = next === undefined || (next.type === "element" && isHtmlBlockTag(next.tag));
+        if (collapsed === " " && (prevIsBreak || nextIsBreak)) continue;
+        if (prevIsBreak) collapsed = collapsed.replace(/^ +/, "");
+        if (nextIsBreak) collapsed = collapsed.replace(/ +$/, "");
+      }
+      if (collapsed.length > 0) out.push({ type: "text", text: collapsed, style: node.style });
+      continue;
+    }
+
+    if (node.tag === "BR" || node.tag === "HR") {
+      out.push({ type: "element", tag: "BR", children: [] });
+      continue;
+    }
+
+    if (node.tag === "TR") {
+      const rowChildren: ParsedHtmlNode[] = [];
+      let sawCell = false;
+      for (const child of node.children) {
+        if (child.type === "element" && (child.tag === "TD" || child.tag === "TH")) {
+          if (sawCell) {
+            rowChildren.push({ type: "text", text: " ", style: PLAIN_EDITABLE_STYLE, preserveWs: false });
+          }
+          sawCell = true;
+          rowChildren.push(...child.children);
+        } else {
+          rowChildren.push(child);
+        }
+      }
+      out.push({ type: "element", tag: "DIV", children: normalizeParsedHtmlNodes(rowChildren, true) });
+      continue;
+    }
+
+    const mappedTag = EXTRA_BLOCK_TAGS.has(node.tag) ? "DIV" : node.tag;
+    const childIsBlock = BLOCK_TAGS.has(mappedTag);
+    out.push({
+      type: "element",
+      tag: mappedTag,
+      children: normalizeParsedHtmlNodes(node.children, childIsBlock),
+    });
+  }
+  return out;
+}
+
+function extractHtmlFragment(raw: string): string {
+  const normalized = raw.replace(/\r\n?/g, "\n");
+  const startMatch = /<!--\s*StartFragment\s*-->/i.exec(normalized);
+  const endMatch = /<!--\s*EndFragment\s*-->/i.exec(normalized);
+  const sliced =
+    startMatch && endMatch && endMatch.index > startMatch.index + startMatch[0].length
+      ? normalized.slice(startMatch.index + startMatch[0].length, endMatch.index)
+      : normalized;
+  return sliced.replace(/<!--[\s\S]*?-->/g, "");
+}
+
+/**
+ * Parses clipboard HTML into clean rich text: preserves bold/italic/underline/strike and lists
+ * while stripping external font-size, font-family and non-editor colours.
+ */
+export function parseClipboardHtml(rawHtml: string): RichTextValue {
+  const html = extractHtmlFragment(rawHtml);
+  interface Frame {
+    tag: string;
+    style: EditableTextStyle;
+    preserveWs: boolean;
+    children: ParsedHtmlNode[];
+  }
+  const root: Frame = { tag: "ROOT", style: PLAIN_EDITABLE_STYLE, preserveWs: false, children: [] };
+  const stack: Frame[] = [root];
+
+  let cursor = 0;
+  while (cursor < html.length) {
+    const lt = html.indexOf("<", cursor);
+    if (lt === -1) {
+      const top = stack[stack.length - 1]!;
+      const decoded = decodeHtmlEntities(html.slice(cursor));
+      if (decoded.length > 0) {
+        top.children.push({ type: "text", text: decoded, style: top.style, preserveWs: top.preserveWs });
+      }
+      break;
+    }
+    if (lt > cursor) {
+      const top = stack[stack.length - 1]!;
+      const decoded = decodeHtmlEntities(html.slice(cursor, lt));
+      if (decoded.length > 0) {
+        top.children.push({ type: "text", text: decoded, style: top.style, preserveWs: top.preserveWs });
+      }
+    }
+    const gt = html.indexOf(">", lt + 1);
+    if (gt === -1) {
+      const top = stack[stack.length - 1]!;
+      const decoded = decodeHtmlEntities(html.slice(lt));
+      if (decoded.length > 0) {
+        top.children.push({ type: "text", text: decoded, style: top.style, preserveWs: top.preserveWs });
+      }
+      break;
+    }
+    const rawTag = html.slice(lt + 1, gt).trim();
+    cursor = gt + 1;
+    if (rawTag.length === 0 || rawTag.startsWith("!")) continue;
+
+    if (rawTag.startsWith("/")) {
+      const closeName = rawTag.slice(1).trim().split(/\s+/)[0]?.toUpperCase() ?? "";
+      for (let i = stack.length - 1; i >= 1; i -= 1) {
+        if (stack[i]!.tag === closeName) {
+          stack.length = i;
+          break;
+        }
+      }
+      continue;
+    }
+
+    const selfClosing = rawTag.endsWith("/");
+    const body = selfClosing ? rawTag.slice(0, -1).trim() : rawTag;
+    const spaceIdx = body.search(/\s/);
+    const tag = (spaceIdx === -1 ? body : body.slice(0, spaceIdx)).toUpperCase();
+    const attrs = spaceIdx === -1 ? "" : body.slice(spaceIdx + 1);
+    if (!tag) continue;
+
+    if (SKIP_HTML_TAGS.has(tag)) {
+      if (!selfClosing) {
+        const closeRe = new RegExp(`</\\s*${tag}\\s*>`, "i");
+        const closeMatch = closeRe.exec(html.slice(cursor));
+        cursor = closeMatch ? cursor + closeMatch.index + closeMatch[0].length : html.length;
+      }
+      continue;
+    }
+
+    const parent = stack[stack.length - 1]!;
+    if (VOID_HTML_TAGS.has(tag) || selfClosing) {
+      if (tag === "BR" || tag === "HR") {
+        parent.children.push({ type: "element", tag, children: [] });
+      }
+      continue;
+    }
+
+    const { style, preserveWs } = applyHtmlElementStyle(tag, attrs, parent.style, parent.preserveWs);
+    const frame: Frame = { tag, style, preserveWs, children: [] };
+    parent.children.push({ type: "element", tag, children: frame.children });
+    stack.push(frame);
+  }
+
+  return serializeEditable(normalizeParsedHtmlNodes(root.children, true));
+}
+
+/** Converts clipboard HTML + plain text into normalized RichTextValue (falling back to plain text). */
+export function clipboardRichText(html: string, plainText: string): RichTextValue {
+  const normalizedPlain = plainText.replace(/\r\n?/g, "\n");
+  if (html.trim().length > 0) {
+    const parsed = parseClipboardHtml(html);
+    if (parsed.text.length > 0) return parsed;
+  }
+  return { text: normalizedPlain, marks: [] };
+}
+
+function escapeHtml(text: string): string {
+  return text
+    .replace(/&/g, "&amp;")
+    .replace(/</g, "&lt;")
+    .replace(/>/g, "&gt;")
+    .replace(/"/g, "&quot;");
+}
+
+function runsToHtml(runs: readonly TextRun[]): string {
+  return runs
+    .map((run) => {
+      const escaped = escapeHtml(run.text);
+      if (!run.bold && !run.italic && !run.underline && !run.strike && !run.color) return escaped;
+      const styles: string[] = [];
+      if (run.bold) styles.push("font-weight:700");
+      if (run.italic) styles.push("font-style:italic");
+      const deco = [run.underline ? "underline" : "", run.strike ? "line-through" : ""]
+        .filter((part) => part.length > 0)
+        .join(" ");
+      if (deco) styles.push(`text-decoration:${deco}`);
+      if (run.color) styles.push(`color:${run.color}`);
+      return `<span data-run style="${styles.join(";")}">${escaped}</span>`;
+    })
+    .join("");
+}
+
+/** Builds clean HTML (no font-size / font-family) for inserting RichTextValue into contentEditable. */
+export function richTextToInsertHtml(value: RichTextValue): string {
+  if (value.text.length === 0 && (!value.lists || value.lists.length === 0)) return "";
+  const blocks = groupRichTextBlocks(value);
+  const hasLists = blocks.some((block) => block.kind !== "line");
+  if (!hasLists) {
+    return blocks
+      .map((block) => (block.kind === "line" ? runsToHtml(block.line.runs) : ""))
+      .join("<br>");
+  }
+  return blocks
+    .map((block) => {
+      if (block.kind === "line") {
+        const inner = runsToHtml(block.line.runs);
+        return `<div>${inner.length > 0 ? inner : "<br>"}</div>`;
+      }
+      const tag = block.kind === "ordered" ? "ol" : "ul";
+      const items = block.lines
+        .map((line) => {
+          const inner = runsToHtml(line.runs);
+          return `<li>${inner.length > 0 ? inner : "<br>"}</li>`;
+        })
+        .join("");
+      return `<${tag}>${items}</${tag}>`;
+    })
+    .join("");
+}

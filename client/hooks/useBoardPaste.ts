@@ -1,13 +1,16 @@
 import { screenToWorld, type Vec2 } from "@shared/canvas";
 import { can } from "@shared/permissions";
+import { parseClipboardHtml } from "@shared/richtext";
 import { useEffect } from "react";
 import { errorText } from "@/api/client";
 import {
+  BRDYSCH_CLIPBOARD_MIME,
+  classifyBoardPaste,
   getClipboard,
   recordPastedImageFiles,
-  shouldPasteBoardElements,
   writeElementsToClipboardData,
 } from "@/lib/clipboard";
+import { preparePastedTextElement } from "@/lib/pasteText";
 import { clipboardImageFiles, pasteImagesIntoBoard } from "@/media/pasteImage";
 import { measureImageSize, uploadMedia } from "@/media/uploadMedia";
 import { selectSelectedElements, useBoardStore } from "@/store/boardStore";
@@ -35,13 +38,13 @@ function canHandleBoardClipboard(target: EventTarget | null): boolean {
 /**
  * Board copy/paste handling: copying board elements clears any OS clipboard image so subsequent
  * paste lands the copied elements; clipboard images show an immediate sized placeholder with upload
- * progress centred under the cursor, then resolve into the image element. Text copy/paste into
- * fields is left native.
+ * progress centred under the cursor, then resolve into the image element; clipboard text creates
+ * a new text element capped to 30% of the viewport width.
  */
 export function useBoardPaste(): void {
   useEffect(() => {
     // Last cursor position in client coords; converted to world at paste time so a zoom or pan
-    // between moving the cursor and pressing paste still lands the image under the cursor.
+    // between moving the cursor and pressing paste still lands the pasted item under the cursor.
     let pointer: { x: number; y: number } | null = null;
 
     const onPointerMove = (event: PointerEvent) => {
@@ -89,8 +92,24 @@ export function useBoardPaste(): void {
       const board = useBoardStore.getState();
       if (board.status !== "ready" || board.boardId === null) return;
 
-      const files = clipboardImageFiles(event.clipboardData);
-      if (files.length > 0 && !shouldPasteBoardElements(files)) {
+      const data = event.clipboardData;
+      const files = clipboardImageFiles(data);
+      const plainText = data?.getData("text/plain") ?? "";
+      const html = data?.getData("text/html") ?? "";
+      const normalizedText = (
+        plainText.trim().length > 0 || html.trim().length === 0
+          ? plainText
+          : parseClipboardHtml(html).text
+      ).replace(/\r\n?/g, "\n");
+
+      const pasteKind = classifyBoardPaste({
+        hasClipboardData: data !== null && data !== undefined,
+        hasBoardMime: data?.getData(BRDYSCH_CLIPBOARD_MIME) === "1",
+        files,
+        text: normalizedText,
+      });
+
+      if (pasteKind === "images") {
         event.preventDefault();
         const allowed =
           board.connection === "online" && can(board.role, "upload:create") && can(board.role, "element:create");
@@ -160,9 +179,32 @@ export function useBoardPaste(): void {
         return;
       }
 
-      if (getClipboard().length === 0) return;
-      event.preventDefault();
-      board.pasteAt(pasteWorld());
+      if (pasteKind === "text") {
+        event.preventDefault();
+        const allowed = board.connection === "online" && can(board.role, "element:create");
+        if (!allowed) {
+          useUiStore
+            .getState()
+            .pushToast(board.connection === "online" ? errorText("forbidden") : "Reconnect to the board before pasting.", "error");
+          return;
+        }
+        const prepared = preparePastedTextElement({
+          html,
+          plainText,
+          world: pasteWorld(),
+          viewportWidthPx: viewportSize().w,
+          zoom: useViewportStore.getState().k,
+        });
+        if (!prepared) return;
+        const id = board.createElementAt("text", prepared.origin, prepared.data, prepared.size);
+        if (id !== "") board.setSelection([id]);
+        return;
+      }
+
+      if (pasteKind === "elements" && getClipboard().length > 0) {
+        event.preventDefault();
+        board.pasteAt(pasteWorld());
+      }
     };
 
     window.addEventListener("pointermove", onPointerMove, { passive: true });

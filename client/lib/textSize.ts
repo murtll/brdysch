@@ -3,8 +3,9 @@
 // for shapes with text, text wraps inside the shape's bounds and expands height when needed.
 
 import { MIN_SIZE } from "@shared/elements";
-import { fontFamilyStack } from "@shared/fonts";
-import { fitTextBox, shapeMinTextHeight, type TextMeasure } from "@shared/textMeasure";
+import { fontFamilyStack, type FontFamilyId } from "@shared/fonts";
+import type { RichTextValue, TextListItem } from "@shared/richtext";
+import { DEFAULT_TEXT_LINE_HEIGHT, fitTextBox, shapeMinTextHeight, type TextMeasure } from "@shared/textMeasure";
 import type { Element, ElementPatch, ShapeElement, TextElement } from "@shared/types";
 
 const TEXT_FIELDS = ["text", "marks", "lists", "fontSize", "lineHeight", "fontFamily", "nowrap"] as const;
@@ -171,4 +172,120 @@ export function scaleTextFromVerticalResize(
   }
   const y = handle === "n" ? element.y + element.h - h : element.y;
   return { x, y, w, h, fontSize };
+}
+
+export const PASTE_TEXT_MAX_VIEWPORT_FRACTION = 0.3;
+const FALLBACK_VIEWPORT_WIDTH = 1280;
+
+/** Maximum world width for a pasted text box: 30% of the visible board viewport width. */
+export function maxPastedTextWidth(viewportWidthPx: number, zoom: number): number {
+  const k = Number.isFinite(zoom) && zoom > 0 ? zoom : 1;
+  const screenW =
+    Number.isFinite(viewportWidthPx) && viewportWidthPx > 0
+      ? viewportWidthPx
+      : FALLBACK_VIEWPORT_WIDTH;
+  return Math.max(MIN_SIZE.text.w, Math.round((screenW * PASTE_TEXT_MAX_VIEWPORT_FRACTION) / k));
+}
+
+export interface PastedTextBoxResult {
+  w: number;
+  h: number;
+  nowrap: boolean;
+}
+
+/**
+ * Fits pasted text to its natural single-line width up to `maxWidth`; beyond that, caps width
+ * at `maxWidth` and enables wrapping (`nowrap: false`).
+ */
+export function fitPastedTextBox(
+  input: {
+    text: string;
+    marks?: unknown;
+    lists?: readonly TextListItem[];
+    fontSize: number;
+    lineHeight?: number;
+    fontFamily?: FontFamilyId;
+  },
+  maxWidth: number,
+  measure: TextMeasure | undefined = canvasTextMeasure(),
+): PastedTextBoxResult {
+  const fontSize = Number.isFinite(input.fontSize) && input.fontSize > 0 ? input.fontSize : 16;
+  const lineHeight = input.lineHeight ?? DEFAULT_TEXT_LINE_HEIGHT;
+  const cap = Math.max(MIN_SIZE.text.w, maxWidth);
+  if (!measure) {
+    const lines = input.text.split("\n");
+    const longestChars = lines.reduce((max, line) => Math.max(max, line.length), 0);
+    const approxW = Math.max(MIN_SIZE.text.w, Math.ceil(longestChars * fontSize * 0.6) + 2);
+    if (approxW <= cap) {
+      return {
+        w: approxW,
+        h: Math.max(MIN_SIZE.text.h, Math.ceil(lines.length * fontSize * lineHeight)),
+        nowrap: true,
+      };
+    }
+    const charsPerLine = Math.max(1, Math.floor(cap / (fontSize * 0.6)));
+    const wrappedLines = lines.reduce(
+      (sum, line) => sum + Math.max(1, Math.ceil(line.length / charsPerLine)),
+      0,
+    );
+    return {
+      w: cap,
+      h: Math.max(MIN_SIZE.text.h, Math.ceil(wrappedLines * fontSize * lineHeight)),
+      nowrap: false,
+    };
+  }
+
+  const auto = fitTextBox(
+    { ...input, fontSize, lineHeight, nowrap: true, w: 0, h: 0 },
+    measure,
+    MIN_SIZE.text,
+  );
+  if (auto.w <= cap) {
+    return { w: auto.w, h: auto.h, nowrap: true };
+  }
+  const wrapped = fitTextBox(
+    { ...input, fontSize, lineHeight, nowrap: false, w: cap, h: 0 },
+    measure,
+    MIN_SIZE.text,
+  );
+  return { w: wrapped.w, h: wrapped.h, nowrap: false };
+}
+
+/**
+ * Builds the element patch after pasting into an existing text element: preserves auto-width
+ * when the text still fits within `maxWidth`, otherwise pins width to `maxWidth` with wrapping.
+ */
+export function buildPastedTextPatch(
+  element: TextElement,
+  value: RichTextValue,
+  maxWidth: number,
+  measure: TextMeasure | undefined = canvasTextMeasure(),
+): ElementPatch {
+  const data: Record<string, unknown> = {
+    text: value.text,
+    marks: value.marks,
+    lists: value.lists ?? [],
+  };
+  if (element.data.nowrap !== false) {
+    const box = fitPastedTextBox(
+      {
+        text: value.text,
+        marks: value.marks,
+        lists: value.lists,
+        fontSize: element.data.fontSize,
+        lineHeight: element.data.lineHeight,
+        fontFamily: element.data.fontFamily,
+      },
+      maxWidth,
+      measure,
+    );
+    if (!box.nowrap) {
+      return {
+        w: box.w,
+        h: box.h,
+        data: { ...data, nowrap: false },
+      };
+    }
+  }
+  return { data };
 }

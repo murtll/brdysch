@@ -7,6 +7,7 @@ export const BRDYSCH_CLIPBOARD_MIME = "application/x-brdysch-clipboard";
 let elements: Element[] = [];
 let clipboardGeneration = 0;
 let osClipboardSynced = false;
+let mimeWritten = false;
 let lastPastedImageSignature: string | null = null;
 
 export interface ClipboardImageFileMeta {
@@ -19,6 +20,7 @@ export function setClipboard(source: readonly Element[]): void {
   elements = source.map((element) => structuredClone(element));
   clipboardGeneration += 1;
   osClipboardSynced = false;
+  mimeWritten = false;
 }
 
 export function getClipboard(): Element[] {
@@ -55,6 +57,7 @@ export function writeElementsToClipboardData(
   data.setData("text/plain", elementsPlainText(source));
   try {
     data.setData(BRDYSCH_CLIPBOARD_MIME, "1");
+    mimeWritten = true;
   } catch {
     // Some environments restrict non-standard DataTransfer MIME types.
   }
@@ -92,10 +95,32 @@ export function shouldPasteBoardElements(files: readonly ClipboardImageFileMeta[
   return false;
 }
 
+export type BoardPasteKind = "elements" | "images" | "text" | "none";
+
+export function classifyBoardPaste(payload: {
+  hasClipboardData: boolean;
+  hasBoardMime: boolean;
+  files: readonly ClipboardImageFileMeta[];
+  text: string;
+}): BoardPasteKind {
+  if (elements.length > 0 && payload.hasBoardMime) return "elements";
+  if (payload.files.length > 0) {
+    return shouldPasteBoardElements(payload.files) ? "elements" : "images";
+  }
+  if (elements.length > 0 && !payload.hasClipboardData) return "elements";
+  const hasText = payload.text.trim().length > 0;
+  if (elements.length > 0 && !mimeWritten) {
+    if (!hasText || payload.text === elementsPlainText(elements)) return "elements";
+  }
+  if (hasText) return "text";
+  return "none";
+}
+
 export function resetClipboardForTest(): void {
   elements = [];
   clipboardGeneration += 1;
   osClipboardSynced = false;
+  mimeWritten = false;
   lastPastedImageSignature = null;
 }
 

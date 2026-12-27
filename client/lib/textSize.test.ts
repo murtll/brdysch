@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import type { TextMeasure } from "@shared/textMeasure";
 import type { ShapeElement, TextElement } from "@shared/types";
-import { scaleTextFromVerticalResize, withAutoTextSize } from "./textSize";
+import { buildPastedTextPatch, fitPastedTextBox, maxPastedTextWidth, scaleTextFromVerticalResize, withAutoTextSize } from "./textSize";
 
 const measure: TextMeasure = (text, style) => text.length * style.fontSize * 0.6;
 
@@ -168,5 +168,54 @@ describe("scaleTextFromVerticalResize", () => {
     const el = text({ h: 27, data: { text: "a", fontSize: 20, align: "left", color: "#111827", marks: [] } });
     expect(scaleTextFromVerticalResize(el, "s", -100, measure).fontSize).toBe(1);
     expect(scaleTextFromVerticalResize(el, "s", 2000, measure).fontSize).toBe(400);
+  });
+});
+
+describe("pasted text width cap (30% of screen)", () => {
+  it("computes 30% of viewport width in world units across zoom levels", () => {
+    expect(maxPastedTextWidth(1000, 1)).toBe(300);
+    expect(maxPastedTextWidth(1000, 0.5)).toBe(600);
+    expect(maxPastedTextWidth(1000, 2)).toBe(150);
+  });
+
+  it("keeps short pasted text auto-width and caps long pasted text at maxWidth with wrapping", () => {
+    const shortBox = fitPastedTextBox({ text: "Hello", fontSize: 20 }, 300, measure);
+    expect(shortBox.nowrap).toBe(true);
+    expect(shortBox.w).toBe(62);
+
+    const longText = "word ".repeat(30).trim();
+    const longBox = fitPastedTextBox({ text: longText, fontSize: 20 }, 300, measure);
+    expect(longBox.nowrap).toBe(false);
+    expect(longBox.w).toBe(300);
+    expect(longBox.h).toBeGreaterThan(Math.ceil(20 * 1.35));
+  });
+
+  it("caps an existing auto-width text element at 30% when pasted text exceeds maxWidth", () => {
+    const existing = text({ w: 60, h: 27, data: { text: "Note: ", fontSize: 20, align: "left", color: "#111827", marks: [] } });
+    const patch = buildPastedTextPatch(
+      existing,
+      { text: "Note: " + "longword ".repeat(20).trim(), marks: [] },
+      300,
+      measure,
+    );
+    expect(patch.w).toBe(300);
+    expect(patch.h).toBeGreaterThan(27);
+    expect(patch.data).toMatchObject({ nowrap: false });
+  });
+
+  it("keeps existing auto-width when pasted text still fits within 30% and preserves existing nowrap: false width", () => {
+    const auto = text({ w: 40, h: 27, data: { text: "Hi", fontSize: 20, align: "left", color: "#111827", marks: [] } });
+    const shortPatch = buildPastedTextPatch(auto, { text: "Hi all", marks: [] }, 300, measure);
+    expect(shortPatch.w).toBeUndefined();
+    expect(shortPatch.data).toEqual({ text: "Hi all", marks: [], lists: [] });
+
+    const fixed = text({
+      w: 500,
+      h: 27,
+      data: { text: "Base", fontSize: 20, align: "left", color: "#111827", marks: [], nowrap: false },
+    });
+    const fixedPatch = buildPastedTextPatch(fixed, { text: "Base " + "x".repeat(80), marks: [] }, 300, measure);
+    expect(fixedPatch.w).toBeUndefined();
+    expect(fixedPatch.data).toEqual({ text: "Base " + "x".repeat(80), marks: [], lists: [] });
   });
 });

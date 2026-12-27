@@ -1,6 +1,9 @@
 import { describe, expect, it } from "vitest";
 import {
+  clipboardRichText,
   groupRichTextBlocks,
+  parseClipboardHtml,
+  richTextToInsertHtml,
   hasWholeTextList,
   hasWholeTextStyle,
   legacyMarkdownToRich,
@@ -266,5 +269,65 @@ describe("rebaseRichText", () => {
     };
     const next = rebaseRichText(base, "Heading\nitem one\nitem two");
     expect(next.lists).toEqual([{ line: 1, type: "bullet" }]);
+  });
+});
+
+describe("clipboard HTML parsing and clean insert HTML", () => {
+  it("keeps bold/italic/underline/strike and lists while stripping font-size, font-family and external colors", () => {
+    const html = [
+      "<meta charset=\"utf-8\">",
+      "<style>p { font-family: Georgia; }</style>",
+      "<b style=\"font-weight:normal;\">",
+      "<p style=\"font-size:24pt;font-family:Arial;color:#333333;\">",
+      "<span style=\"font-weight:700;font-style:italic;\">Hello</span> ",
+      "<span style=\"text-decoration:underline line-through;color:rgb(255,0,0);\">world</span>",
+      "</p>",
+      "<ul>\n  <li>First&nbsp;item</li>\n  <li>Second</li>\n</ul>",
+      "</b>",
+    ].join("");
+    const parsed = parseClipboardHtml(html);
+    expect(parsed).toEqual({
+      text: "Hello world\nFirst item\nSecond",
+      marks: [
+        { start: 0, end: 5, bold: true, italic: true },
+        { start: 6, end: 11, underline: true, strike: true },
+      ],
+      lists: [
+        { line: 1, type: "bullet" },
+        { line: 2, type: "bullet" },
+      ],
+    });
+  });
+
+  it("preserves per-run color only for editor data-run spans and ignores StartFragment noise", () => {
+    const html =
+      "<html><body><!--StartFragment--><span data-run style=\"font-weight:700;color:rgb(220, 38, 38)\">Alert</span><!--EndFragment--></body></html>";
+    expect(parseClipboardHtml(html)).toEqual({
+      text: "Alert",
+      marks: [{ start: 0, end: 5, bold: true, color: "#dc2626" }],
+    });
+  });
+
+  it("handles preformatted newlines and falls back to plain text when HTML has no text", () => {
+    expect(parseClipboardHtml("<pre>a\n  b</pre>")).toEqual({
+      text: "a\n  b",
+      marks: [],
+    });
+    expect(clipboardRichText("<img src=\"x.png\">", "hello\r\nworld")).toEqual({
+      text: "hello\nworld",
+      marks: [],
+    });
+  });
+
+  it("serializes rich text to clean insert HTML without font-size or font-family", () => {
+    const html = richTextToInsertHtml({
+      text: "Bold line\nItem 1",
+      marks: [{ start: 0, end: 4, bold: true }],
+      lists: [{ line: 1, type: "ordered" }],
+    });
+    expect(html).not.toContain("font-size");
+    expect(html).not.toContain("font-family");
+    expect(html).toContain("<span data-run style=\"font-weight:700\">Bold</span>");
+    expect(html).toContain("<ol><li>Item 1</li></ol>");
   });
 });

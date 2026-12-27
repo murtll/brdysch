@@ -4,8 +4,10 @@ import { cssColor } from "@shared/color";
 import { STICKY_COLORS } from "@shared/constants";
 import { fontFamilyStack } from "@shared/fonts";
 import {
+  clipboardRichText,
   groupRichTextBlocks,
   readRichText,
+  richTextToInsertHtml,
   serializeEditable,
   type EditableNode,
   type EditableTextStyle,
@@ -18,7 +20,9 @@ import { isElementLocked, isElementLockedForAll } from "@shared/elements";
 import { can } from "@shared/permissions";
 import { shapeTextBox } from "@shared/textMeasure";
 import type { ShapeElement, StickyElement, TextElement, TextVerticalAlign } from "@shared/types";
+import { buildPastedTextPatch, maxPastedTextWidth } from "@/lib/textSize";
 import { useBoardStore } from "@/store/boardStore";
+import { useViewportStore, viewportSize } from "@/store/viewportStore";
 import { useTextEditorBridge } from "./textEditorBridge";
 
 function runsToNodes(runs: readonly TextRun[]): ReactNode {
@@ -214,6 +218,55 @@ export function TextEditor({ element }: { element: StickyElement | TextElement |
     syncLive();
   };
 
+  const insertCleanHtml = (html: string, plainFallback: string) => {
+    if (typeof document.execCommand === "function" && document.execCommand("insertHTML", false, html)) {
+      return;
+    }
+    const selection = window.getSelection();
+    if (!selection || selection.rangeCount === 0) return;
+    const range = selection.getRangeAt(0);
+    range.deleteContents();
+    const fragment = range.createContextualFragment(html);
+    const lastNode = fragment.lastChild;
+    if (lastNode) {
+      range.insertNode(fragment);
+      range.setStartAfter(lastNode);
+      range.collapse(true);
+      selection.removeAllRanges();
+      selection.addRange(range);
+    } else if (plainFallback.length > 0) {
+      const textNode = document.createTextNode(plainFallback);
+      range.insertNode(textNode);
+      range.setStartAfter(textNode);
+      range.collapse(true);
+      selection.removeAllRanges();
+      selection.addRange(range);
+    }
+  };
+
+  const commitPasteChange = () => {
+    const next = readRoot();
+    valueRef.current = next;
+    if (!canEdit()) return;
+    const store = editorStore();
+    const current = store.elements[element.id];
+    if (current?.kind === "text") {
+      const maxWidth = maxPastedTextWidth(viewportSize().w, useViewportStore.getState().k);
+      const patch = buildPastedTextPatch(current, next, maxWidth);
+      if (!sameRichText(current, next) || patch.w !== undefined) {
+        store.patchElement(element.id, patch, { live: true });
+      }
+      return;
+    }
+    if (isEditableTextElement(current) && !sameRichText(current, next)) {
+      store.patchElement(
+        element.id,
+        { data: { text: next.text, marks: next.marks, lists: next.lists ?? [] } },
+        { live: true },
+      );
+    }
+  };
+
   const selectAllText = () => {
     const root = rootRef.current;
     if (!root) return;
@@ -395,6 +448,19 @@ export function TextEditor({ element }: { element: StickyElement | TextElement |
       spellCheck
       data-align={currentAlign}
       onInput={commitChange}
+      onPaste={(event) => {
+        event.preventDefault();
+        event.stopPropagation();
+        if (!canEdit() || !rootRef.current) return;
+        const html = event.clipboardData?.getData("text/html") ?? "";
+        const plain = event.clipboardData?.getData("text/plain") ?? "";
+        const rich = clipboardRichText(html, plain);
+        if (rich.text.length === 0 && (!rich.lists || rich.lists.length === 0)) return;
+        const cleanHtml = richTextToInsertHtml(rich);
+        insertCleanHtml(cleanHtml, rich.text);
+        commitPasteChange();
+        refreshActiveStyles();
+      }}
       onBlur={(event) => {
         const next = readRoot();
         valueRef.current = next;

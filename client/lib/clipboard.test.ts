@@ -3,6 +3,7 @@ import type { ElementKind } from "@shared/types";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import {
   BRDYSCH_CLIPBOARD_MIME,
+  classifyBoardPaste,
   elementsPlainText,
   recordPastedImageFiles,
   resetClipboardForTest,
@@ -98,5 +99,83 @@ describe("board clipboard & OS sync", () => {
     expect(writeText).toHaveBeenNthCalledWith(2, "Second");
     // Now synced: any image seen afterwards is treated as freshly copied.
     expect(shouldPasteBoardElements([oldShot])).toBe(false);
+  });
+});
+
+describe("classifyBoardPaste", () => {
+  beforeEach(() => {
+    resetClipboardForTest();
+  });
+
+  it("prefers board elements when the Brdysch clipboard MIME is present", () => {
+    const note = makeElement("sticky", "e1", { text: "Todo" });
+    setClipboard([note]);
+    writeElementsToClipboardData({ setData: () => {} }, [note]);
+
+    expect(
+      classifyBoardPaste({
+        hasClipboardData: true,
+        hasBoardMime: true,
+        files: [],
+        text: "Todo",
+      }),
+    ).toBe("elements");
+  });
+
+  it("pastes OS text as a new text element when external copy overwrote the Brdysch MIME", () => {
+    const note = makeElement("sticky", "e1", { text: "Todo" });
+    setClipboard([note]);
+    writeElementsToClipboardData({ setData: () => {} }, [note]);
+
+    expect(
+      classifyBoardPaste({
+        hasClipboardData: true,
+        hasBoardMime: false,
+        files: [],
+        text: "Copied from browser",
+      }),
+    ).toBe("text");
+  });
+
+  it("supports Safari fallback matching elementsPlainText and switches to text when OS text differs", () => {
+    const note = makeElement("sticky", "e1", { text: "Copied note" });
+    setClipboard([note]);
+
+    expect(
+      classifyBoardPaste({
+        hasClipboardData: true,
+        hasBoardMime: false,
+        files: [],
+        text: "Copied note",
+      }),
+    ).toBe("elements");
+
+    expect(
+      classifyBoardPaste({
+        hasClipboardData: true,
+        hasBoardMime: false,
+        files: [],
+        text: "External text",
+      }),
+    ).toBe("text");
+  });
+
+  it("returns text for plain text without board clipboard and none for whitespace-only", () => {
+    expect(
+      classifyBoardPaste({
+        hasClipboardData: true,
+        hasBoardMime: false,
+        files: [],
+        text: "Hello world",
+      }),
+    ).toBe("text");
+    expect(
+      classifyBoardPaste({
+        hasClipboardData: true,
+        hasBoardMime: false,
+        files: [],
+        text: "   \n  ",
+      }),
+    ).toBe("none");
   });
 });
