@@ -43,7 +43,7 @@ function runsToNodes(runs: readonly TextRun[]): ReactNode {
 
 /** Reads the element's text + marks + lists into block/list DOM nodes so per-line list commands work natively. */
 function runsToChildren(value: RichTextValue): ReactNode[] {
-  if (value.text.length === 0 && (!value.lists || value.lists.length === 0)) return [];
+  if (value.text.length === 0 && (!value.lists || value.lists.length === 0)) return [<br key="empty" />];
   const blocks = groupRichTextBlocks(value);
   return blocks.map((block, index) => {
     if (block.kind === "line") {
@@ -244,8 +244,13 @@ export function TextEditor({ element }: { element: StickyElement | TextElement |
     if (!node) return;
     node.focus();
     const range = document.createRange();
-    range.selectNodeContents(node);
-    range.collapse(false);
+    if ((node.textContent ?? "").length === 0 && node.querySelector("li") === null) {
+      range.setStart(node, 0);
+      range.collapse(true);
+    } else {
+      range.selectNodeContents(node);
+      range.collapse(false);
+    }
     const selection = window.getSelection();
     selection?.removeAllRanges();
     selection?.addRange(range);

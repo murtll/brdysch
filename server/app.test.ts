@@ -1154,6 +1154,30 @@ describe("server app", () => {
     expect(badRadius.statusCode).toBe(400);
     expect(badRadius.json()).toMatchObject({ error: { code: "validation_error" } });
 
+    const validPercentRadius = await post({
+      ...base,
+      id: "import-valid-pct-radius",
+      kind: "shape",
+      x: 0,
+      y: 0,
+      w: 100,
+      h: 80,
+      data: { shape: "rect", fill: "#ffffff", stroke: "#111827", strokeWidth: 2, radius: 50, radiusUnit: "percent" },
+    });
+    expect(validPercentRadius.statusCode).toBe(201);
+
+    const badPercentRadius = await post({
+      ...base,
+      id: "import-bad-pct-radius",
+      kind: "shape",
+      x: 0,
+      y: 0,
+      w: 100,
+      h: 80,
+      data: { shape: "rect", fill: "#ffffff", stroke: "#111827", strokeWidth: 2, radius: 120, radiusUnit: "percent" },
+    });
+    expect(badPercentRadius.statusCode).toBe(400);
+
     const badCrop = await post({
       ...base,
       id: "import-bad-crop",

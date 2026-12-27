@@ -66,6 +66,8 @@ function defaultMissingDataField(key: string, target: Element): unknown {
       return "solid";
     case "radius":
       return 0;
+    case "radiusUnit":
+      return "px";
     case "marks":
     case "lists":
       return [];

@@ -15,7 +15,6 @@ import {
   Crop,
   Diamond,
   Eye,
-  EyeClosed,
   EyeOff,
   Group,
   Italic,
@@ -26,7 +25,6 @@ import {
   Minus,
   Pencil,
   Play,
-  Radius,
   RectangleHorizontal,
   RefreshCw,
   RotateCcw,
@@ -208,9 +206,53 @@ const CROP_SHAPE_OPTIONS: readonly { value: ImageCropShape; label: string; icon:
   { value: "diamond", label: "Diamond", icon: Diamond },
 ];
 
-const VISIBILITY_ITEMS: readonly { value: ElementVisibility; label: string; icon: typeof Eye }[] = [
+function SquareRoundCorner({ size = 16, "aria-hidden": ariaHidden }: { size?: number; "aria-hidden"?: boolean }) {
+  return (
+    <svg
+      width={size}
+      height={size}
+      viewBox="0 0 24 24"
+      fill="none"
+      stroke="currentColor"
+      strokeWidth={2}
+      strokeLinecap="round"
+      strokeLinejoin="round"
+      aria-hidden={ariaHidden}
+    >
+      <path d="M21 11a8 8 0 0 0-8-8H5a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h14a2 2 0 0 0 2-2Z" />
+    </svg>
+  );
+}
+
+function EyeDashed({ size = 16, "aria-hidden": ariaHidden }: { size?: number; "aria-hidden"?: boolean }) {
+  return (
+    <svg
+      width={size}
+      height={size}
+      viewBox="0 0 24 24"
+      fill="none"
+      stroke="currentColor"
+      strokeWidth={2}
+      strokeLinecap="round"
+      strokeLinejoin="round"
+      aria-hidden={ariaHidden}
+    >
+      <path
+        d="M2.062 12.348a1 1 0 0 1 0-.696 10.75 10.75 0 0 1 19.876 0 1 1 0 0 1 0 .696 10.75 10.75 0 0 1-19.876 0"
+        strokeDasharray="3.5 3.5"
+      />
+      <circle cx="12" cy="12" r="3" />
+    </svg>
+  );
+}
+
+const VISIBILITY_ITEMS: readonly {
+  value: ElementVisibility;
+  label: string;
+  icon: typeof Eye | typeof EyeDashed;
+}[] = [
   { value: "everyone", label: "Visible to everyone", icon: Eye },
-  { value: "teacher", label: "Visible to teachers only", icon: EyeClosed },
+  { value: "teacher", label: "Visible to teachers only", icon: EyeDashed },
   { value: "locked", label: "Locked and hidden for everyone", icon: EyeOff },
 ];
 
@@ -743,6 +785,15 @@ function ShapeControls({
   const radiusRef = useRef<HTMLButtonElement | null>(null);
 
   const ShapeIcon = SHAPE_OPTIONS.find((opt) => opt.value === element.data.shape)?.icon ?? Square;
+  const showTextControls = preserveFocus || (element.data.text ?? "").length > 0;
+  const inset = Math.min(element.data.strokeWidth / 2, Math.min(element.w, element.h) / 2);
+  const maxRx = Math.max(0, Math.min(element.w - inset * 2, element.h - inset * 2) / 2);
+  const radiusPercent =
+    element.data.radiusUnit === "percent"
+      ? Math.max(0, Math.min(100, Math.round(element.data.radius ?? 0)))
+      : maxRx > 0 && (element.data.radius ?? 0) > 0
+        ? Math.min(100, Math.round((Math.min(element.data.radius ?? 0, maxRx) / maxRx) * 100))
+        : 0;
 
   return (
     <>
@@ -788,20 +839,30 @@ function ShapeControls({
           preserveFocus={preserveFocus}
           onClick={() => setActiveMenu(activeMenu === "shapeRadius" ? null : "shapeRadius")}
         >
-          <Radius size={16} aria-hidden />
+          <SquareRoundCorner size={16} aria-hidden />
         </ToolbarIconButton>
       ) : null}
 
       <ToolbarDivider />
 
-      <TextFormattingControls
-        element={element}
-        disabled={disabled}
-        preserveFocus={preserveFocus}
-        activeMenu={activeMenu}
-        setActiveMenu={setActiveMenu}
-        patch={patch}
-      />
+      {showTextControls ? (
+        <TextFormattingControls
+          element={element}
+          disabled={disabled}
+          preserveFocus={preserveFocus}
+          activeMenu={activeMenu}
+          setActiveMenu={setActiveMenu}
+          patch={patch}
+        />
+      ) : (
+        <ToolbarIconButton
+          label="No text (double-click shape to add text)"
+          disabled
+          onClick={() => {}}
+        >
+          <Type size={16} aria-hidden />
+        </ToolbarIconButton>
+      )}
 
       <ToolbarPopover
         anchorRef={shapeKindRef}
@@ -894,12 +955,12 @@ function ShapeControls({
         >
           <RangeSlider
             label="Radius"
-            value={element.data.radius ?? 0}
+            value={radiusPercent}
             min={0}
-            max={200}
-            unit="px"
+            max={100}
+            unit="%"
             disabled={disabled}
-            onChange={(radius, live) => patch({ data: { radius } }, live)}
+            onChange={(radius, live) => patch({ data: { radius, radiusUnit: "percent" } }, live)}
           />
         </ToolbarPopover>
       ) : null}
@@ -1354,7 +1415,7 @@ function VisibilityAndPinButtons({
   }
 
   const VisIcon =
-    sharedVisibility === "locked" ? EyeOff : sharedVisibility === "teacher" ? EyeClosed : Eye;
+    sharedVisibility === "locked" ? EyeOff : sharedVisibility === "teacher" ? EyeDashed : Eye;
   const visRestricted = sharedVisibility !== "everyone";
   const pinLabel =
     groupId !== null

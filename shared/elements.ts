@@ -363,8 +363,24 @@ export function isContourOnlyElement(element: Pick<Element, "kind" | "data">): b
   return false;
 }
 
+/** Resolves SVG corner radius in world px from percentage (0..100% of half min side) or legacy px. */
+export function shapeCornerRadiusPx(
+  data: Pick<ShapeElement["data"], "radius" | "radiusUnit">,
+  innerW: number,
+  innerH: number,
+): number {
+  const maxRx = Math.min(innerW, innerH) / 2;
+  if (maxRx <= 0) return 0;
+  const raw = data.radius ?? 0;
+  if (raw <= 0) return 0;
+  if (data.radiusUnit === "percent") {
+    return Math.min(maxRx, (Math.min(100, raw) / 100) * maxRx);
+  }
+  return Math.min(raw, maxRx);
+}
+
 function shapeContourIntersectsRect(element: ShapeElement, rect: Rect): boolean {
-  const { shape, strokeWidth, strokeEnabled, radius } = element.data;
+  const { shape, strokeWidth, strokeEnabled } = element.data;
   const hasStroke = strokeEnabled !== false && strokeWidth > 0;
   const pad = hasStroke ? strokeWidth / 2 : 1;
   const w = Math.max(1, element.w);
@@ -387,7 +403,7 @@ function shapeContourIntersectsRect(element: ShapeElement, rect: Rect): boolean 
         element.y + inset,
         innerW,
         innerH,
-        radius ?? 0,
+        shapeCornerRadiusPx(element.data, innerW, innerH),
         rect,
         pad,
       );

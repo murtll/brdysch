@@ -212,9 +212,14 @@ function validateShapeData(kind: ElementKind, data: Record<string, unknown>): vo
       throw new ApiError("validation_error", `${field} must be a boolean`);
     }
   }
+  const radiusUnit = data["radiusUnit"];
+  if (radiusUnit !== undefined && radiusUnit !== "px" && radiusUnit !== "percent") {
+    throw new ApiError("validation_error", "radiusUnit must be px or percent");
+  }
   const radius = data["radius"];
-  if (radius !== undefined && (typeof radius !== "number" || !Number.isFinite(radius) || radius < 0 || radius > 200)) {
-    throw new ApiError("validation_error", "radius must be between 0 and 200");
+  const maxRadius = radiusUnit === "percent" ? 100 : 200;
+  if (radius !== undefined && (typeof radius !== "number" || !Number.isFinite(radius) || radius < 0 || radius > maxRadius)) {
+    throw new ApiError("validation_error", `radius must be between 0 and ${maxRadius}`);
   }
 }
 

@@ -14,6 +14,7 @@ import {
   isContourOnlyElement,
   isElementPinned,
   nextZ,
+  shapeCornerRadiusPx,
   pinPatch,
   shapeHasFill,
   visibilityPatch,
@@ -367,5 +368,19 @@ describe("shapeHasFill, isContourOnlyElement, and elementIntersectsMarquee", () 
     // Locked-for-all cover fills the bounding box for teachers so they can still marquee it from inside.
     const lockedHollow = applyPatch(hollowRect, visibilityPatch("locked"));
     expect(elementIntersectsMarquee(lockedHollow, { x: 100, y: 100, w: 50, h: 50 }, true)).toBe(true);
+  });
+});
+
+describe("shapeCornerRadiusPx", () => {
+  it("scales percentage corner radius proportionally with the rectangle size", () => {
+    expect(shapeCornerRadiusPx({ radius: 50, radiusUnit: "percent" }, 200, 100)).toBe(25);
+    expect(shapeCornerRadiusPx({ radius: 50, radiusUnit: "percent" }, 400, 200)).toBe(50);
+    expect(shapeCornerRadiusPx({ radius: 100, radiusUnit: "percent" }, 120, 80)).toBe(40);
+  });
+
+  it("keeps legacy pixel corner radius capped to half the shorter side", () => {
+    expect(shapeCornerRadiusPx({ radius: 16 }, 200, 100)).toBe(16);
+    expect(shapeCornerRadiusPx({ radius: 80 }, 200, 100)).toBe(50);
+    expect(shapeCornerRadiusPx({}, 200, 100)).toBe(0);
   });
 });

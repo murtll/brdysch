@@ -215,8 +215,9 @@ export interface ShapeElement extends ElementBase {
     strokeEnabled?: boolean;
     /** Absent means solid (older elements). */
     strokeDash?: "solid" | "dashed" | "dotted";
-    /** Corner radius in px for rectangles; absent means square corners. */
+    /** Corner radius (px by default, or 0..100% of max corner radius when `radiusUnit` is "percent"). */
     radius?: number;
+    radiusUnit?: "px" | "percent";
     text?: string;
     textColor?: string;
     fontSize?: number;

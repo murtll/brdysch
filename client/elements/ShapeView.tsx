@@ -1,7 +1,7 @@
 import type { SVGProps } from "react";
 import { clsx } from "clsx";
 import { cssColor } from "@shared/color";
-import { shapeHasFill } from "@shared/elements";
+import { shapeCornerRadiusPx, shapeHasFill } from "@shared/elements";
 import { fontFamilyStack } from "@shared/fonts";
 import { strokePaintStyle } from "@shared/stroke";
 import { shapeTextBox } from "@shared/textMeasure";
@@ -54,7 +54,7 @@ function renderShapePrimitive(
 }
 
 export function ShapeView({ element, hideText }: { element: ShapeElement; hideText?: boolean }) {
-  const { shape, strokeWidth, strokeDash, radius, text, marks, lists, fontSize, lineHeight, align, vAlign, fontFamily, textColor } =
+  const { shape, strokeWidth, strokeDash, text, marks, lists, fontSize, lineHeight, align, vAlign, fontFamily, textColor } =
     element.data;
   const k = useViewportStore((s) => s.k);
   // Absent flags mean enabled, so elements stored before the toggles keep their look.
@@ -67,7 +67,8 @@ export function ShapeView({ element, hideText }: { element: ShapeElement; hideTe
   const inset = Math.min(strokeWidth / 2, Math.min(w, h) / 2);
   const innerW = Math.max(0, w - inset * 2);
   const innerH = Math.max(0, h - inset * 2);
-  const rx = radius && radius > 0 ? Math.min(radius, innerW / 2, innerH / 2) : undefined;
+  const resolvedRx = shapeCornerRadiusPx(element.data, innerW, innerH);
+  const rx = resolvedRx > 0 ? resolvedRx : undefined;
   const dims: ShapeDims = { w, h, inset, innerW, innerH, rx };
   const paint = {
     fill,
