@@ -54,7 +54,7 @@ function defaultMissingDataField(key: string, target: Element): unknown {
     case "lineHeight":
       return target.kind === "sticky" ? 1.375 : 1.35;
     case "fontSize":
-      return target.kind === "sticky" ? 16 : 24;
+      return target.kind === "table" ? 14 : target.kind === "sticky" ? 16 : 24;
     case "align":
       return target.kind === "sticky" || target.kind === "shape" ? "center" : "left";
     case "vAlign":
@@ -78,6 +78,9 @@ function defaultMissingDataField(key: string, target: Element): unknown {
     case "fill":
       if (target.kind === "sticky") {
         return STICKY_COLORS[(target as StickyElement).data.color];
+      }
+      if (target.kind === "table") {
+        return "#ffffff";
       }
       return undefined;
     default:

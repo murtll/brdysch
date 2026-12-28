@@ -1,3 +1,4 @@
+import { tablePlainText } from "@shared/table";
 import type { Element } from "@shared/types";
 
 export const BRDYSCH_CLIPBOARD_MIME = "application/x-brdysch-clipboard";
@@ -32,6 +33,9 @@ export function elementsPlainText(source: readonly Element[]): string {
   for (const element of source) {
     if (element.kind === "sticky" || element.kind === "text" || element.kind === "shape") {
       const text = element.data.text ?? "";
+      if (text.length > 0) parts.push(text);
+    } else if (element.kind === "table") {
+      const text = tablePlainText(element.data);
       if (text.length > 0) parts.push(text);
     }
   }

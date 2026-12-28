@@ -8,7 +8,10 @@ import type { Element } from "@shared/types";
 import { SelectionToolbar } from "@/chrome/SelectionToolbar";
 import { ElementView } from "@/elements/ElementView";
 import { ImageCropOverlay } from "@/elements/ImageCropOverlay";
+import { TableCellEditor } from "@/elements/TableCellEditor";
+import { useTableBridge } from "@/elements/tableBridge";
 import { TextEditor } from "@/elements/TextEditor";
+import { TableQuickActions } from "./TableQuickActions";
 import { emitCursorMove, emitSelectionSet } from "@/realtime/socket";
 import { selectSortedElements, useBoardStore } from "@/store/boardStore";
 import { useGuidesStore } from "@/store/guidesStore";
@@ -120,9 +123,21 @@ export function BoardCanvas() {
 
   const selectionKey = selectedIds.join(",");
   useEffect(() => {
+    const bridge = useTableBridge.getState();
+    const singleId = selectedIds.length === 1 ? selectedIds[0] : null;
+    if (bridge.activeCell && bridge.activeCell.elementId !== singleId) {
+      bridge.setActiveCell(null);
+    }
     if (useBoardStore.getState().connection !== "online") return;
     emitSelectionSet(useBoardStore.getState().selectedIds);
-  }, [selectionKey]);
+  }, [selectionKey, selectedIds]);
+
+  useEffect(() => {
+    const bridge = useTableBridge.getState();
+    if (bridge.editingCell && bridge.editingCell.elementId !== editingId) {
+      bridge.setEditingCell(null);
+    }
+  }, [editingId]);
 
   const onPointerMove = (event: ReactPointerEvent<HTMLDivElement>) => {
     if (useBoardStore.getState().connection !== "online") return;
@@ -173,6 +188,15 @@ export function BoardCanvas() {
     }
     if (action !== "edit") return;
     if (element.kind === "image" && (!element.data.url || isElementPinned(element))) return;
+    if (element.kind === "table") {
+      const cellAttr = target.closest<HTMLElement>("[data-table-cell]")?.dataset["tableCell"];
+      const parts = cellAttr?.split(",") ?? [];
+      const row = Math.max(0, Math.min(element.data.rows - 1, Number(parts[0] ?? 0) || 0));
+      const col = Math.max(0, Math.min(element.data.cols - 1, Number(parts[1] ?? 0) || 0));
+      const coords = { elementId: element.id, row, col };
+      useTableBridge.getState().setActiveCell(coords);
+      useTableBridge.getState().setEditingCell(coords);
+    }
     store.setSelection([element.id]);
     store.setEditing(element.id);
   };
@@ -187,6 +211,16 @@ export function BoardCanvas() {
 
   const textEditing =
     editing && (editing.kind === "sticky" || editing.kind === "text" || editing.kind === "shape") ? editing : null;
+  const tableEditing = editing && editing.kind === "table" ? editing : null;
+  const editingCell = useTableBridge((s) =>
+    tableEditing && s.editingCell?.elementId === tableEditing.id ? s.editingCell : null,
+  );
+  const tableEditRow = tableEditing
+    ? Math.max(0, Math.min(tableEditing.data.rows - 1, editingCell?.row ?? 0))
+    : 0;
+  const tableEditCol = tableEditing
+    ? Math.max(0, Math.min(tableEditing.data.cols - 1, editingCell?.col ?? 0))
+    : 0;
   const imageEditing = editing && editing.kind === "image" && editing.data.url ? editing : null;
 
   return (
@@ -239,6 +273,14 @@ export function BoardCanvas() {
           <SelectionHandles element={singleSelected} zoom={k} onStartResize={interaction.startResize} onStartArrowEndpoint={interaction.startArrowEndpoint} />
         ) : null}
         {textEditing ? <TextEditor key={textEditing.id} element={textEditing} /> : null}
+        {tableEditing ? (
+          <TableCellEditor
+            key={`${tableEditing.id}:${tableEditRow}:${tableEditCol}`}
+            element={tableEditing}
+            row={tableEditRow}
+            col={tableEditCol}
+          />
+        ) : null}
         {imageEditing ? <ImageCropOverlay key={imageEditing.id} element={imageEditing} /> : null}
         <UploadPlaceholders />
         <DrawingPreview />
@@ -246,6 +288,7 @@ export function BoardCanvas() {
 
       {interaction.marquee ? <MarqueeRect rect={screenRect(interaction.marquee, viewport)} /> : null}
       <GuidesOverlay lines={guideLines} spacings={guideSpacings} pointSnap={guidePointSnap} />
+      <TableQuickActions />
       <SelectionToolbar surfaceSize={surfaceSize} />
 
       {status === "ready" && elements.length === 0 ? (

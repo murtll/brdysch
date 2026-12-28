@@ -108,6 +108,7 @@ import {
   ToolbarPopover,
   ToolbarSwatchButton,
 } from "./selection/ToolbarPrimitives";
+import { TableControls } from "./selection/TableControls";
 import { WidgetEditorContent } from "./selection/WidgetPopoverEditors";
 import { placeSelectionToolbar, selectionWorldBounds } from "./selection/toolbarPosition";
 
@@ -1586,13 +1587,14 @@ export function SelectionToolbar({ surfaceSize }: { surfaceSize: { w: number; h:
   if (!worldRect) return null;
 
   const hasTeacherBadge = canLock && selected.some((el) => elementVisibility(el) === "teacher");
+  const hasBottomQuickBar = single && element.kind === "table" && editable && editingId !== element.id;
   const placement = placeSelectionToolbar({
     worldRect,
     viewport: { tx, ty, k },
     surfaceSize: effectiveSurface,
     toolbarSize: barSize,
     gapAbove: hasTeacherBadge ? 38 : 14,
-    gapBelow: 14,
+    gapBelow: hasBottomQuickBar ? 44 : 14,
     margin: 10,
   });
 
@@ -1645,7 +1647,7 @@ export function SelectionToolbar({ surfaceSize }: { surfaceSize: { w: number; h:
   const isEditingText =
     single &&
     editingId === element.id &&
-    (element.kind === "text" || element.kind === "sticky" || element.kind === "shape") &&
+    (element.kind === "text" || element.kind === "sticky" || element.kind === "shape" || element.kind === "table") &&
     textController?.elementId === element.id;
 
   const patch = (next: ElementPatch, live?: boolean) =>
@@ -1785,6 +1787,15 @@ export function SelectionToolbar({ surfaceSize }: { surfaceSize: { w: number; h:
             />
           ) : element.kind === "shape" ? (
             <ShapeControls
+              element={element}
+              disabled={!editable}
+              preserveFocus={isEditingText}
+              activeMenu={activeMenu}
+              setActiveMenu={setActiveMenu}
+              patch={patch}
+            />
+          ) : element.kind === "table" ? (
+            <TableControls
               element={element}
               disabled={!editable}
               preserveFocus={isEditingText}

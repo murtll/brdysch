@@ -35,6 +35,7 @@ import { fitTextBox, shapeMinTextHeight, type TextMeasure } from "@shared/textMe
 import { canvasTextMeasure, scaleTextFromVerticalResize } from "@/lib/textSize";
 import { can } from "@shared/permissions";
 import type { ArrowElement, Element, ElementPatch, Id, Role, TextElement } from "@shared/types";
+import { useTableBridge } from "@/elements/tableBridge";
 import { selectSortedElements, setGestureIds, useBoardStore } from "@/store/boardStore";
 import { useGestureStore, type GestureRect } from "@/store/gestureStore";
 import { useGuidesStore } from "@/store/guidesStore";
@@ -323,7 +324,7 @@ export function usePointerInteraction(
   );
 
   const startMove = useCallback(
-    (startWorld: Vec2, startScreen: Vec2, clickTarget: Id | null, onClickNoMove?: () => void) => {
+    (startWorld: Vec2, startScreen: Vec2, clickTarget: Id | null, onNoMove?: () => void) => {
       const board = useBoardStore.getState();
       const canLock = can(board.role, "element:lock");
       const origin = board.selectedIds
@@ -452,7 +453,7 @@ export function usePointerInteraction(
             setGestureIds([]);
             useGuidesStore.getState().clear();
             if (clickTarget) useBoardStore.getState().setEditing(clickTarget);
-            onClickNoMove?.();
+            onNoMove?.();
             return;
           }
           cancelFrames();
@@ -1029,7 +1030,27 @@ export function usePointerInteraction(
       const target = event.target;
       if (target instanceof Element && target.closest(INTERACTIVE_SELECTOR)) return;
 
-      const prevEditingId = useBoardStore.getState().editingId;
+      const boardBeforeBlur = useBoardStore.getState();
+      const prevEditingId = boardBeforeBlur.editingId;
+      const clickedElementId = target instanceof Element
+        ? (target.closest<HTMLElement>("[data-element-id]")?.dataset["elementId"] ?? null)
+        : null;
+      const cellAttr = target instanceof Element
+        ? (target.closest<HTMLElement>("[data-table-cell]")?.dataset["tableCell"] ?? null)
+        : null;
+      const clickedCell = (() => {
+        if (!clickedElementId || !cellAttr) return null;
+        const [rStr, cStr] = cellAttr.split(",");
+        const row = Number(rStr);
+        const col = Number(cStr);
+        if (!Number.isInteger(row) || !Number.isInteger(col)) return null;
+        return { elementId: clickedElementId, row, col };
+      })();
+      const wasEditingThisTable =
+        clickedElementId !== null &&
+        boardBeforeBlur.editingId === clickedElementId &&
+        boardBeforeBlur.elements[clickedElementId]?.kind === "table" &&
+        clickedCell !== null;
       // preventDefault below stops the browser from moving focus, so an editor/input that is still
       // focused would never blur and commit; blur it explicitly before handling the click.
       const active = document.activeElement;
@@ -1076,11 +1097,32 @@ export function usePointerInteraction(
       const hit = elementId ? board.elements[elementId] : undefined;
       const hiddenFromMe = hit !== undefined && isElementLocked(hit) && !can(board.role, "element:lock");
       if (elementId && hit && !hit.deleted && !hiddenFromMe) {
+        if (wasEditingThisTable && editable && clickedCell) {
+          useTableBridge.getState().setActiveCell(clickedCell);
+          useTableBridge.getState().setEditingCell(clickedCell);
+          board.setSelection([elementId]);
+          board.setEditing(elementId);
+          return;
+        }
+        const alreadySingleSelectedTable =
+          hit.kind === "table" &&
+          !event.shiftKey &&
+          board.selectedIds.length === 1 &&
+          board.selectedIds[0] === elementId;
         if (board.editingId !== null && board.editingId !== elementId) board.setEditing(null);
         if (event.shiftKey) board.toggleSelection(elementId);
         else if (!board.selectedIds.includes(elementId)) board.setSelection([elementId]);
         if (editable && useBoardStore.getState().selectedIds.length > 0) {
-          startMove(world, screen, null);
+          startMove(
+            world,
+            screen,
+            null,
+            alreadySingleSelectedTable && clickedCell
+              ? () => useTableBridge.getState().setActiveCell(clickedCell)
+              : undefined,
+          );
+        } else if (alreadySingleSelectedTable && clickedCell) {
+          useTableBridge.getState().setActiveCell(clickedCell);
         }
         return;
       }
