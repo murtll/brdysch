@@ -223,27 +223,51 @@ function Menu({
   dir,
   alignEnd = false,
   panelRef,
+  passthroughOutside = false,
 }: {
   onClose: () => void;
   children: ReactNode;
   dir: MenuDir;
   alignEnd?: boolean;
   panelRef?: RefObject<HTMLDivElement | null>;
+  /** When true, outside pointerdown closes the menu without swallowing the canvas gesture. */
+  passthroughOutside?: boolean;
 }) {
+  const localRef = useRef<HTMLDivElement | null>(null);
+  const onCloseRef = useRef(onClose);
+  onCloseRef.current = onClose;
+
+  useEffect(() => {
+    if (!passthroughOutside) return;
+    const onPointerDown = (event: PointerEvent) => {
+      const target = event.target;
+      if (target instanceof Node && localRef.current?.contains(target)) return;
+      if (target instanceof Element && target.closest("[data-toolbar-menu-owner=\"true\"]") !== null) return;
+      onCloseRef.current();
+    };
+    window.addEventListener("pointerdown", onPointerDown, true);
+    return () => window.removeEventListener("pointerdown", onPointerDown, true);
+  }, [passthroughOutside]);
+
   return (
     <>
-      {createPortal(
-        <button
-          type="button"
-          aria-label="Close menu"
-          tabIndex={-1}
-          className="fixed inset-0 z-0 cursor-default"
-          onClick={onClose}
-        />,
-        document.body,
-      )}
+      {passthroughOutside
+        ? null
+        : createPortal(
+            <button
+              type="button"
+              aria-label="Close menu"
+              tabIndex={-1}
+              className="fixed inset-0 z-0 cursor-default"
+              onClick={onClose}
+            />,
+            document.body,
+          )}
       <div
-        ref={panelRef}
+        ref={(node) => {
+          localRef.current = node;
+          if (panelRef) panelRef.current = node;
+        }}
         className={clsx(
           "absolute z-30 w-44 rounded-sm border border-line bg-surface p-1 shadow-md",
           menuAnchorClass(dir, alignEnd),
@@ -353,6 +377,12 @@ export function Toolbar() {
     setMenu(null);
     setBoardPanel("root");
   };
+
+  useEffect(() => {
+    if ((menu === "arrow" || menu === "pencil") && tool !== menu) {
+      setMenu(null);
+    }
+  }, [menu, tool]);
 
   useEffect(() => {
     if (!wasSettingsOpen.current && settingsOpen) {
@@ -530,7 +560,7 @@ export function Toolbar() {
   );
 
   const drawMenu = (
-    <Menu onClose={closeMenu} dir={menuDir}>
+    <Menu onClose={closeMenu} dir={menuDir} passthroughOutside>
       {dashRow}
       {widthRow}
       {colorSwatches}
@@ -573,7 +603,11 @@ export function Toolbar() {
       </div>
 
       {LINE_TOOLS.map((item) => (
-        <div key={item.tool} className="relative">
+        <div
+          key={item.tool}
+          className="relative"
+          data-toolbar-menu-owner={menu === item.tool ? "true" : undefined}
+        >
           <ToolButton
             icon={item.tool === "arrow" ? ArrowIcon : item.icon}
             label={
@@ -590,7 +624,7 @@ export function Toolbar() {
           />
           {menu === item.tool ? (
             item.tool === "arrow" ? (
-              <Menu onClose={closeMenu} dir={menuDir}>
+              <Menu onClose={closeMenu} dir={menuDir} passthroughOutside>
                 {sectionLabel("Arrow type")}
                 {ARROW_KINDS.map((kind) => (
                   <MenuItem

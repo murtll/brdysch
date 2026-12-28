@@ -699,7 +699,12 @@ export function usePointerInteraction(
           useDrawingStore.getState().setPreview(null);
           useGuidesStore.getState().clear();
           peers.clear();
-          if (Math.hypot(current.x - originPoint.x, current.y - originPoint.y) < MIN_ARROW_PX) return;
+          if (Math.hypot(current.x - originPoint.x, current.y - originPoint.y) < MIN_ARROW_PX) {
+            const store = useBoardStore.getState();
+            if (store.selectedIds.length > 0) store.clearSelection();
+            else useUiStore.getState().setTool("select");
+            return;
+          }
           const geometry = arrowGeometry(originPoint, current);
           const store = useBoardStore.getState();
           const ui = useUiStore.getState();
