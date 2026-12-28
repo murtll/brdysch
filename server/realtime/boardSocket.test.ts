@@ -13,6 +13,7 @@ vi.mock("../auth/idClient", () => ({
   },
 }));
 import { createElement } from "../../shared/elements";
+import { createTableData } from "../../shared/table";
 import type { JoinAck, MutAck, ServerToClientEvents, SocketData } from "../../shared/socket";
 import type { Element, Id, UserPublic } from "../../shared/types";
 import type { AttachHandlers, Deps, InboundEvent, SocketLike } from "./boardSocket";
@@ -1423,5 +1424,41 @@ describe("element groups and group locks", () => {
       { ok: true },
     ]);
     expect(await teacherSock.send("element.delete", { id: "el-pin-sticky" })).toMatchObject([{ ok: true }]);
+  });
+
+  it("creates, updates and validates table elements over socket", async () => {
+    await joinSocket(teacherSock);
+    const tableData = createTableData(2, 3);
+    const table = createElement("table", {
+      id: "el-table-1",
+      boardId: BOARD,
+      createdBy: TEACHER.id,
+      x: 20,
+      y: 30,
+      data: tableData as unknown as Record<string, unknown>,
+    });
+    const [createAck] = (await teacherSock.send("element.create", { element: table })) as [{ ok: boolean; element?: { version: number; data: { cells: { text: string }[][] } } }];
+    expect(createAck.ok).toBe(true);
+
+    // Mismatched merge update is rejected with validation_error.
+    expect(
+      await teacherSock.send("element.update", {
+        id: "el-table-1",
+        patch: { data: { rows: 4 } },
+        baseVersion: 1,
+      }),
+    ).toEqual([{ ok: false, error: "validation_error" }]);
+
+    // Valid cell update succeeds and normalizes hex fill colour.
+    const nextCells = tableData.cells.map((row, r) =>
+      row.map((cell, c) => (r === 0 && c === 1 ? { text: "Header", fill: "#FDE68A" } : cell)),
+    );
+    const [okAck] = (await teacherSock.send("element.update", {
+      id: "el-table-1",
+      patch: { data: { cells: nextCells } },
+      baseVersion: 1,
+    })) as [{ ok: boolean; element?: { data: { cells: { text: string; fill?: string }[][] } } }];
+    expect(okAck.ok).toBe(true);
+    expect(okAck.element?.data.cells[0]?.[1]).toEqual({ text: "Header", fill: "#fde68a" });
   });
 });

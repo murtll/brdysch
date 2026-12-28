@@ -34,9 +34,11 @@ describe("board clipboard & OS sync", () => {
     const sticky = makeElement("sticky", "e1", { text: "Note A" });
     const shape = makeElement("shape", "e2", { text: "" });
     const text = makeElement("text", "e3", { text: "Heading" });
+    const table = makeElement("table", "e5");
+    if (table.kind === "table") table.data.cells[0]![0] = { text: "Cell 1" };
     const image = makeElement("image", "e4");
 
-    expect(elementsPlainText([sticky, shape, text, image])).toBe("Note A\nHeading");
+    expect(elementsPlainText([sticky, shape, text, table, image])).toBe("Note A\nHeading\nCell 1\t\t");
     expect(elementsPlainText([shape, image])).toBe("");
   });
 

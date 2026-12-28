@@ -1,4 +1,6 @@
-import { STROKE_COLORS } from "@shared/constants";
+import { screenToWorld, snap } from "@shared/canvas";
+import { GRID_SIZE, STROKE_COLORS } from "@shared/constants";
+import { createTableData, defaultTableSize } from "@shared/table";
 import { can } from "@shared/permissions";
 import type { Tool } from "@shared/types";
 import { clsx } from "clsx";
@@ -26,6 +28,7 @@ import {
   PanelRight,
   PanelTop,
   Pencil,
+  Grid2x2,
   Grid3x3,
   Moon,
   Sun,
@@ -59,6 +62,8 @@ import { useAuthStore } from "@/store/authStore";
 import { useColorHistory } from "@/store/colorHistory";
 import { paletteFor, useBackgroundPalette } from "@/store/backgroundPalette";
 import { useThemeStore } from "@/store/themeStore";
+import { useViewportStore, viewportCenter } from "@/store/viewportStore";
+import { TableSizePicker } from "./TableSizePicker";
 import {
   useUiStore,
   type ArrowKind,
@@ -66,7 +71,7 @@ import {
   type SidebarPosition,
 } from "@/store/uiStore";
 
-type MenuKey = "shape" | "audio" | "video" | "arrow" | "pencil" | "board" | null;
+type MenuKey = "shape" | "table" | "audio" | "video" | "arrow" | "pencil" | "board" | null;
 type BoardSettingsPanel = "root" | "import" | "position" | "background";
 type MenuDir = "right" | "left" | "down" | "up";
 
@@ -224,6 +229,7 @@ function Menu({
   alignEnd = false,
   panelRef,
   passthroughOutside = false,
+  className = "w-44",
 }: {
   onClose: () => void;
   children: ReactNode;
@@ -232,6 +238,7 @@ function Menu({
   panelRef?: RefObject<HTMLDivElement | null>;
   /** When true, outside pointerdown closes the menu without swallowing the canvas gesture. */
   passthroughOutside?: boolean;
+  className?: string;
 }) {
   const localRef = useRef<HTMLDivElement | null>(null);
   const onCloseRef = useRef(onClose);
@@ -269,7 +276,8 @@ function Menu({
           if (panelRef) panelRef.current = node;
         }}
         className={clsx(
-          "absolute z-30 w-44 rounded-sm border border-line bg-surface p-1 shadow-md",
+          "absolute z-30 rounded-sm border border-line bg-surface p-1 shadow-md",
+          className,
           menuAnchorClass(dir, alignEnd),
         )}
       >
@@ -598,6 +606,41 @@ export function Toolbar() {
                 }}
               />
             ))}
+          </Menu>
+        ) : null}
+      </div>
+
+      <div className="relative">
+        <ToolButton
+          icon={Grid2x2}
+          label="Table"
+          active={menu === "table"}
+          disabled={!canDraw}
+          onClick={() => setMenu(menu === "table" ? null : "table")}
+        />
+        {menu === "table" ? (
+          <Menu onClose={closeMenu} dir={menuDir} className="w-auto">
+            <TableSizePicker
+              onSelect={(rows, cols) => {
+                const viewport = useViewportStore.getState();
+                const center = viewportCenter();
+                const worldCenter = screenToWorld(viewport, center.x, center.y);
+                const size = defaultTableSize(rows, cols);
+                const x = snap(worldCenter.x - size.w / 2, GRID_SIZE);
+                const y = snap(worldCenter.y - size.h / 2, GRID_SIZE);
+                const id = useBoardStore.getState().createElementAt(
+                  "table",
+                  { x, y },
+                  createTableData(rows, cols),
+                  size,
+                );
+                if (id !== "") {
+                  useBoardStore.getState().setSelection([id]);
+                  setTool("select");
+                }
+                closeMenu();
+              }}
+            />
           </Menu>
         ) : null}
       </div>

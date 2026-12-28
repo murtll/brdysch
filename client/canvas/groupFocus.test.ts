@@ -5,6 +5,7 @@ const member = { id: "a", kind: "sticky" as const, groupId: "g1" };
 const loose = { id: "b", kind: "sticky" as const, groupId: undefined };
 const shape = { id: "c", kind: "shape" as const, groupId: "g1" };
 const image = { id: "d", kind: "image" as const, groupId: "g1" };
+const table = { id: "t", kind: "table" as const, groupId: "g1" };
 const audio = { id: "e", kind: "audio" as const, groupId: "g1" };
 
 describe("doubleClickAction", () => {
@@ -13,12 +14,14 @@ describe("doubleClickAction", () => {
     expect(doubleClickAction(member, "other")).toBe("focus");
     expect(doubleClickAction(shape, null)).toBe("focus");
     expect(doubleClickAction(image, null)).toBe("focus");
+    expect(doubleClickAction(table, null)).toBe("focus");
   });
 
   it("a second double-click on the focused sticky/text/shape/image starts editing or cropping", () => {
     expect(doubleClickAction(member, "a")).toBe("edit");
     expect(doubleClickAction(shape, "c")).toBe("edit");
     expect(doubleClickAction(image, "d")).toBe("edit");
+    expect(doubleClickAction(table, "t")).toBe("edit");
   });
 
   it("non-editable grouped members only ever get focus", () => {

@@ -7,6 +7,7 @@ import { isColor } from "../../shared/color";
 import { isFontFamilyId } from "../../shared/fonts";
 import { isHexColor, normalizeLists, normalizeMarks } from "../../shared/richtext";
 import { isStrokeDash } from "../../shared/stroke";
+import { validateTableData } from "../../shared/table";
 import { isWidgetKind, validateWidgetData } from "../../shared/widgets";
 import { redactElementForRole as redactForRole } from "./elementView";
 import { findBoardAccess } from "../db/boards";
@@ -34,6 +35,7 @@ const ELEMENT_KINDS: Record<ElementKind, true> = {
   sticky: true,
   text: true,
   shape: true,
+  table: true,
   arrow: true,
   freehand: true,
   image: true,
@@ -78,6 +80,11 @@ function validateData(data: unknown, field: string): Record<string, unknown> {
 
 /** Widget data is shaped by the kind's own validator so a malformed payload never reaches storage. */
 function validateElementData(kind: ElementKind, data: Record<string, unknown>): void {
+  if (kind === "table") {
+    const problem = validateTableData(data);
+    if (problem !== null) throw new ApiError("validation_error", `invalid table data: ${problem}`);
+    return;
+  }
   if (!isWidgetKind(kind)) return;
   const problem = validateWidgetData(kind, data);
   if (problem !== null) throw new ApiError("validation_error", `invalid ${kind} data: ${problem}`);

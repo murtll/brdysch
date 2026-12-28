@@ -15,6 +15,7 @@ import { ImageView } from "./ImageView";
 import { LockedCover } from "./LockedCover";
 import { ShapeView } from "./ShapeView";
 import { StickyView } from "./StickyView";
+import { TableView } from "./TableView";
 import { TextView } from "./TextView";
 import { VideoView } from "./VideoView";
 
@@ -99,6 +100,8 @@ function renderBody(element: Element, hideText: boolean): ReactElement {
       return <TextView element={element} hideText={hideText} />;
     case "shape":
       return <ShapeView element={element} hideText={hideText} />;
+    case "table":
+      return <TableView element={element} editing={hideText} />;
     case "arrow":
       return <ArrowView element={element} />;
     case "freehand":

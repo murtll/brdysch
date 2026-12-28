@@ -1,5 +1,7 @@
 import type { FastifyInstance } from "fastify";
 import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
+import { createElement } from "../shared/elements";
+import { createTableData } from "../shared/table";
 import type { Board, Element } from "../shared/types";
 import type * as DbModule from "./db/index";
 import { createTestBucket, createTestSchema, dropTestBucket, type TestSchema } from "./db/testHelpers";
@@ -1716,5 +1718,55 @@ describe("server app", () => {
       fetchSpy.mockRestore();
       mutableCfg.cardsServiceUrl = prevCardsUrl;
     }
+  });
+
+  it("creates and validates table elements via batch endpoint", async () => {
+    const teacher = idMock.create("table-teacher@example.com", "Table Teacher");
+    const boardRes = await app.inject({
+      method: "POST",
+      url: "/api/boards",
+      headers: { cookie: teacher.cookie },
+      payload: { title: "Table Board" },
+    });
+    const boardId = boardRes.json().board.id as string;
+
+    const validTable = createElement("table", {
+      id: "table-1",
+      boardId,
+      createdBy: teacher.id,
+      x: 40,
+      y: 80,
+      data: createTableData(3, 4) as unknown as Record<string, unknown>,
+    });
+
+    const createRes = await app.inject({
+      method: "POST",
+      url: `/api/boards/${boardId}/elements/batch`,
+      headers: { cookie: teacher.cookie },
+      payload: { elements: [validTable] },
+    });
+    expect(createRes.statusCode).toBe(201);
+    const created = createRes.json().elements[0];
+    expect(created.kind).toBe("table");
+    expect(created.data.rows).toBe(3);
+    expect(created.data.cols).toBe(4);
+
+    // Reject malformed table payload (mismatched cells vs rows)
+    const badTable = createElement("table", {
+      id: "table-bad",
+      boardId,
+      createdBy: teacher.id,
+      x: 0,
+      y: 0,
+      data: { ...createTableData(2, 2), rows: 5 } as unknown as Record<string, unknown>,
+    });
+    const badRes = await app.inject({
+      method: "POST",
+      url: `/api/boards/${boardId}/elements/batch`,
+      headers: { cookie: teacher.cookie },
+      payload: { elements: [badTable] },
+    });
+    expect(badRes.statusCode).toBe(400);
+    expect(badRes.json().error.code).toBe("validation_error");
   });
 });

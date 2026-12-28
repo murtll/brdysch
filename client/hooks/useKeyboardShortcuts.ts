@@ -3,6 +3,7 @@ import { can } from "@shared/permissions";
 import { readRichText, rebaseRichText, toggleWholeTextStyle, type TextStyle } from "@shared/richtext";
 import { useEffect } from "react";
 import { syncElementsToOsClipboard } from "@/lib/clipboard";
+import { useTableBridge } from "@/elements/tableBridge";
 import { selectSelectedElements, useBoardStore } from "@/store/boardStore";
 import { useUiStore } from "@/store/uiStore";
 
@@ -120,9 +121,19 @@ export function useKeyboardShortcuts(): void {
             selected.kind === "shape" ||
             selected.kind === "sticky" ||
             selected.kind === "text" ||
+            selected.kind === "table" ||
             (selected.kind === "image" && selected.data.url && !isElementPinned(selected))
           ) {
             event.preventDefault();
+            if (selected.kind === "table") {
+              const bridge = useTableBridge.getState();
+              const cell =
+                bridge.activeCell?.elementId === selected.id
+                  ? bridge.activeCell
+                  : { elementId: selected.id, row: 0, col: 0 };
+              bridge.setActiveCell(cell);
+              bridge.setEditingCell(cell);
+            }
             board.setEditing(selected.id);
             return;
           }

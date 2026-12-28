@@ -11,6 +11,7 @@ import {
 } from "./canvas";
 import { colorAlpha } from "./color";
 import { Z_BASE } from "./constants";
+import { createTableData, defaultTableSize } from "./table";
 import { createWidgetData } from "./widgets";
 import type { ApiErrorCode, Element, ElementKind, ElementPatch, ElementVisibility, Id, ShapeElement } from "./types";
 
@@ -18,6 +19,7 @@ export const MIN_SIZE: Record<ElementKind, { w: number; h: number }> = {
   sticky: { w: 60, h: 60 },
   text: { w: 12, h: 8 },
   shape: { w: 20, h: 20 },
+  table: { w: 40, h: 28 },
   arrow: { w: 8, h: 8 },
   freehand: { w: 4, h: 4 },
   image: { w: 40, h: 40 },
@@ -37,6 +39,7 @@ export const DEFAULT_SIZE: Record<ElementKind, { w: number; h: number }> = {
   sticky: { w: 200, h: 200 },
   text: { w: 40, h: 22 },
   shape: { w: 160, h: 160 },
+  table: { w: 360, h: 132 },
   arrow: { w: 8, h: 8 },
   freehand: { w: 4, h: 4 },
   image: { w: 320, h: 240 },
@@ -68,6 +71,8 @@ function defaultData(kind: ElementKind): Element["data"] {
       return { text: "", fontSize: BASE_TEXT_FONT_SIZE, align: "left", color: "#111827", marks: [] };
     case "shape":
       return { shape: "rect", fill: "#ffffff", stroke: "#111827", strokeWidth: 2 };
+    case "table":
+      return createTableData();
     case "arrow":
       return { points: [], stroke: "#111827", strokeWidth: 2, arrowhead: "end" };
     case "freehand":
@@ -115,6 +120,12 @@ function resolveSize(
     const fontSize = numberAt(data["fontSize"]) ?? BASE_TEXT_FONT_SIZE;
     const lineHeight = numberAt(data["lineHeight"]) ?? 1.35;
     return clampSize(kind, w ?? DEFAULT_SIZE.text.w, h ?? Math.ceil(fontSize * lineHeight));
+  }
+  if (kind === "table") {
+    const rows = numberAt(data["rows"]) ?? 3;
+    const cols = numberAt(data["cols"]) ?? 3;
+    const def = defaultTableSize(rows, cols);
+    return clampSize(kind, w ?? def.w, h ?? def.h);
   }
   const fallback = DEFAULT_SIZE[kind];
   return clampSize(kind, w ?? fallback.w, h ?? fallback.h);

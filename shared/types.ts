@@ -135,6 +135,7 @@ export type ElementKind =
   | "sticky"
   | "text"
   | "shape"
+  | "table"
   | "arrow"
   | "freehand"
   | "image"
@@ -203,6 +204,43 @@ export interface TextElement extends ElementBase {
     fontFamily?: FontFamilyId;
   };
 }
+export interface TableCell {
+  text: string;
+  marks?: TextMark[];
+  lists?: TextListItem[];
+  fill?: string;
+  textColor?: string;
+  align?: "left" | "center" | "right";
+  vAlign?: TextVerticalAlign;
+  fontSize?: number;
+  lineHeight?: number;
+  fontFamily?: FontFamilyId;
+}
+
+export interface TableData {
+  rows: number;
+  cols: number;
+  cells: TableCell[][];
+  colWidths: number[];
+  rowHeights: number[];
+  fill: string;
+  fillEnabled?: boolean;
+  borderColor: string;
+  borderEnabled?: boolean;
+  borderWidth: number;
+  textColor?: string;
+  fontSize?: number;
+  lineHeight?: number;
+  align?: "left" | "center" | "right";
+  vAlign?: TextVerticalAlign;
+  fontFamily?: FontFamilyId;
+}
+
+export interface TableElement extends ElementBase {
+  kind: "table";
+  data: TableData;
+}
+
 export interface ShapeElement extends ElementBase {
   kind: "shape";
   data: {
@@ -449,6 +487,7 @@ export type Element =
   | StickyElement
   | TextElement
   | ShapeElement
+  | TableElement
   | ArrowElement
   | FreehandElement
   | ImageElement
