@@ -63,6 +63,7 @@ import {
   readRichText,
   stripColorMarks,
   toggleWholeTextList,
+  wholeTextColor,
   toggleWholeTextStyle,
   type TextListType,
   type TextStyle,
@@ -310,6 +311,7 @@ function TextFormattingControls({
   const vAlign: TextVerticalAlign = supportsBoxAlign ? (element.data.vAlign ?? "middle") : "top";
   const AlignIcon = ALIGN_ITEMS.find((item) => item.value === align)?.icon ?? AlignLeft;
   const baseColor = element.kind === "text" ? element.data.color : (element.data.textColor ?? "#111827");
+  const activeColor = textController ? textController.activeColor : wholeTextColor(rich, baseColor);
 
   const activeStyles: Record<TextStyle, boolean> = textController
     ? {
@@ -463,7 +465,10 @@ function TextFormattingControls({
       >
         <span className="flex flex-col items-center justify-center leading-none">
           <span className="text-[13px] font-bold">A</span>
-          <span className="mt-0.5 h-[3px] w-4 rounded-[1px]" style={{ backgroundColor: baseColor }} />
+          <span
+            className={clsx("mt-0.5 h-[3px] w-4 rounded-[1px]", activeColor === null && "bg-line-strong")}
+            style={activeColor === null ? undefined : { backgroundColor: activeColor }}
+          />
         </span>
       </ToolbarIconButton>
 
@@ -508,7 +513,7 @@ function TextFormattingControls({
         <ColorPalettePanel
           label="Text colour"
           colors={TEXT_COLORS}
-          value={baseColor}
+          value={activeColor ?? ""}
           disabled={disabled}
           onChange={(next, commit) => handleColor(next, commit)}
         />

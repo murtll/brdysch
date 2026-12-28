@@ -125,6 +125,63 @@ function rgbToHex(value: string): string | null {
   return `${rgb}${Math.round(alpha * 255).toString(16).padStart(2, "0")}`;
 }
 
+function selectionColor(root: HTMLElement): string | null {
+  const baseHex = rgbToHex(window.getComputedStyle(root).color);
+  const selection = window.getSelection();
+  if (!selection || selection.rangeCount === 0 || !root.contains(selection.anchorNode)) {
+    return baseHex;
+  }
+  const range = selection.getRangeAt(0);
+  if (range.collapsed) {
+    const anchorEl =
+      range.startContainer instanceof HTMLElement
+        ? range.startContainer
+        : range.startContainer.parentElement;
+    const target = anchorEl && root.contains(anchorEl) ? anchorEl : root;
+    return rgbToHex(window.getComputedStyle(target).color) ?? baseHex;
+  }
+
+  const colors = new Set<string>();
+  const walker = document.createTreeWalker(root, NodeFilter.SHOW_TEXT);
+  let node: Node | null = walker.nextNode();
+  while (node !== null) {
+    const textNode = node as Text;
+    const len = textNode.length;
+    if (len > 0) {
+      let overlaps = true;
+      if (textNode === range.startContainer && range.startOffset >= len) overlaps = false;
+      else if (textNode === range.endContainer && range.endOffset <= 0) overlaps = false;
+      else {
+        try {
+          if (range.comparePoint(textNode, len) === -1 || range.comparePoint(textNode, 0) === 1) {
+            overlaps = false;
+          }
+        } catch {
+          overlaps = false;
+        }
+      }
+      if (overlaps) {
+        const parent = textNode.parentElement;
+        const target = parent && root.contains(parent) ? parent : root;
+        const hex = rgbToHex(window.getComputedStyle(target).color);
+        if (hex) {
+          colors.add(hex);
+          if (colors.size > 1) return null;
+        }
+      }
+    }
+    node = walker.nextNode();
+  }
+  if (colors.size === 1) return [...colors][0]!;
+  if (colors.size > 1) return null;
+  const fallbackEl =
+    range.startContainer instanceof HTMLElement
+      ? range.startContainer
+      : range.startContainer.parentElement;
+  const target = fallbackEl && root.contains(fallbackEl) ? fallbackEl : root;
+  return rgbToHex(window.getComputedStyle(target).color) ?? baseHex;
+}
+
 function hasExplicitSelection(root: HTMLElement): boolean {
   const selection = window.getSelection();
   if (!selection || selection.rangeCount === 0) return false;
@@ -157,14 +214,21 @@ export function TextEditor({ element }: { element: StickyElement | TextElement |
   const rootRef = useRef<HTMLDivElement | null>(null);
   const valueRef = useRef<RichTextValue>(initial);
   const closingRef = useRef(false);
+  const initialBaseColor =
+    element.kind === "text"
+      ? cssColor(element.data.color, "#111827")
+      : cssColor(element.data.textColor ?? "#111827", "#111827");
   const [activeStyles, setActiveStyles] = useState<Partial<Record<TextStyle, boolean>>>({});
   const [activeLists, setActiveLists] = useState<{ bullet?: boolean; ordered?: boolean }>({});
+  const [activeColor, setActiveColor] = useState<string | null>(initialBaseColor);
 
   const refreshActiveStyles = useCallback(() => {
     const root = rootRef.current;
-    if (!root || typeof document.queryCommandState !== "function") return;
+    if (!root) return;
     const selection = window.getSelection();
     if (!selection || selection.rangeCount === 0 || !root.contains(selection.anchorNode)) return;
+    setActiveColor(selectionColor(root));
+    if (typeof document.queryCommandState !== "function") return;
     const anchorEl =
       selection.anchorNode instanceof HTMLElement
         ? selection.anchorNode
@@ -270,7 +334,7 @@ export function TextEditor({ element }: { element: StickyElement | TextElement |
   const selectAllText = () => {
     const root = rootRef.current;
     if (!root) return;
-    root.focus();
+    root.focus({ preventScroll: true });
     const range = document.createRange();
     range.selectNodeContents(root);
     const selection = window.getSelection();
@@ -295,7 +359,7 @@ export function TextEditor({ element }: { element: StickyElement | TextElement |
   useEffect(() => {
     const node = rootRef.current;
     if (!node) return;
-    node.focus();
+    node.focus({ preventScroll: true });
     const range = document.createRange();
     if ((node.textContent ?? "").length === 0 && node.querySelector("li") === null) {
       range.setStart(node, 0);
@@ -332,7 +396,7 @@ export function TextEditor({ element }: { element: StickyElement | TextElement |
   const exec = (command: string, value?: string) => {
     const root = rootRef.current;
     if (!root) return;
-    root.focus();
+    root.focus({ preventScroll: true });
     // Without an explicit selection, apply formatting to the whole text so users don't have to drag-highlight.
     if (!hasExplicitSelection(root) && (root.textContent ?? "").length > 0) {
       selectAllText();
@@ -355,7 +419,7 @@ export function TextEditor({ element }: { element: StickyElement | TextElement |
   const applyList = (type: TextListType) => {
     const root = rootRef.current;
     if (!root) return;
-    root.focus();
+    root.focus({ preventScroll: true });
     document.execCommand(type === "ordered" ? "insertOrderedList" : "insertUnorderedList", false);
     commitChange();
     refreshActiveStyles();
@@ -373,15 +437,16 @@ export function TextEditor({ element }: { element: StickyElement | TextElement |
       elementId: element.id,
       activeStyles,
       activeLists,
+      activeColor,
       onStyle: (style) => styleActionRef.current(style),
       onColor: (color) => colorActionRef.current(color),
       onList: (type) => listActionRef.current(type),
       focusEditor: () => {
-        rootRef.current?.focus();
+        rootRef.current?.focus({ preventScroll: true });
         refreshActiveStyles();
       },
     });
-  }, [element.id, activeStyles, activeLists, refreshActiveStyles]);
+  }, [element.id, activeStyles, activeLists, activeColor, refreshActiveStyles]);
 
   useEffect(() => {
     return () => {
@@ -504,7 +569,7 @@ export function TextEditor({ element }: { element: StickyElement | TextElement |
       onPointerDown={(event) => {
         event.stopPropagation();
         if ((element.kind === "shape" || element.kind === "sticky") && event.target !== rootRef.current) {
-          rootRef.current?.focus();
+          rootRef.current?.focus({ preventScroll: true });
         }
       }}
       onDoubleClick={(event) => event.stopPropagation()}

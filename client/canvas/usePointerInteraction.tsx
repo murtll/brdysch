@@ -1031,6 +1031,7 @@ export function usePointerInteraction(
       if (target instanceof Element && target.closest(INTERACTIVE_SELECTOR)) return;
 
       const boardBeforeBlur = useBoardStore.getState();
+      const prevEditingId = boardBeforeBlur.editingId;
       const clickedElementId = target instanceof Element
         ? (target.closest<HTMLElement>("[data-element-id]")?.dataset["elementId"] ?? null)
         : null;
@@ -1050,7 +1051,6 @@ export function usePointerInteraction(
         boardBeforeBlur.editingId === clickedElementId &&
         boardBeforeBlur.elements[clickedElementId]?.kind === "table" &&
         clickedCell !== null;
-
       // preventDefault below stops the browser from moving focus, so an editor/input that is still
       // focused would never blur and commit; blur it explicitly before handling the click.
       const active = document.activeElement;
@@ -1128,6 +1128,21 @@ export function usePointerInteraction(
       }
 
       if (board.editingId !== null) board.setEditing(null);
+      const prevEditing = prevEditingId ? board.elements[prevEditingId] : undefined;
+      if (
+        prevEditing &&
+        !prevEditing.deleted &&
+        (prevEditing.kind === "text" || prevEditing.kind === "sticky" || prevEditing.kind === "shape") &&
+        editable &&
+        !event.shiftKey &&
+        !isElementPinned(prevEditing) &&
+        !isElementLockedForAll(prevEditing) &&
+        (!isElementLocked(prevEditing) || can(board.role, "element:lock"))
+      ) {
+        board.setSelection([prevEditing.id]);
+        startMove(world, screen, null, () => useBoardStore.getState().clearSelection());
+        return;
+      }
       if (!event.shiftKey) board.clearSelection();
       startMarquee(world, event.shiftKey);
     },

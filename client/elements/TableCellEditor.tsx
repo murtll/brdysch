@@ -33,6 +33,7 @@ import {
   insertCleanRichHtml,
   readDomRichText,
   runsToChildren,
+  selectionColor,
 } from "./richTextDom";
 import { useTableBridge } from "./tableBridge";
 import { useTextEditorBridge } from "./textEditorBridge";
@@ -122,15 +123,19 @@ export function TableCellEditor({
   const valueRef = useRef<RichTextValue>(initial);
   const closingRef = useRef(false);
   const switchingRef = useRef(false);
+  const initialStyle = tableCellEffectiveStyle(element.data, cell);
   const [activeStyles, setActiveStyles] = useState<Partial<Record<TextStyle, boolean>>>({});
   const [activeLists, setActiveLists] = useState<{ bullet?: boolean; ordered?: boolean }>({});
+  const [activeColor, setActiveColor] = useState<string | null>(cssColor(initialStyle.textColor, "#111827"));
   const k = useViewportStore((s) => s.k);
 
   const refreshActiveStyles = useCallback(() => {
     const root = rootRef.current;
-    if (!root || typeof document.queryCommandState !== "function") return;
+    if (!root) return;
     const selection = window.getSelection();
     if (!selection || selection.rangeCount === 0 || !root.contains(selection.anchorNode)) return;
+    setActiveColor(selectionColor(root));
+    if (typeof document.queryCommandState !== "function") return;
     const anchorEl =
       selection.anchorNode instanceof HTMLElement
         ? selection.anchorNode
@@ -240,7 +245,7 @@ export function TableCellEditor({
   useEffect(() => {
     const node = rootRef.current;
     if (!node) return;
-    node.focus();
+    node.focus({ preventScroll: true });
     const range = document.createRange();
     if ((node.textContent ?? "").length === 0 && node.querySelector("li") === null) {
       range.setStart(node, 0);
@@ -269,7 +274,7 @@ export function TableCellEditor({
   const selectAllText = () => {
     const root = rootRef.current;
     if (!root) return;
-    root.focus();
+    root.focus({ preventScroll: true });
     const range = document.createRange();
     range.selectNodeContents(root);
     const selection = window.getSelection();
@@ -281,7 +286,7 @@ export function TableCellEditor({
   const exec = (command: string, value?: string) => {
     const root = rootRef.current;
     if (!root) return;
-    root.focus();
+    root.focus({ preventScroll: true });
     if (!hasExplicitDomSelection(root) && (root.textContent ?? "").length > 0) {
       selectAllText();
     }
@@ -301,7 +306,7 @@ export function TableCellEditor({
   const applyList = (type: TextListType) => {
     const root = rootRef.current;
     if (!root) return;
-    root.focus();
+    root.focus({ preventScroll: true });
     document.execCommand(type === "ordered" ? "insertOrderedList" : "insertUnorderedList", false);
     commitChange();
     refreshActiveStyles();
@@ -319,15 +324,16 @@ export function TableCellEditor({
       elementId: element.id,
       activeStyles,
       activeLists,
+      activeColor,
       onStyle: (style) => styleActionRef.current(style),
       onColor: (color) => colorActionRef.current(color),
       onList: (type) => listActionRef.current(type),
       focusEditor: () => {
-        rootRef.current?.focus();
+        rootRef.current?.focus({ preventScroll: true });
         refreshActiveStyles();
       },
     });
-  }, [element.id, activeStyles, activeLists, refreshActiveStyles]);
+  }, [element.id, activeStyles, activeLists, activeColor, refreshActiveStyles]);
 
   useEffect(() => {
     return () => {
@@ -366,7 +372,7 @@ export function TableCellEditor({
       }}
       onPointerDown={(event) => {
         event.stopPropagation();
-        if (event.target !== rootRef.current) rootRef.current?.focus();
+        if (event.target !== rootRef.current) rootRef.current?.focus({ preventScroll: true });
       }}
       onDoubleClick={(event) => event.stopPropagation()}
     >

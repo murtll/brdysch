@@ -21,6 +21,7 @@ import {
   stripColorMarks,
   toggleWholeTextList,
   toggleWholeTextStyle,
+  wholeTextColor,
   type TextListType,
   type TextStyle,
 } from "@shared/richtext";
@@ -162,6 +163,11 @@ export function TableControls({
   const cellObj = activeCell ? element.data.cells[activeCell.row]?.[activeCell.col] : undefined;
   const effective = tableCellEffectiveStyle(element.data, cellObj);
   const familyLabel = FONT_FAMILIES.find((f) => f.id === effective.fontFamily)?.label ?? "Inter";
+  const activeColor = textController
+    ? textController.activeColor
+    : activeCell
+      ? wholeTextColor(readRichText({ text: cellObj?.text ?? "", marks: cellObj?.marks, lists: cellObj?.lists }), effective.textColor)
+      : effective.textColor;
   const roundedFontSize = Math.round(effective.fontSize);
   const roundedLineHeight = Math.round(effective.lineHeight * 100) / 100;
 
@@ -497,7 +503,10 @@ export function TableControls({
       >
         <span className="flex flex-col items-center justify-center leading-none">
           <span className="text-[13px] font-bold">A</span>
-          <span className="mt-0.5 h-[3px] w-4 rounded-[1px]" style={{ backgroundColor: effective.textColor }} />
+          <span
+            className={clsx("mt-0.5 h-[3px] w-4 rounded-[1px]", activeColor === null && "bg-line-strong")}
+            style={activeColor === null ? undefined : { backgroundColor: activeColor }}
+          />
         </span>
       </ToolbarIconButton>
 
@@ -718,7 +727,7 @@ export function TableControls({
         <ColorPalettePanel
           label="Text colour"
           colors={TEXT_COLORS}
-          value={effective.textColor}
+          value={activeColor ?? ""}
           disabled={disabled}
           onChange={(next, commit) => handleTextColor(next, commit)}
         />

@@ -145,3 +145,60 @@ export function insertCleanRichHtml(html: string, plainFallback: string): void {
     selection.addRange(range);
   }
 }
+
+export function selectionColor(root: HTMLElement): string | null {
+  const baseHex = rgbToHex(window.getComputedStyle(root).color);
+  const selection = window.getSelection();
+  if (!selection || selection.rangeCount === 0 || !root.contains(selection.anchorNode)) {
+    return baseHex;
+  }
+  const range = selection.getRangeAt(0);
+  if (range.collapsed) {
+    const anchorEl =
+      range.startContainer instanceof HTMLElement
+        ? range.startContainer
+        : range.startContainer.parentElement;
+    const target = anchorEl && root.contains(anchorEl) ? anchorEl : root;
+    return rgbToHex(window.getComputedStyle(target).color) ?? baseHex;
+  }
+
+  const colors = new Set<string>();
+  const walker = document.createTreeWalker(root, NodeFilter.SHOW_TEXT);
+  let node: Node | null = walker.nextNode();
+  while (node !== null) {
+    const textNode = node as Text;
+    const len = textNode.length;
+    if (len > 0) {
+      let overlaps = true;
+      if (textNode === range.startContainer && range.startOffset >= len) overlaps = false;
+      else if (textNode === range.endContainer && range.endOffset <= 0) overlaps = false;
+      else {
+        try {
+          if (range.comparePoint(textNode, len) === -1 || range.comparePoint(textNode, 0) === 1) {
+            overlaps = false;
+          }
+        } catch {
+          overlaps = false;
+        }
+      }
+      if (overlaps) {
+        const parent = textNode.parentElement;
+        const target = parent && root.contains(parent) ? parent : root;
+        const hex = rgbToHex(window.getComputedStyle(target).color);
+        if (hex) {
+          colors.add(hex);
+          if (colors.size > 1) return null;
+        }
+      }
+    }
+    node = walker.nextNode();
+  }
+  if (colors.size === 1) return [...colors][0]!;
+  if (colors.size > 1) return null;
+  const fallbackEl =
+    range.startContainer instanceof HTMLElement
+      ? range.startContainer
+      : range.startContainer.parentElement;
+  const target = fallbackEl && root.contains(fallbackEl) ? fallbackEl : root;
+  return rgbToHex(window.getComputedStyle(target).color) ?? baseHex;
+}
