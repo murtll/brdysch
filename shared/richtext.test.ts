@@ -16,6 +16,8 @@ import {
   stripColorMarks,
   toggleWholeTextList,
   toggleWholeTextStyle,
+  trimRichText,
+  wholeTextColor,
 } from "./richtext";
 
 describe("parseRuns", () => {
@@ -114,6 +116,27 @@ describe("whole-text formatting helpers", () => {
     const stripped = stripColorMarks(value);
     expect(stripped).toEqual([{ start: 0, end: 5, bold: true }]);
   });
+
+  it("reports a single shared color or null when runs carry mixed colors", () => {
+    expect(
+      wholeTextColor(
+        { text: "hello", marks: [{ start: 0, end: 5, color: "#7C3AED" }] },
+        "#111827",
+      ),
+    ).toBe("#7c3aed");
+    expect(
+      wholeTextColor(
+        { text: "hello world", marks: [{ start: 0, end: 5, color: "#7c3aed" }] },
+        "#111827",
+      ),
+    ).toBeNull();
+    expect(
+      wholeTextColor(
+        { text: "hello", marks: [{ start: 0, end: 5, bold: true }] },
+        "#111827",
+      ),
+    ).toBe("#111827");
+  });
 });
 
 
@@ -140,6 +163,36 @@ describe("serializeEditable", () => {
     expect(serializeEditable([el("DIV", [text("a")]), el("DIV", [el("BR")]), el("DIV", [text("b")])]).text).toBe(
       "a\n\nb",
     );
+  });
+
+  it("does not double empty lines when browsers wrap the caret <br> inside inline elements", () => {
+    const italic = { ...plain, italic: true };
+    expect(
+      serializeEditable([
+        el("DIV", [text("Describe", italic)]),
+        el("DIV", [el("SPAN", [el("BR")])]),
+        el("DIV", [text("Choose", italic)]),
+      ]).text,
+    ).toBe("Describe\n\nChoose");
+
+    expect(
+      serializeEditable([
+        el("DIV", [el("I", [el("B", [el("BR")])])]),
+      ]).text,
+    ).toBe("");
+
+    expect(
+      serializeEditable([
+        el("DIV", [el("SPAN", [text("hello", italic), el("BR")])]),
+        el("DIV", [text("world", italic)]),
+      ]).text,
+    ).toBe("hello\nworld");
+
+    expect(
+      serializeEditable([
+        el("DIV", [el("SPAN", [el("BR")]), el("SPAN", [el("BR")])]),
+      ]).text,
+    ).toBe("\n");
   });
 
   it("keeps inline styles as marks across blocks", () => {
@@ -329,5 +382,38 @@ describe("clipboard HTML parsing and clean insert HTML", () => {
     expect(html).not.toContain("font-family");
     expect(html).toContain("<span data-run style=\"font-weight:700\">Bold</span>");
     expect(html).toContain("<ol><li>Item 1</li></ol>");
+  });
+});
+
+describe("trimRichText and trimmed clipboardRichText", () => {
+  it("trims leading and trailing whitespace while shifting marks and list line indices", () => {
+    const trimmed = trimRichText({
+      text: "  \n  hello world  \n ",
+      marks: [
+        { start: 0, end: 2, bold: true },
+        { start: 5, end: 10, italic: true, color: "#dc2626" },
+        { start: 11, end: 18, underline: true },
+      ],
+      lists: [{ line: 1, type: "bullet" }],
+    });
+    expect(trimmed).toEqual({
+      text: "hello world",
+      marks: [
+        { start: 0, end: 5, italic: true, color: "#dc2626" },
+        { start: 6, end: 11, underline: true },
+      ],
+      lists: [{ line: 0, type: "bullet" }],
+    });
+  });
+
+  it("trims clipboard HTML and plain text on paste", () => {
+    expect(clipboardRichText("", "  hello world\r\n  ")).toEqual({
+      text: "hello world",
+      marks: [],
+    });
+    expect(clipboardRichText("<p>  <b>Bold</b> text  </p>", "  Bold text  ")).toEqual({
+      text: "Bold text",
+      marks: [{ start: 0, end: 4, bold: true }],
+    });
   });
 });

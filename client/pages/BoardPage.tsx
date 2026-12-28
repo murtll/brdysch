@@ -104,7 +104,7 @@ export function BoardPage() {
   if (status !== "ready") return <FullPageSpinner label="Loading board" />;
 
   return (
-    <div className="relative flex h-full flex-col overflow-hidden bg-canvas">
+    <div className="relative flex h-full flex-col overflow-clip bg-canvas">
       <TopBar />
 
       {connection === "online" ? null : (

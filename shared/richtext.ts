@@ -165,6 +165,48 @@ export function stripColorMarks(value: RichTextValue): TextMark[] {
   return runsToMarks(runs);
 }
 
+/**
+ * Returns the single effective colour when every run shares it, or `null` when runs carry
+ * different colours.
+ */
+export function wholeTextColor(value: RichTextValue, baseColor: string): string | null {
+  const normalizedBase = normalizeColor(baseColor);
+  if (value.text.length === 0) return normalizedBase || null;
+  const runs = parseRuns(value.text, value.marks);
+  if (runs.length === 0) return normalizedBase || null;
+  const first = runs[0]!.color ?? normalizedBase;
+  for (let i = 1; i < runs.length; i += 1) {
+    if ((runs[i]!.color ?? normalizedBase) !== first) return null;
+  }
+  return first || null;
+}
+
+/** Trims leading and trailing whitespace while shifting marks and list line indices. */
+export function trimRichText(value: RichTextValue): RichTextValue {
+  const raw = value.text;
+  const trimmed = raw.trim();
+  if (trimmed.length === 0) return { text: "", marks: [] };
+  const leading = raw.length - raw.trimStart().length;
+  if (leading === 0 && trimmed.length === raw.length) {
+    const marks = normalizeMarks(raw, value.marks);
+    const lists = normalizeLists(raw, value.lists);
+    return lists.length > 0 ? { text: raw, marks, lists } : { text: raw, marks };
+  }
+  const marks: TextMark[] = [];
+  for (const mark of normalizeMarks(raw, value.marks)) {
+    const start = Math.max(0, mark.start - leading);
+    const end = Math.min(trimmed.length, mark.end - leading);
+    if (end > start) marks.push({ ...mark, start, end });
+  }
+  const droppedLeadingLines = raw.slice(0, leading).split("\n").length - 1;
+  const shiftedLists = normalizeLists(raw, value.lists).map((item) => ({
+    line: item.line - droppedLeadingLines,
+    type: item.type,
+  }));
+  const lists = normalizeLists(trimmed, shiftedLists);
+  return lists.length > 0 ? { text: trimmed, marks, lists } : { text: trimmed, marks };
+}
+
 /** Clamps list entries to valid line indices and deduplicates by line. */
 export function normalizeLists(text: string, lists: unknown): TextListItem[] {
   if (!Array.isArray(lists)) return [];
@@ -580,10 +622,47 @@ function isBlockNode(node: EditableNode): boolean {
   return node.type === "element" && BLOCK_TAGS.has(node.tag.toUpperCase());
 }
 
-/** A trailing <br> is the browser's caret filler for an empty line, not a line break of its own. */
+function hasAnyContent(nodes: readonly EditableNode[]): boolean {
+  for (const node of nodes) {
+    if (node.type === "text") {
+      if (node.text.length > 0) return true;
+      continue;
+    }
+    if (isBreakNode(node) || isBlockNode(node)) return true;
+    if (hasAnyContent(node.children)) return true;
+  }
+  return false;
+}
+
+function stripTrailingBreak(nodes: readonly EditableNode[]): { nodes: EditableNode[]; stripped: boolean } {
+  for (let i = nodes.length - 1; i >= 0; i -= 1) {
+    const node = nodes[i]!;
+    if (node.type === "text") {
+      if (node.text.length === 0) continue;
+      return { nodes: [...nodes], stripped: false };
+    }
+    if (isBreakNode(node)) {
+      return { nodes: [...nodes.slice(0, i), ...nodes.slice(i + 1)], stripped: true };
+    }
+    if (isBlockNode(node)) {
+      return { nodes: [...nodes], stripped: false };
+    }
+    const inner = stripTrailingBreak(node.children);
+    if (inner.stripped) {
+      const copy = [...nodes];
+      copy[i] = { ...node, children: inner.nodes };
+      return { nodes: copy, stripped: true };
+    }
+    if (hasAnyContent(node.children)) {
+      return { nodes: [...nodes], stripped: false };
+    }
+  }
+  return { nodes: [...nodes], stripped: false };
+}
+
+/** A trailing <br> (even wrapped in inline elements like <span><br></span>) is the browser's caret filler. */
 function withoutTrailingBreak(nodes: readonly EditableNode[]): EditableNode[] {
-  const last = nodes[nodes.length - 1];
-  return last !== undefined && isBreakNode(last) ? nodes.slice(0, -1) : [...nodes];
+  return stripTrailingBreak(nodes).nodes;
 }
 
 interface EditablePiece {
@@ -976,14 +1055,14 @@ export function parseClipboardHtml(rawHtml: string): RichTextValue {
   return serializeEditable(normalizeParsedHtmlNodes(root.children, true));
 }
 
-/** Converts clipboard HTML + plain text into normalized RichTextValue (falling back to plain text). */
+/** Converts clipboard HTML + plain text into trimmed, normalized RichTextValue (falling back to plain text). */
 export function clipboardRichText(html: string, plainText: string): RichTextValue {
   const normalizedPlain = plainText.replace(/\r\n?/g, "\n");
   if (html.trim().length > 0) {
-    const parsed = parseClipboardHtml(html);
+    const parsed = trimRichText(parseClipboardHtml(html));
     if (parsed.text.length > 0) return parsed;
   }
-  return { text: normalizedPlain, marks: [] };
+  return trimRichText({ text: normalizedPlain, marks: [] });
 }
 
 function escapeHtml(text: string): string {

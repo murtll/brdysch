@@ -355,7 +355,8 @@ export function ColorPalettePanel({
     onChange(color, true);
     remember(color);
   };
-  const opaque = value.length === 9 ? value.slice(0, 7) : value;
+  const normalizedValue = normalizeColor(value);
+  const opaque = (normalizedValue.length >= 7 ? normalizedValue.slice(0, 7) : "") || "#000000";
 
   return (
     <div className="flex flex-col gap-2">

@@ -6,6 +6,8 @@ export interface TextEditorController {
   elementId: Id;
   activeStyles: Partial<Record<TextStyle, boolean>>;
   activeLists: { bullet?: boolean; ordered?: boolean };
+  /** Single normalized hex colour of the current selection/caret, or null when mixed. */
+  activeColor: string | null;
   onStyle: (style: TextStyle) => void;
   onColor: (color: string) => void;
   onList: (type: TextListType) => void;

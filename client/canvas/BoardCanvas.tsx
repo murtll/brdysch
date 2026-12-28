@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useRef, useState, type PointerEvent as ReactPointerEvent } from "react";
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type PointerEvent as ReactPointerEvent } from "react";
 import { patternStyle } from "@shared/background";
 import { screenToWorld, worldToScreen, type Rect, type Vec2, type Viewport } from "@shared/canvas";
 import { CURSOR_THROTTLE_MS } from "@shared/constants";
@@ -42,6 +42,8 @@ export function BoardCanvas() {
   const ty = useViewportStore((state) => state.ty);
   const k = useViewportStore((state) => state.k);
   const tool = useUiStore((state) => state.tool);
+  const sidebarPosition = useUiStore((state) => state.sidebarPosition);
+  const connection = useBoardStore((state) => state.connection);
   const background = useBoardStore((state) => state.board?.background);
   const theme = useThemeStore((state) => state.theme);
   const guideLines = useGuidesStore((state) => state.lines);
@@ -73,25 +75,41 @@ export function BoardCanvas() {
     { last: 0, timer: null, pending: null },
   );
 
+  const measureSurface = useCallback(() => {
+    const el = surfaceRef.current;
+    if (!el) return;
+    const rect = el.getBoundingClientRect();
+    setSurface({ x: rect.left, y: rect.top, w: rect.width, h: rect.height });
+    setSurfaceSize((prev) => (prev.w === rect.width && prev.h === rect.height ? prev : { w: rect.width, h: rect.height }));
+  }, []);
+
   // The canvas is inset by the chrome, so the viewport store measures this element, not the window.
   useEffect(() => {
     const el = surfaceRef.current;
     if (!el) return;
-    const measure = () => {
-      const rect = el.getBoundingClientRect();
-      setSurface({ x: rect.left, y: rect.top, w: rect.width, h: rect.height });
-      setSurfaceSize((prev) => (prev.w === rect.width && prev.h === rect.height ? prev : { w: rect.width, h: rect.height }));
-    };
-    measure();
-    const observer = typeof ResizeObserver === "undefined" ? null : new ResizeObserver(measure);
+    measureSurface();
+    const observer = typeof ResizeObserver === "undefined" ? null : new ResizeObserver(measureSurface);
     observer?.observe(el);
-    window.addEventListener("resize", measure);
+    window.addEventListener("resize", measureSurface);
+    window.addEventListener("scroll", measureSurface, { passive: true });
+    const vv = window.visualViewport;
+    vv?.addEventListener("resize", measureSurface);
+    vv?.addEventListener("scroll", measureSurface);
     return () => {
       observer?.disconnect();
-      window.removeEventListener("resize", measure);
+      window.removeEventListener("resize", measureSurface);
+      window.removeEventListener("scroll", measureSurface);
+      vv?.removeEventListener("resize", measureSurface);
+      vv?.removeEventListener("scroll", measureSurface);
       setSurface(null);
     };
-  }, []);
+  }, [measureSurface]);
+
+  // Moving the toolbar between opposite edges (left<->right or top<->bottom) shifts rect.left/top
+  // without changing surface width or height, so ResizeObserver alone would miss it.
+  useLayoutEffect(() => {
+    measureSurface();
+  }, [sidebarPosition, connection, measureSurface]);
 
   useEffect(() => {
     return () => {
@@ -174,7 +192,11 @@ export function BoardCanvas() {
   return (
     <div
       ref={surfaceRef}
-      className="absolute inset-0 overflow-hidden bg-canvas select-none"
+      className="absolute inset-0 overflow-clip bg-canvas select-none"
+      onScroll={(event) => {
+        if (event.currentTarget.scrollLeft !== 0) event.currentTarget.scrollLeft = 0;
+        if (event.currentTarget.scrollTop !== 0) event.currentTarget.scrollTop = 0;
+      }}
       style={{
         cursor,
         touchAction: "none",

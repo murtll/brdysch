@@ -65,4 +65,22 @@ describe("preparePastedTextElement", () => {
     expect(prepared!.size.w).toBeLessThan(600);
     expect(prepared!.data["nowrap"]).toBeUndefined();
   });
+
+  it("trims leading and trailing whitespace and newlines on pasted text", () => {
+    const prepared = preparePastedTextElement({
+      html: "<p>  <b>Trimmed</b> line  </p>",
+      plainText: "  Trimmed line  \n",
+      world: { x: 100, y: 100 },
+      viewportWidthPx: 1200,
+      zoom: 1,
+      measure,
+    });
+
+    expect(prepared).not.toBeNull();
+    expect(prepared!.data).toEqual({
+      text: "Trimmed line",
+      fontSize: 16,
+      marks: [{ start: 0, end: 7, bold: true }],
+    });
+  });
 });

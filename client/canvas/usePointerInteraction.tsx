@@ -323,7 +323,7 @@ export function usePointerInteraction(
   );
 
   const startMove = useCallback(
-    (startWorld: Vec2, startScreen: Vec2, clickTarget: Id | null) => {
+    (startWorld: Vec2, startScreen: Vec2, clickTarget: Id | null, onClickNoMove?: () => void) => {
       const board = useBoardStore.getState();
       const canLock = can(board.role, "element:lock");
       const origin = board.selectedIds
@@ -452,6 +452,7 @@ export function usePointerInteraction(
             setGestureIds([]);
             useGuidesStore.getState().clear();
             if (clickTarget) useBoardStore.getState().setEditing(clickTarget);
+            onClickNoMove?.();
             return;
           }
           cancelFrames();
@@ -1028,6 +1029,7 @@ export function usePointerInteraction(
       const target = event.target;
       if (target instanceof Element && target.closest(INTERACTIVE_SELECTOR)) return;
 
+      const prevEditingId = useBoardStore.getState().editingId;
       // preventDefault below stops the browser from moving focus, so an editor/input that is still
       // focused would never blur and commit; blur it explicitly before handling the click.
       const active = document.activeElement;
@@ -1084,6 +1086,21 @@ export function usePointerInteraction(
       }
 
       if (board.editingId !== null) board.setEditing(null);
+      const prevEditing = prevEditingId ? board.elements[prevEditingId] : undefined;
+      if (
+        prevEditing &&
+        !prevEditing.deleted &&
+        (prevEditing.kind === "text" || prevEditing.kind === "sticky" || prevEditing.kind === "shape") &&
+        editable &&
+        !event.shiftKey &&
+        !isElementPinned(prevEditing) &&
+        !isElementLockedForAll(prevEditing) &&
+        (!isElementLocked(prevEditing) || can(board.role, "element:lock"))
+      ) {
+        board.setSelection([prevEditing.id]);
+        startMove(world, screen, null, () => useBoardStore.getState().clearSelection());
+        return;
+      }
       if (!event.shiftKey) board.clearSelection();
       startMarquee(world, event.shiftKey);
     },
