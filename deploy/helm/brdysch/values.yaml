@@ -39,6 +39,8 @@ server:
   # External brdysch-id service: auth, sessions, profiles and avatars live there.
   idServiceUrl: http://brdysch-id-server.brdysch-id.svc.cluster.local:3000
   idPublicUrl: https://id.brdysch.online
+  officePublicUrl: https://office.brdysch.online
+  cardsPublicUrl: https://cards.brdysch.online
   # Extra env vars (for example object storage settings from the S3 branch).
   extraEnv: []
   # extraEnv:

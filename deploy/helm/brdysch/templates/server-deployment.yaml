@@ -63,6 +63,10 @@ spec:
               value: {{ .Values.server.idServiceUrl | quote }}
             - name: ID_PUBLIC_URL
               value: {{ .Values.server.idPublicUrl | quote }}
+            - name: OFFICE_PUBLIC_URL
+              value: {{ .Values.server.officePublicUrl | quote }}
+            - name: CARDS_PUBLIC_URL
+              value: {{ .Values.server.cardsPublicUrl | quote }}
             - name: TSX_DISABLE_CACHE
               value: "1"
             {{- if .Values.server.redis.url }}

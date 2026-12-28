@@ -7,6 +7,8 @@ import { fetchConfig, fetchMe, logout as logoutRequest } from "@/api/auth";
 export interface AuthStore {
   user: UserPublic | null;
   idUrl: string;
+  officeUrl: string;
+  cardsUrl: string;
   status: "unknown" | "authenticated" | "anonymous";
   me(): Promise<void>;
   logout(): Promise<void>;
@@ -16,6 +18,8 @@ export interface AuthStore {
 export const useAuthStore = create<AuthStore>((set) => ({
   user: null,
   idUrl: "",
+  officeUrl: "",
+  cardsUrl: "",
   status: "unknown",
   setUser: (user) => {
     useUiStore.getState().setSidebarPosition(user.sidebarPosition);
@@ -27,10 +31,22 @@ export const useAuthStore = create<AuthStore>((set) => ({
       const res = await fetchMe();
       useUiStore.getState().setSidebarPosition(res.user.sidebarPosition);
       useThemeStore.getState().setTheme(res.user.theme);
-      set({ user: res.user, idUrl: res.idUrl, status: "authenticated" });
+      set({
+        user: res.user,
+        idUrl: res.idUrl,
+        officeUrl: res.officeUrl,
+        cardsUrl: res.cardsUrl,
+        status: "authenticated",
+      });
     } catch {
-      const cfg = await fetchConfig().catch(() => ({ idUrl: "" }));
-      set({ user: null, idUrl: cfg.idUrl, status: "anonymous" });
+      const cfg = await fetchConfig().catch(() => ({ idUrl: "", officeUrl: "", cardsUrl: "" }));
+      set({
+        user: null,
+        idUrl: cfg.idUrl,
+        officeUrl: cfg.officeUrl,
+        cardsUrl: cfg.cardsUrl,
+        status: "anonymous",
+      });
     }
   },
   logout: async () => {

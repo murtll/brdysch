@@ -4,7 +4,7 @@ import { useCallback, useEffect, useState } from "react";
 import { Link, useNavigate } from "react-router-dom";
 import { listBoards, createBoard } from "@/api/boards";
 import { describeApiError } from "@/api/client";
-import { Avatar } from "@/components/Avatar";
+import { AccountMenu } from "@/components/AccountMenu";
 import { Brand } from "@/components/Brand";
 import { Button } from "@/components/Button";
 import { ConfirmDialog } from "@/components/ConfirmDialog";
@@ -31,7 +31,6 @@ const ROLE_BADGE: Record<BoardSummary["role"], string> = {
 };
 
 export function BoardsPage() {
-  const user = useAuthStore((s) => s.user);
   const idUrl = useAuthStore((s) => s.idUrl);
   const logout = useAuthStore((s) => s.logout);
   const navigate = useNavigate();
@@ -128,16 +127,7 @@ export function BoardsPage() {
             <h1 className="text-[15px] font-semibold text-ink">Your boards</h1>
           </div>
           <div className="flex items-center gap-3">
-            {user ? (
-              <a
-                href={idUrl ? `${idUrl}/account?back=${encodeURIComponent(window.location.href)}` : "#"}
-                className="flex items-center gap-2 rounded-sm px-1.5 py-1 text-[13px] text-ink-soft hover:bg-surface-muted"
-                title="Brdysch ID account settings"
-              >
-                <Avatar name={user.name} src={user.avatarUrl} colorKey={user.id} size="sm" />
-                {user.name}
-              </a>
-            ) : null}
+            <AccountMenu variant="user" />
             <Button variant="ghost" size="sm" icon={<LogOut size={14} />} onClick={signOut}>
               Sign out
             </Button>

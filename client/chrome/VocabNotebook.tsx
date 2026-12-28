@@ -1,5 +1,5 @@
 import { clsx } from "clsx";
-import { BookOpen, Check, Pencil, Plus, SlidersHorizontal, Trash2, X } from "lucide-react";
+import { BookOpen, Check, Pencil, Plus, SlidersHorizontal, SquareArrowOutUpRight, Trash2, X } from "lucide-react";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 
@@ -287,6 +287,7 @@ export function VocabNotebook() {
   const board = useBoardStore((s) => s.board);
   const role = useBoardStore((s) => s.role);
   const currentUser = useAuthStore((s) => s.user);
+  const cardsUrl = useAuthStore((s) => s.cardsUrl);
 
   const panelRef = useRef<HTMLDivElement>(null);
   const [rect, setRect] = useState<RectState>(loadInitialRect);
@@ -485,7 +486,7 @@ export function VocabNotebook() {
   };
 
   const startDrag = (event: React.PointerEvent) => {
-    if ((event.target as HTMLElement).closest("button,input,select")) return;
+    if ((event.target as HTMLElement).closest("button,a,input,select")) return;
     event.preventDefault();
     setFocused(true);
     const startX = event.clientX;
@@ -549,19 +550,36 @@ export function VocabNotebook() {
       {/* Draggable Header */}
       <header
         onPointerDown={startDrag}
-        className="flex shrink-0 cursor-grab items-center gap-2 border-b border-line bg-surface-sunken px-3 py-2 select-none active:cursor-grabbing"
+        className="flex shrink-0 cursor-grab items-start justify-between gap-2 border-b border-line bg-surface-sunken px-3 py-2 select-none active:cursor-grabbing"
       >
-        <BookOpen className="h-4 w-4 shrink-0 text-ink-soft" aria-hidden />
-        <span className="text-[13px] font-semibold text-ink">Notebook</span>
-        <span
-          className={clsx(
-            "rounded px-1.5 py-0.5 text-[10px] font-medium",
-            isTeacher ? "bg-accent-soft text-accent-ink" : "bg-surface-muted text-ink-muted",
-          )}
-        >
-          {isTeacher ? "Shared deck" : "Personal"}
-        </span>
-        <div className="ml-auto flex items-center gap-1">
+        <div className="flex min-w-0 items-start gap-2">
+          <BookOpen className="mt-0.5 h-4 w-4 shrink-0 text-ink-soft" aria-hidden />
+          <div className="flex min-w-0 flex-col">
+            <div className="flex items-center gap-2">
+              <span className="text-[13px] font-semibold leading-tight text-ink">Notebook</span>
+              <span
+                className={clsx(
+                  "rounded px-1.5 py-0.5 text-[10px] font-medium",
+                  isTeacher ? "bg-accent-soft text-accent-ink" : "bg-surface-muted text-ink-muted",
+                )}
+              >
+                {isTeacher ? "Shared deck" : "Personal"}
+              </span>
+            </div>
+            <a
+              href={cardsUrl || "https://cards.brdysch.online"}
+              target="_blank"
+              rel="noopener noreferrer"
+              className="mt-0.5 inline-flex w-fit items-center gap-1 text-[11px] leading-tight text-ink-muted hover:text-ink hover:underline"
+            >
+              <SquareArrowOutUpRight className="h-3 w-3 shrink-0" aria-hidden />
+              <span>
+                Open in <strong className="font-bold text-ink">Cards</strong>
+              </span>
+            </a>
+          </div>
+        </div>
+        <div className="flex shrink-0 items-center gap-1">
           {active ? (
             <button
               type="button"

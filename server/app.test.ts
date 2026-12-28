@@ -161,7 +161,11 @@ describe("server app", () => {
     state.ownerId = owner.id;
     const cfg = await app.inject({ method: "GET", url: "/api/config" });
     expect(cfg.statusCode).toBe(200);
-    expect(typeof cfg.json().idUrl).toBe("string");
+    expect(cfg.json()).toMatchObject({
+      idUrl: expect.any(String),
+      officeUrl: expect.any(String),
+      cardsUrl: expect.any(String),
+    });
   });
 
   it("guards /auth/me behind the session cookie", async () => {
@@ -175,7 +179,12 @@ describe("server app", () => {
       headers: { cookie: state.ownerCookie },
     });
     expect(authenticated.statusCode).toBe(200);
-    expect((authenticated.json() as { user: { email: string } }).user.email).toBe("teacher@example.com");
+    expect(authenticated.json()).toMatchObject({
+      user: { email: "teacher@example.com" },
+      idUrl: expect.any(String),
+      officeUrl: expect.any(String),
+      cardsUrl: expect.any(String),
+    });
   });
 
   it("forwards Set-Cookie when brdysch-id renews a sliding session", async () => {

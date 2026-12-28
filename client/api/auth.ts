@@ -1,12 +1,18 @@
 import type { UserPublic } from "@shared/types";
 import { api } from "./client";
 
-export async function fetchConfig(): Promise<{ idUrl: string }> {
-  return api.get<{ idUrl: string }>("/config");
+export interface AuthConfig {
+  idUrl: string;
+  officeUrl: string;
+  cardsUrl: string;
 }
 
-export async function fetchMe(): Promise<{ user: UserPublic; idUrl: string }> {
-  return api.get<{ user: UserPublic; idUrl: string }>("/auth/me");
+export async function fetchConfig(): Promise<AuthConfig> {
+  return api.get<AuthConfig>("/config");
+}
+
+export async function fetchMe(): Promise<AuthConfig & { user: UserPublic }> {
+  return api.get<AuthConfig & { user: UserPublic }>("/auth/me");
 }
 
 export function logout(): Promise<void> {

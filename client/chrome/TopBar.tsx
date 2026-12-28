@@ -3,6 +3,7 @@ import { BookOpen, Share2 } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
 import { renameBoard } from "@/api/boards";
 import { describeApiError } from "@/api/client";
+import { AccountMenu } from "@/components/AccountMenu";
 import { Brand } from "@/components/Brand";
 import { Button } from "@/components/Button";
 import { useBoardStore } from "@/store/boardStore";
@@ -131,6 +132,7 @@ export function TopBar() {
             Share
           </Button>
         ) : null}
+        <AccountMenu variant="icon" openAppsInNewTab />
       </div>
     </header>
   );
